@@ -131,24 +131,7 @@ overlay.dispose();
 assert.equal(root.getObjectByName('heroPlates'), undefined);
 
 const { Hud } = await import('../src/ui/hud');
-const { ToastQueue, titleCardUp } = await import('../src/ui/toastQueue');
-const queue = new ToastQueue();
-queue.push('first', 3, false);
-queue.push('second', 3, false);
-let visibilityChecks = 0;
-const blocked = () => { visibilityChecks++; return true; };
-assert.equal(queue.update(0.5, blocked), null);
-assert.equal(visibilityChecks, 0);
-assert.equal(queue.update(1, blocked), null);
-assert.equal(visibilityChecks, 1);
-assert.equal(queue.update(0, false)?.msg, 'second');
-const reveal = document.createElement('div');
-reveal.className = 'cn-reveal';
-document.body.append(reveal);
-assert.equal(titleCardUp(), true);
-reveal.hidden = true;
-assert.equal(titleCardUp(), false);
-reveal.remove();
+// Toast queue timing and title-card blocking are covered by tests/uipolish.test.ts (the Gates 3-5 behaviour won the merge).
 const minimap = document.createElement('canvas');
 const view = { mmT: 100, el: () => minimap } as unknown as InstanceType<typeof Hud>;
 const clock = performance.now;
