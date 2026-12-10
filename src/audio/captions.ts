@@ -4,17 +4,39 @@
  * code emits; src/ui/audioA11y.ts draws. Both switches live in settings
  * (CAPTIONS, SOUND ARROWS).
  */
+import { localize } from '../i18n';
+
 export const a11yAudio = { captions: false, arrows: false };
 
 export interface Caption {
+  duration?: number;
   who: string;
   text: string;
   color: string;
   kind: 'announcer' | 'voice';
 }
 
+/** Allow enough time for both the recording and the local transcript. */
+export function captionDuration(text: string, clipSeconds = 0): number {
+  return Math.max(2.8, localize(text).length * 0.055, clipSeconds);
+}
+
 /** Announcer recordings' lines (scripts/audio/sounds.mjs). */
 export const ANNOUNCER_LINES: Readonly<Record<string, string>> = {
+  round_fight: 'Round one... Fight!',
+  final_round: 'Final round!',
+  victory: 'Victory!',
+  defeat: 'Defeat.',
+  draw: 'Draw!',
+  team_wipe: 'Team wipe!',
+  halloween: 'Happy Halloween!',
+  new_record: 'New record!',
+  host_migrated: 'New host. Keep fighting!',
+  reconnected: 'Player reconnected!',
+  ready: 'Everyone ready!',
+  double_kill: 'Double kill!',
+  triple_kill: 'Triple kill!',
+  race_go: 'Race start! Go go go!',
   raid: 'Warning! Raid boss incoming!',
 
   mvp: 'M V P!',

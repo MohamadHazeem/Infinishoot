@@ -1,5 +1,5 @@
 import { samples, type SampleVoice } from './samples';
-import { ANNOUNCER_LINES, caption } from './captions';
+import { a11yAudio, ANNOUNCER_LINES, caption, captionDuration } from './captions';
 
 export const announcerSettings = { enabled: true };
 /**
@@ -11,6 +11,7 @@ export const voiceGate = {
   claim: (_priority: number, _seconds: number, _stop: () => void): void => {},
 };
 const priorities: Readonly<Record<string, number>> = {
+  halloween: 6,
   raid: 9,
   gauntlet: 7,
   ascension: 7,
@@ -43,13 +44,31 @@ export function announcementCooldown(id: string): number {
         ? 30
         : 8;
 }
+/** Competitive events use the same transcript and voice arbitration as battle commentary. */
+export function startAnnouncement(id: string, priority: number, retry?: () => boolean) {
+  const text = ANNOUNCER_LINES[id];
+  const sample = 'vo_' + id;
+  const buffer = samples.buffer(sample);
+  if (!text || (!buffer && !a11yAudio.captions) || voiceGate.blocks(priority, retry)) return null;
+  const voice = samples.play(sample, { bus: 'ui', priority, gain: 0.85, variation: 0, limit: 1 });
+  if (!voice && (!a11yAudio.captions || (buffer && samples.canPlay('ui')))) return null;
+  const duration = voice?.duration ?? captionDuration(text, buffer?.duration);
+  voiceGate.claim(priority, duration, () => voice?.stop());
+  caption({ who: 'ANNOUNCER', text, duration, color: '#ffcd75', kind: 'announcer' });
+  return { voice, duration };
+}
+
+export function roundAnnouncement(round: number, final: boolean): string {
+  return final ? 'final_round' : round === 1 ? 'round_fight' : 'go';
+}
+
 class Announcer {
   private last = new Map<string, number>();
   private next = 0;
   private active: SampleVoice | null = null;
   private activeUntil = 0;
   private priority = 0;
-  private clock = () => 0;
+  private clock = () => performance.now() / 1000;
   private duck = (_seconds: number) => {};
   /** Called when a line starts playing (the announcer's portrait pops in). */
   onSay: ((id: string, seconds: number) => void) | null = null;
@@ -66,33 +85,16 @@ class Announcer {
     if (now - (this.last.get(id) ?? -Infinity) < announcementCooldown(id)) return false;
     if (now < this.next && priority <= this.priority) return false;
     if (now < this.activeUntil && priority <= this.priority) return false;
-    // Check availability before interrupting the line already playing.
-    if (!samples.buffer('vo_' + id)) return false;
-    if (voiceGate.blocks(10 + priority, priority >= 5 ? () => this.say(id) : undefined)) return false; // big lines wait their turn
-    const voice = samples.play('vo_' + id, {
-      bus: 'ui',
-      priority: 10 + priority,
-      gain: 0.85,
-      variation: 0,
-      limit: 1,
-    });
-    // Muted or silent buses still caption the line (CAPTIONS is for people who can't hear it).
-    const silent = !voice && !samples.canPlay('ui');
-    if (!voice && !silent) return false;
+    const line = startAnnouncement(id, 10 + priority, priority >= 5 ? () => this.say(id) : undefined);
+    if (!line) return false;
     this.active?.stop();
-    this.active = voice;
+    this.active = line.voice;
     this.priority = priority;
-    const duration = voice?.duration ?? 1.2;
-    this.activeUntil = now + duration;
+    this.activeUntil = now + line.duration;
     this.next = this.activeUntil + 2.5;
     this.last.set(id, now);
-    if (voice) {
-      voiceGate.claim(10 + priority, duration, () => voice.stop());
-      this.duck(duration);
-    }
-    this.onSay?.(id, duration);
-    const line = ANNOUNCER_LINES[id];
-    if (line) caption({ who: 'ANNOUNCER', text: line, color: '#ffcd75', kind: 'announcer' });
+    if (line.voice) this.duck(line.duration);
+    this.onSay?.(id, line.duration);
     return true;
   }
   reset(): void {

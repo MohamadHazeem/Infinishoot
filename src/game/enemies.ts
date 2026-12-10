@@ -948,7 +948,12 @@ class GroundDecals {
     for (const m of [this.lines, this.zones, this.markers, this.copyBeams]) dangerLayer(m);
   }
 
-  setPulse(time: number, calm = false): void {
+  setPulse(time: number, calm: boolean, highContrast: boolean): void {
+    const line = this.lines.material as THREE.ShaderMaterial;
+    line.uniforms.uHighContrast.value = Number(highContrast);
+    this.markerMat.color.setHex(highContrast ? 0xffffff : 0xff3d5a);
+    this.dangerMat.color.setHex(highContrast ? 0xffffff : 0xff2d4a);
+    this.discMat.color.setHex(highContrast ? 0xffffff : 0xff2d4a);
     this.markerMat.opacity = calm ? 0.7 : 0.7 + 0.1 * Math.sin(time * Math.PI * 4);
     this.dangerMat.opacity = calm ? 0.8 : 0.8 + 0.08 * Math.sin(time * Math.PI * 4);
     this.discMat.opacity = 0.18;
@@ -1956,7 +1961,7 @@ export class Enemies {
     for (const b of this.batches.values()) b.mesh.count = 0;
     const d = this.decals;
     d.shadows.count = d.markers.count = d.lines.count = d.zones.count = d.discs.count = d.auras.count = d.bubbles.count = d.heals.count = d.mounds.count = d.copyBeams.count = 0;
-    d.setPulse(time, this.familyReduceFlash);
+    d.setPulse(time, this.familyReduceFlash, this.familyColorblind);
     (d.copyBeams.material as RetroMaterial).uniforms.uColor.value.set(this.familyColorblind ? '#ffffff' : '#b13eec');
     this.armourView.begin();
     this.biomeView.begin();
