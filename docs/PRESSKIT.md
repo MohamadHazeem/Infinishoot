@@ -1,6 +1,6 @@
 # InfiniShoot press kit
 
-A line of drones keeps firing as you dash through a gap in the swarm. Your arm cannon still points where you aim. In InfiniShoot, that split between what you control and what your build does for you lasts all the way to the boss. Beat it, collect your chest and take the portal to the next island.
+A ring of drones keeps sweeping the swarm as you dash through a gap. Your arm cannon still points where you aim. In InfiniShoot, that split between what you control and what your build does for you lasts all the way to the boss. Beat it, collect your chest and take the portal to the next island.
 
 ## Fact sheet
 

@@ -26,6 +26,7 @@ assert.equal(press.size, 30);
 // Run the browser init script in its own realm, as Playwright does. A slow
 // screenshot between two calls must never advance the next cue or frame.
 import { runInNewContext } from 'node:vm';
+import { GameLoop, SIM_DT } from '../src/core/loop';
 import { installClock } from '../scripts/capture/driver.mjs';
 const clock = runInNewContext(`
   const window = globalThis;
@@ -45,9 +46,36 @@ const clock = runInNewContext(`
     events.push('a');
     requestAnimationFrame(() => events.push('b'));
   });
-  for (let n = 0; n < 60; n++) captureTick();
-  ({ events: events.join(','), beforeEngine, now: performance.now() });
+  const due = [];
+  setTimeout(() => due.push('late'), 16);
+  let repeats = 0;
+  const interval = setInterval(() => {
+    due.push('repeat');
+    if (++repeats === 3) clearInterval(interval);
+  }, 4);
+  setTimeout(() => due.push('middle'), 10);
+  const times = [];
+  for (let n = 0; n < 900; n++) {
+    requestAnimationFrame(now => times.push(now));
+    captureTick();
+  }
+  ({ events: events.join(','), due: due.join(','), beforeEngine, times });
 `);
 assert.equal(clock.beforeEngine, 42);
 assert.equal(clock.events, 'a,b,50ms');
-assert.ok(Math.abs(clock.now - 1000) < 1e-9);
+assert.equal(clock.due, 'repeat,repeat,middle,repeat,late');
+assert.ok(Math.abs(clock.times.at(-1) - 15000) < 1e-6);
+
+// Drive the shipping accumulator directly without starting a browser worker.
+let updates = 0;
+const loop = new GameLoop({
+  update(dt) { assert.equal(dt, SIM_DT); updates++; },
+  render() {},
+  runHidden: () => false,
+});
+assert.equal(clock.times.length, 900);
+for (const now of clock.times) {
+  const before = updates;
+  loop['step'](now);
+  assert.equal(updates - before, 1, 'Unexpected update count at ' + now + ' ms');
+}

@@ -29,9 +29,17 @@ export function installClock(seed) {
   // Pause DOM animations at their authored start, then seek them in edit time.
   const starts = new WeakMap();
   window.captureTick = () => {
-    now = ++tick * (1000 / 60);
-    for (const [id, timer] of timers) {
-      if (timer.at > now + 1e-7) continue;
+    // Keep timestamp subtraction above GameLoop's SIM_DT threshold even
+    // when the millisecond timestamps round in opposite directions.
+    now = ++tick * (1000 / 60 + 1e-9);
+    while (true) {
+      let due;
+      for (const entry of timers) {
+        const at = entry[1].at;
+        if (at <= now && (!due || at < due[1].at)) due = entry;
+      }
+      if (!due) break;
+      const [id, timer] = due;
       if (timer.repeat) timer.at += timer.interval;
       else timers.delete(id);
       timer.cb(...timer.args);
@@ -81,6 +89,7 @@ function setCamera(shot) {
     duel: [[12, 10, 16], [-5, 8, 16], 49, 44],
   };
   const track = tracks[shot.camera];
+  const lastFrame = Math.max(1, shot.frames - 1);
   let frame = -shot.preroll;
   if (track) {
     const [a, b, fovA, fovB] = track;
@@ -89,7 +98,7 @@ function setCamera(shot) {
     const rig = new window.CaptureCamera.CinematicCamera(editorial);
     const target = [0, shot.camera === 'duel' ? 2 : 1, 0];
     rig.play([{ time: 0, position: a, target, fov: fovA },
-      { time: (shot.frames - 1) / 60, position: b, target, fov: fovB }]);
+      { time: lastFrame / 60, position: b, target, fov: fovB }]);
     const renderer = window.__renderer;
     const draw = renderer.render.bind(renderer);
     renderer.render = scene => {
@@ -103,10 +112,15 @@ function setCamera(shot) {
   }
   window.captureFrame = () => {
     if (shot.camera === 'photo' && game.photo?.active) {
-      game.photo.configure({ yaw: .3 + .95 * Math.max(0, frame) / shot.frames });
+      game.photo.configure({ yaw: .3 + .95 * Math.max(0, frame) / lastFrame });
     }
+    const before = game.stepN;
     window.captureTick();
+    if (game.stepN !== before + 1) {
+      throw Error(shot.id + ' frame ' + frame + ': expected one game update, got ' + (game.stepN - before));
+    }
     frame++;
+    return { step: game.stepN, gameTime: game.runTime, paused: game.paused, photo: !!game.photo?.active };
   };
 }
 
@@ -122,21 +136,43 @@ export async function captureShot(browser, base, shot, cameraSource, save, selec
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', err => errors.push(err.message));
-    await page.clock.setFixedTime(new Date('2026-11-24T12:00:00Z'));
-    const url = new URL(shot.link, base);
-    await page.addInitScript(installClock, Number(url.searchParams.get('seed')));
-    await page.goto(url.href, { waitUntil: 'networkidle' });
-    await page.waitForFunction(() => !!window.__game && !!window.__renderer, null, { polling: 25 });
-    await page.addScriptTag({ content: cameraSource });
-    await page.evaluate(setCamera, shot);
-    for (let n = -shot.preroll; n < shot.frames; n++) {
-      await page.evaluate(() => window.captureFrame());
-      if (n === -shot.preroll + 40 && shot.camera === 'photo') {
-        await page.waitForFunction(() => window.__game.photo?.active, null, { polling: 25 });
+    page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
+    page.on('requestfailed', req => {
+      if (new URL(req.url()).origin === origin) errors.push(req.url() + ' ' + req.failure()?.errorText);
+    });
+    page.on('crash', () => errors.push('Page crashed'));
+    try {
+      await page.clock.setFixedTime(new Date('2026-11-24T12:00:00Z'));
+      const url = new URL(shot.link, base);
+      await page.addInitScript(installClock, Number(url.searchParams.get('seed')));
+      const response = await page.goto(url.href, { waitUntil: 'commit' });
+      if (!response?.ok()) throw Error('Navigation failed (' + (response?.status() ?? 'no response') + '): ' + url.href);
+      await page.waitForLoadState('networkidle');
+      await page.waitForFunction(() => !!window.__game && !!window.__renderer, null, { polling: 25 });
+      await page.addScriptTag({ content: cameraSource });
+      await page.evaluate(setCamera, shot);
+      const end = selectsOnly ? Math.max(...shot.selects) + 1 : shot.frames;
+      let awaitingPhoto = shot.camera === 'photo';
+      for (let n = -shot.preroll; n < end; n++) {
+        if (errors.length) break;
+        if (n === 0) {
+          if (awaitingPhoto) throw Error('Photo mode did not activate within ' + shot.preroll + ' preroll ticks');
+          await page.evaluate(() => document.fonts.ready.then(() => undefined));
+        }
+        const state = await page.evaluate(() => window.captureFrame());
+        if (awaitingPhoto && (state.paused || state.photo)) {
+          // The cue paused the game on this tick. Let its async import finish
+          // before advancing the clock, regardless of network or disk speed.
+          if (!state.photo) {
+            await page.waitForFunction(() => window.__game.photo?.active, null, { polling: 25, timeout: 5000 })
+              .catch(cause => { throw Error('Photo mode did not open after pausing on preroll tick ' + (n + shot.preroll + 1), { cause }); });
+          }
+          awaitingPhoto = false;
+        }
+        if (n >= 0 && (!selectsOnly || shot.selects.includes(n))) await save(page, shot, n, state);
       }
-      if (n === -1) await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    } finally {
       if (errors.length) throw Error(shot.id + ': ' + errors.join('\n'));
-      if (n >= 0 && (!selectsOnly || shot.selects.includes(n))) await save(page, shot, n);
     }
   } finally {
     await context.close();
