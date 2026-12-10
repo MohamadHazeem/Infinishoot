@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import type { Input } from '../core/input';
 import { resolveCircleVsBoxes, type AABB } from '../world/collision';
 import { animateHero, applySkin, createHero, newPose, setExpression, type Expression, type HeroRig } from './heroModel';
+import { cosmeticRandom, heroHitStrength, type FloorSampler } from './procAnim';
 import type { SkinDef } from '../data/skins';
 import { dressHero } from './heroLooks';
 import { textures } from '../render/textures';
@@ -101,8 +102,14 @@ export class Player {
   look = '---00';
   private pose = newPose();
   private hurtT = 0;
+  private hitStrength = 1;
+  private hitCueX = 0;
+  private hitCueZ = 0;
   private lastHp = -1;
   private eyeT = 3;
+  /** Optional presentation-only floor sampler and elevation for 2-bone hero leg IK. */
+  heights?: FloorSampler;
+  floorY = 0;
 
   constructor(
     private scene: THREE.Scene,
@@ -211,11 +218,21 @@ export class Player {
   }
 
   /** Knockback impulse (client: host told us we got hit). */
-  knock(dirX: number, dirZ: number): void {
+  knock(dirX: number, dirZ: number, strength?: number): void {
     this.kx = dirX * playerTuning.hurtKnockback;
     this.kz = dirZ * playerTuning.hurtKnockback;
     this.hurtFlash = 0.15;
+    if (strength !== undefined) this.hitStrength = strength;
+    this.hitCueX = dirX;
+    this.hitCueZ = dirZ;
     this.sqV -= 6;
+  }
+
+  /** Presentation-only hit direction and strength cue synced over `game.vfx` (never touches gameplay knockback). */
+  setHitCue(dirX: number, dirZ: number, strength: number): void {
+    this.hitCueX = dirX;
+    this.hitCueZ = dirZ;
+    this.hitStrength = strength;
   }
 
   /** Shoved without damage (a Gust Kite's wind): adds to the knockback, which slides ~force/10 m. */
@@ -420,6 +437,9 @@ export class Player {
     this.hp -= damage;
     this.invuln = playerTuning.hurtIframes;
     this.hurtFlash = 0.15;
+    this.hitStrength = heroHitStrength(damage, this.maxHp);
+    this.hitCueX = dirX;
+    this.hitCueZ = dirZ;
     this.kx = dirX * playerTuning.hurtKnockback;
     this.kz = dirZ * playerTuning.hurtKnockback;
     this.sqV -= 6;
@@ -443,7 +463,7 @@ export class Player {
     this.hurtT = Math.max(0, this.hurtT - dt);
     this.happyT = Math.max(0, this.happyT - dt);
     this.eyeT -= dt;
-    if (this.eyeT < -0.12) this.eyeT = 2.5 + Math.random() * 2.5;
+    if (this.eyeT < -0.12) this.eyeT = 2.5 + cosmeticRandom() * 2.5;
     let e: Expression = 'normal';
     if (this.dead) e = 'ko';
     else if (this.hurtT > 0) e = 'hurt';
@@ -483,7 +503,20 @@ export class Player {
     if (kl > 0.5) {
       pose.hitX = this.kx / kl;
       pose.hitZ = this.kz / kl;
-    } else if (this.hurtFlash <= 0) pose.hitX = pose.hitZ = 0;
+    } else if (this.hurtFlash > 0 && (this.hitCueX !== 0 || this.hitCueZ !== 0)) {
+      const cl = Math.hypot(this.hitCueX, this.hitCueZ);
+      pose.hitX = this.hitCueX / cl;
+      pose.hitZ = this.hitCueZ / cl;
+    } else if (this.hurtFlash <= 0) {
+      pose.hitX = pose.hitZ = 0;
+      this.hitCueX = this.hitCueZ = 0;
+    }
+    pose.hitStrength = this.hitStrength;
+    pose.x = x;
+    pose.z = z;
+    pose.floorY = this.floorY;
+    pose.grounded = lift <= 0.01;
+    pose.heights = this.heights;
     pose.dead = this.dead;
     pose.cheer = this.cheer && !this.dead;
     pose.sq = this.sq;

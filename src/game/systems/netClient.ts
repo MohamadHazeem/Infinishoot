@@ -156,7 +156,7 @@ export function onClientMessage(this: Game, m: Record<string, unknown>): void {
       break;
     }
     case 'hurt':
-      this.player.knock(Number(m.dx), Number(m.dz));
+      this.player.knock(Number(m.dx), Number(m.dz), m.str !== undefined ? Number(m.str) : undefined);
       this.hud.hurt();
       this.juice.shake(0.35);
       this.juice.kick(Number(m.dx), Number(m.dz), 6);

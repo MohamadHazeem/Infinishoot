@@ -10,6 +10,7 @@ import { playVoiceCue } from '../audio/voices';
 import { teamWeaponMix } from '../audio/mix';
 import type { DamageNumbers } from '../ui/damageNumbers';
 import type { Hud } from '../ui/hud';
+import type { Enemy } from './enemies';
 import type { Fx } from './fx';
 import type { Juice } from './juice';
 import type { BurstOptions, Particles } from './particles';
@@ -33,7 +34,9 @@ export type VfxEvent =
   | ['c', number, number, number, string, number, number, number, number]
   | ['F', string, number, number, number]
   | ['P', string, string, string, number]
-  | ['C', string, number, number, number, string];
+  | ['C', string, number, number, number, string]
+  | ['e', number, number, number, number]
+  | ['H', number, number, number, number, number, number];
 
 export interface DangerZone {
   x: number;
@@ -57,6 +60,10 @@ export interface VfxTargets {
   scars: Scars;
   /** A dead enemy's body is flung (x, y, z, scale, facing, push direction); cosmetic. */
   corpse?(id: string, x: number, y: number, z: number, scale: number, facing: number, dirX: number, dirZ: number): void;
+  /** Cosmetic directional hit reaction cue for an enemy mirrored on co-op clients. */
+  enemyHit?(uid: number, angle: number): void;
+  /** Cosmetic directional hit reaction cue for a hero mirrored on co-op clients. */
+  heroHit?(heroIndex: number, dirX: number, dirZ: number, strength: number): void;
   /** A boss finisher starts (boss id, the hero who landed it, where). */
   finisher?(bossId: string, heroIndex: number, x: number, z: number): void;
   /** A character portrait pops in with a line (src/ui/portraits.ts). */
@@ -185,6 +192,21 @@ export class Vfx {
     if (this.recording) this.events.push(['c', r2(x), r2(z), r2(y), id, r2(scale), r2(facing), r2(dirX), r2(dirZ)]);
   }
 
+  /** Latch exactly the direction a guest will receive, before gameplay knockback decays. */
+  enemyHit(e: Enemy): void {
+    const angle = Math.round(Math.atan2(e.kx, e.kz) * 1000);
+    e.anim.cueUid = e.uid;
+    e.anim.cueAngle = angle;
+    if (this.recording) this.events.push(['e', e.x, e.z, e.uid, angle]);
+  }
+
+  /** Record a cosmetic hero flinch cue (direction + strength) for co-op clients observing any hero. */
+  heroHit(heroIndex: number, x: number, z: number, dirX: number, dirZ: number, strength: number): void {
+    if (!this.recording) return;
+    const r2 = (v: number) => Math.round(v * 100) / 100;
+    this.events.push(['H', r2(x), r2(z), heroIndex, r2(dirX), r2(dirZ), r2(strength)]);
+  }
+
   /** Team-wide: the boss finisher (every machine plays it; the host holds the kill until it ends). */
   finisher(bossId: string, heroIndex: number, x: number, z: number): void {
     this.t.finisher?.(bossId, heroIndex, x, z);
@@ -298,6 +320,12 @@ export class Vfx {
       case 'c':
         this.t.corpse?.(e[4], e[1], e[3], e[2], e[5], e[6], e[7], e[8]);
         break;
+      case 'e':
+        this.t.enemyHit?.(e[3], e[4]);
+        break;
+      case 'H':
+        this.t.heroHit?.(e[3], e[4], e[5], e[6]);
+        break;
       case 'F':
         this.t.finisher?.(e[1], e[2], e[3], e[4]);
         break;
@@ -328,6 +356,8 @@ export class Vfx {
       case 'z':
       case 'g':
       case 'c':
+      case 'e':
+      case 'H':
         return [e[1], e[2]];
       default:
         return [NaN, NaN];

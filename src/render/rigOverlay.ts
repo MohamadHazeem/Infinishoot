@@ -144,11 +144,11 @@ function shown(o: THREE.Object3D, root: THREE.Object3D): boolean {
 function solid(m: THREE.Mesh): boolean {
   const mat = m.material as THREE.ShaderMaterial;
   if (Array.isArray(mat) || mat.transparent || !m.geometry.attributes.normal) return false;
-  return !mat.uniforms?.uMap?.value; // painted face decal and other textured planes
+  return !(mat.uniforms?.uMap?.value && (mat.uniforms?.uAlphaTest?.value ?? 0) > 0); // skip alpha-tested face decals
 }
 
 /** Merge parts (each in its own local space) into one geometry with a per-vertex part index. */
-export function mergeRigParts(parts: { geometry: THREE.BufferGeometry; index: number }[]): THREE.BufferGeometry {
+export function mergeRigParts(parts: { geometry: THREE.BufferGeometry; index: number }[], withUv = false): THREE.BufferGeometry {
   let nv = 0;
   let ni = 0;
   for (const p of parts) {
@@ -157,6 +157,7 @@ export function mergeRigParts(parts: { geometry: THREE.BufferGeometry; index: nu
   }
   const pos = new Float32Array(nv * 3);
   const nrm = new Float32Array(nv * 3);
+  const uv = withUv ? new Float32Array(nv * 2) : null;
   const part = new Float32Array(nv);
   const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
   let v = 0;
@@ -165,6 +166,7 @@ export function mergeRigParts(parts: { geometry: THREE.BufferGeometry; index: nu
     const g = p.geometry;
     const P = g.attributes.position;
     const N = g.attributes.normal;
+    const U = uv ? g.attributes.uv : undefined;
     for (let k = 0; k < P.count; k++) {
       pos[(v + k) * 3] = P.getX(k);
       pos[(v + k) * 3 + 1] = P.getY(k);
@@ -172,6 +174,10 @@ export function mergeRigParts(parts: { geometry: THREE.BufferGeometry; index: nu
       nrm[(v + k) * 3] = N.getX(k);
       nrm[(v + k) * 3 + 1] = N.getY(k);
       nrm[(v + k) * 3 + 2] = N.getZ(k);
+      if (uv && U) {
+        uv[(v + k) * 2] = U.getX(k);
+        uv[(v + k) * 2 + 1] = U.getY(k);
+      }
       part[v + k] = p.index;
     }
     if (g.index) for (let k = 0; k < g.index.count; k++) idx[i++] = v + g.index.getX(k);
@@ -181,6 +187,7 @@ export function mergeRigParts(parts: { geometry: THREE.BufferGeometry; index: nu
   const out = new THREE.BufferGeometry();
   out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   out.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  if (uv) out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   out.setAttribute('partIndex', new THREE.BufferAttribute(part, 1));
   out.setIndex(new THREE.BufferAttribute(idx, 1));
   return out;
@@ -371,8 +378,9 @@ export class RigOverlay {
       }
       for (const [source, parts] of paints) {
         if (parts.length < 2) continue;
-        const geometry = mergeRigParts(parts.map(p => ({ geometry: p.geometry, index: this.parts.indexOf(p) })));
-        const mat = createRetroMaterial();
+        const tex = (source.uniforms.uMap?.value as THREE.Texture | null) ?? null;
+        const geometry = mergeRigParts(parts.map(p => ({ geometry: p.geometry, index: this.parts.indexOf(p) })), !!tex);
+        const mat = createRetroMaterial({ map: tex });
         mat.uniforms = { ...source.uniforms, uParts: { value: this.mats } };
         mat.defines.RETRO_RIG_PARTS = MAX_RIG_PARTS;
         mat.onBeforeCompile = source.onBeforeCompile;

@@ -25,7 +25,7 @@ import { packValue, unpackValue } from './snapCodec';
 const VERSION = 1;
 
 /** Event kinds (low 4 bits of the tag byte). */
-const KINDS = ['b', 'r', 's', 'n', 'a', 'k', 'z', 'g', 'c', 'h'] as const;
+const KINDS = ['b', 'r', 's', 'n', 'a', 'k', 'z', 'g', 'c', 'h', 'e', 'H'] as const;
 type Kind = (typeof KINDS)[number];
 const KIND_INDEX: Record<Kind, number> = Object.fromEntries(KINDS.map((k, i) => [k, i])) as Record<Kind, number>;
 /** Tag bit: same x/z as the previous event. */
@@ -329,6 +329,18 @@ export class FxEncoder {
         w.uv(this.str(e[3]));
         w.u16(clampU16(e[4] * 100));
         break;
+      case 'e':
+        this.head('e', e[1], e[2], false);
+        w.uv(e[3]);
+        w.i16(e[4]);
+        break;
+      case 'H':
+        this.head('H', e[1], e[2], false);
+        w.u8(e[3]);
+        w.u8(100 + Math.round(e[4] * 100));
+        w.u8(100 + Math.round(e[5] * 100));
+        w.u8(Math.round(e[6] * 100));
+        break;
     }
   }
 }
@@ -504,6 +516,26 @@ export function decodeFx(buf: NetBytes, each: (e: VfxEvent) => void): void {
         each(e);
         break;
       }
+      case 'e': {
+        const e = T.e;
+        e[1] = x;
+        e[2] = z;
+        e[3] = r.uv();
+        e[4] = r.i16();
+        each(e);
+        break;
+      }
+      case 'H': {
+        const e = T.H;
+        e[1] = x;
+        e[2] = z;
+        e[3] = r.u8();
+        e[4] = (r.u8() - 100) / 100;
+        e[5] = (r.u8() - 100) / 100;
+        e[6] = r.u8() / 100;
+        each(e);
+        break;
+      }
     }
   }
 }
@@ -520,4 +552,6 @@ const scratch = {
   g: ['g', 0, 0, 0, '', 0] as Extract<VfxEvent, ['g', ...unknown[]]>,
   c: ['c', 0, 0, 0, '', 0, 0, 0, 0] as Extract<VfxEvent, ['c', ...unknown[]]>,
   h: ['h', 'toast', '', '', 0] as Extract<VfxEvent, ['h', ...unknown[]]>,
+  H: ['H', 0, 0, 0, 0, 0, 0] as Extract<VfxEvent, ['H', ...unknown[]]>,
+  e: ['e', 0, 0, 0, 0] as Extract<VfxEvent, ['e', ...unknown[]]>,
 };
