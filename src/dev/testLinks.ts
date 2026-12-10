@@ -1,3 +1,4 @@
+import { heightLink } from '../world/heightPlay';
 import { spawnPatrol } from '../game/systems/spawning';
 import { craftLink } from '../game/crafting';
 import { previewThreats } from '../game/enemyBullets';
@@ -37,6 +38,7 @@ import { spectateLinks } from './spectateLinks';
 import { netcodeLinks } from './netcodeLinks';
 import { coopplayLinks } from './coopplayLinks';
 import { hostmigLinks } from './hostmigLinks';
+import { debugGainWindow } from '../game/systems/cinematics';
 import { cinematicsLinks } from './cinematicsLinks';
 import { sound2Links } from './sound2Links';
 import { ELITE_MOD_IDS, type EliteModId } from '../data/eliteMods';
@@ -347,6 +349,7 @@ export function applyTestLink(game: Game, search = location.search): boolean {
   // Mobile QA: &touch shows controls; &battery caps render only (unsaved).
   if (q.has('battery')) settings.batterySaver = true;
   const scr = q.get('screen');
+  if (scr === 'overworld') game.leaveToTitle();
   const seededArsenal = scr === 'arsenal' && q.has('discover');
   if (scr && !seededArsenal) game.screens.show(scr as Parameters<typeof game.screens.show>[0]);
   if (scr === 'loadout') game.screens.showLoadout('solo'); // Language QA needs populated kit cards.
@@ -381,6 +384,7 @@ export function applyTestLink(game: Game, search = location.search): boolean {
   skyLinks(game, q);
   gfx3Links(game, q);
   graphicsLinks(game, q); // anime, look=, customise, shatter=, impact=, fog=, puddles=, cine= (src/dev/graphicsLinks.ts)
+  heightLink(game, q);
   // Bosses: `bossnow` (boss right away), `phase=2` (push it into a phase), `miniboss`, `nointro`.
   if (q.has('nointro')) settings.bossIntros = false;
   bossLinks(game, q); // bosses lane: &titan, &titanphase=N, &titanmove=, &remix, &duel (src/dev/bossLinks.ts)
@@ -519,6 +523,10 @@ export function applyTestLink(game: Game, search = location.search): boolean {
   const threat = ({pool: Zone.Pool, mine: Zone.Mine, wall: Zone.Wall, ring: Zone.Ring} as const)[q.get('threats') as 'pool' | 'mine' | 'wall' | 'ring'];
   if (typeof threat === 'number') setTimeout(() => previewThreats(game, threat, q.has('threathold')), 2200);
   architectLinks(game, q); // &architect, &architectphase=1|2|3, &architectpulse, &architectending
+  game.biomeRules.preview(game, q.get('fieldsite'));
+  game.setPieces.previewKind = q.get('setpiece');
+  // Combat profilers and the crafting preview both historically use &bench.
+  if (q.has('bench') && q.has('circle')) q.delete('bench');
   craftLink(game, q);
   return true;
 }
@@ -605,19 +613,29 @@ function animLinks(game: Game, q: URLSearchParams): void {
   }
   if (q.get('bullets')) {
     // bullets=500: keep that many enemy bullets in flight (spirals around the hero; god mode recommended).
+    const litShots = q.has('litshots');
     const want = Math.min(2000, Number(q.get('bullets')) || 300);
     let k = 0;
     setInterval(() => {
       if (game.paused || !game.isCombatMode) return;
       const p = game.hero.player;
-      for (let i = game.bullets.count; i < want; i++, k++) {
+      let present = game.bullets.count;
+      if (litShots) {
+        for (let i = 0; i < game.bullets.count; i++) if (game.bullets.team[i] !== Team.Player) present--;
+      }
+      for (let i = present; i < want; i++, k++) {
         const a = k * 2.399;
         const r = 6 + (k % 11);
         const x = p.x + Math.cos(a) * r;
         const z = p.z + Math.sin(a) * r;
+        if (litShots) {
+          game.bullets.spawn({ x, z, dirX: -Math.sin(a), dirZ: Math.cos(a), speed: 5, life: 2.5, radius: 0.1, pierce: 3,
+            damage: 1, knockback: 0, team: Team.Player, color: k % 2 ? '#7df9ff' : '#ffcd75', width: 0.5, length: 0.5 });
+          continue;
+        }
         game.bullets.spawn({ x, z, dirX: -Math.sin(a), dirZ: Math.cos(a), speed: 5, life: 2.5, radius: 0.26, damage: 1, knockback: 0, team: Team.Enemy, color: '#ff3df0', width: 0.5, length: 0.5 });
       }
-    }, 100);
+    }, litShots ? 32 : 100);
   }
   if (q.has('frozen')) for (const e of game.enemies.list) e.speedMul = 0;
   const later = (k: string, fn: () => void) => {
@@ -644,13 +662,12 @@ function animLinks(game: Game, q: URLSearchParams): void {
       later('smash', () => smashCover(game, c.x, c.z, 1));
     }
   }
-  later('photo', () => {
-    const ph = game.photo as PhotoMode | null;
-    if (!ph) return;
-    game.pause();
-    if (!ph.open()) return;
+  const configurePhoto = (ph: PhotoMode) => {
     const cam = (q.get('photocam') ?? '').split(',').filter(Boolean).map(Number);
     ph.configure({
+      pose: q.get('photopose') ?? undefined,
+      focus: q.has('photofocus'), hideEnemies: q.has('photoquiet'),
+      hour: q.has('photohour') ? Number(q.get('photohour')) : undefined,
       filter: q.get('photofilter') ?? undefined,
       frame: q.get('photoframe') ?? undefined,
       stickers: (q.get('stickers') ?? '').split(';').filter(Boolean).map((s) => {
@@ -665,7 +682,29 @@ function animLinks(game: Game, q: URLSearchParams): void {
       hideUi: q.has('photohide'),
     });
     if (q.has('photosnap')) setTimeout(() => ph.snap(), 600);
+  };
+  later('photo', () => {
+    if (!game.isCombatMode) return;
+    game.pause();
+    const ph = game.photo as PhotoMode | null;
+    if (ph) { if (ph.open()) configurePhoto(ph); }
+    else {
+      document.addEventListener('photo-open', () => configurePhoto(game.photo as PhotoMode), { once: true });
+      document.querySelector<HTMLElement>('#scr-pause [data-act="photo"]')?.click();
+    }
   });
+  later('evolution', () => {
+    debugGainWindow(game);
+    game.hero.weapons.find(w => w.def.slot === 'primary')?.evolve(0);
+  });
+  if (q.has('introat')) {
+    const intro = game.bossIntro;
+    const draw = intro.draw.bind(intro);
+    intro.draw = () => {
+      if (intro.active) intro.t = Math.max(0, Math.min(1, Number(q.get('introat')) || 0));
+      draw();
+    };
+  }
   later('die', () => {
     cheats.god = false;
     const p = game.hero.player;

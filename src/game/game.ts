@@ -1,9 +1,15 @@
+import { drawFloors } from '../world/heightView';
+import { FieldBullets, FieldPickups } from '../world/heightPools';
+import { heightDamageBlocked, moveHero, packFloors, portalFloor, readFloors, terrainSight } from '../world/heightPlay';
+import { DECK, heightTuning } from '../world/height';
 import { NemesisUi } from '../ui/nemesisUi';
+import { installOverworld } from './overworld';
 import { Nemesis } from './nemesis';
 import { offerPathHints, pathDamageName } from './archetypes';
 import { registerKinds } from './gameplay';
 import { patternedShot } from './enemyBullets';
 import { installSteam } from '../platform/steam';
+import { IslandField } from './biomeRules';
 import { installTelemetry } from './systems/telemetry';
 import * as ArchitectSys from './systems/architect';
 import { updateElites2 } from './systems/elites2';
@@ -52,7 +58,7 @@ import { createFieldArena, type Arena } from '../world/fieldArena';
 import { Barrels } from './barrels';
 import { Chests } from './chests';
 import { hostileBullet } from './systems/followups';
-import { BULLET_Y, Bullets, Team } from './bullets';
+import { BULLET_Y, Team } from './bullets';
 import { CameraRig } from './cameraRig';
 import { Director } from './director';
 import { Enemies, type Enemy, type EnemyCtx, type SpawnOpts } from './enemies';
@@ -63,7 +69,7 @@ import { contractView, mirrorContracts, prepareRejoins, withRuleDamage, ruleKill
 import { couchHeat, payPacts, showPacts } from './pacts';
 import { damageWithFeedback, escapeBeat, hurtBeat } from './juiceCombat';
 import { Particles } from './particles';
-import { PickupType, Pickups, type Collector } from './pickups';
+import { PickupType, type Collector } from './pickups';
 import { Portal } from './portal';
 import { markSeen, save, unlockedWeapons } from './save';
 import { access, settings, saveSettings } from './settings';
@@ -103,11 +109,13 @@ import * as LookSys from './systems/look';
 import * as BossFightSys from './systems/bossFight';
 import { BossField } from './bossField';
 import { BossActs } from './bossesActs';
-import { BossIntro } from './bossIntro';
+import { enemyPhotoSubjects } from '../ui/photoSubjects';
+import { SceneBossIntro as BossIntro } from './cutscene';
 import type { BossApi } from './bosses';
 import type { BossDuel } from './bossDuel';
 import * as ArenaSys from './systems/arena';
 import { Interactives } from './interactives';
+import { FieldMachines } from './interactives2';
 import { ObjectiveHud } from '../ui/objectiveHud';
 import * as WorldFxSys from './systems/worldFx';
 import * as SkySys from './systems/sky';
@@ -376,6 +384,8 @@ export class Game implements HeroWorld {
   worldEventLocal = WorldEventsSys.worldEventLocal;
   renderWorldEvent = WorldEventsSys.renderWorldEvent;
   clearWorld = RunFlowSys.clearWorld;
+  readonly biomeRules = new IslandField();
+  readonly setPieces = new FieldMachines();
   loadArena = RunFlowSys.loadArena;
   spawnSpot = RunFlowSys.spawnSpot;
   goTitle = RunFlowSys.goTitle;
@@ -399,6 +409,8 @@ export class Game implements HeroWorld {
     coopPlayState(this).force = null;
     this.phoenixOwners.clear();
     TimeSys.startTimeRun(this);
+    this.biomeRules.reset();
+    this.setPieces.resetRun();
     this.nemesis.reset();
     RunFlowSys.startRun.call(this, fixed);
   };
@@ -414,6 +426,7 @@ export class Game implements HeroWorld {
   mvp = MvpSys.createMvp();
   mvpStep = MvpSys.mvpStep;
   mvpKill: typeof MvpSys.mvpKill = function (e, h) {
+    this.biomeRules.kill(this, e.uid);
     MvpSys.mvpKill.call(this, e, h);
     if (h?.play.ruleId) ruleKill.call(this, e, h);
   };
@@ -448,7 +461,7 @@ export class Game implements HeroWorld {
   endlessNextWave = SpiceSys.endlessNextWave;
   bossRushStage = SpiceSys.bossRushStage;
   openPortal = SpiceSys.openPortal;
-  portalSpot = SpiceSys.portalSpot;
+  portalSpot = (x: number, z: number) => portalFloor(this, x, z, SpiceSys.portalSpot.call(this, x, z));
   gainXp = withDifficulty(LevelUpsSys.gainXp);
   openLevelUp = LevelUpsSys.openLevelUp;
   presentLevelUp = (h: Hero): void => {
@@ -511,7 +524,9 @@ export class Game implements HeroWorld {
   updateStrikes = StatusesSys.updateStrikes;
   bossSlam = StatusesSys.bossSlam;
   contactDamage = StatusesSys.contactDamage;
-  hurtHero = withDifficulty(StatusesSys.hurtHero);
+  hurtHero = withDifficulty(function (this: Game, h: Hero, raw: number, x: number, z: number, src: Enemy | null = null, cause: string = '') {
+    if (!heightDamageBlocked(this, h, x, z, src, cause)) StatusesSys.hurtHero.call(this, h, raw, x, z, src, cause);
+  });
   onHeroDown = StatusesSys.onHeroDown;
   collect: typeof StatusesSys.collect = function (h, type, value) {
     if (type !== PickupType.Gear || !salvageGear(this, h)) StatusesSys.collect.call(this, h, type, value);
@@ -551,8 +566,14 @@ export class Game implements HeroWorld {
     const snap = NetHostSys.buildSnapshot.call(this, h, events, view);
     if (!view && h.synergy.slots.length && h.synergy.lastModHit !== null)
       snap.modHit = Math.round(h.synergy.lastModHit * 100);
+    const field = this.biomeRules.snapshotFor(this, view?.enc ?? h);
+    if (field) snap.island = field;
+    const machinery = this.setPieces.snapshotFor(this, view?.enc ?? h);
+    if (machinery) snap.machinery = machinery;
     const contracts = !view && contractView(h);
     if (contracts) snap.contract = contracts;
+    const floors = packFloors(this, view?.x ?? h.player.x, view?.z ?? h.player.z, view?.r ?? INTEREST);
+    if (floors) snap.floors = floors;
     return snap;
   };
   onClientMessage = NetClientSys.onClientMessage;
@@ -560,6 +581,8 @@ export class Game implements HeroWorld {
   clientStart: typeof NetClientSys.clientStart = function (seed, you, players) {
     this.phoenixOwners.clear();
     TimeSys.startTimeRun(this);
+    this.biomeRules.reset();
+    this.setPieces.resetRun();
     this.nemesis.reset();
     NetClientSys.clientStart.call(this, seed, you, players);
   };
@@ -567,6 +590,9 @@ export class Game implements HeroWorld {
   clientUpdate = NetClientSys.clientUpdate;
   applySnapshot(m: Record<string, unknown>): void {
     NetClientSys.applySnapshot.call(this, m);
+    this.biomeRules.mirror(this, m.island);
+    this.setPieces.mirror(this, m.machinery);
+    readFloors(this, m.floors);
     if (mirrorContracts(this.hero, m.contract)) this.screens.refreshPacts();
     this.hero.synergy.lastModHit = typeof m.modHit === 'number' ? m.modHit / 100 : null;
   }
@@ -582,7 +608,13 @@ export class Game implements HeroWorld {
   updateSky = RenderSys.updateSky;
   updateMusic = RenderSys.updateMusic;
   localAudio = RenderSys.localAudio;
-  render = RenderSys.render;
+  render: typeof RenderSys.render = function (alpha, dt) {
+    this.setPieces.prepareView(this);
+    this.enemies.heightMap = this.arena.heights;
+    RenderSys.render.call(this, alpha, dt);
+    this.setPieces.render(this);
+    drawFloors(this);
+  };
   renderMuzzleFlashes = RenderSys.renderMuzzleFlashes;
   renderChestPointer = RenderSys.renderChestPointer;
   renderMinimap = RenderSys.renderMinimap;
@@ -591,8 +623,8 @@ export class Game implements HeroWorld {
   cameraDirector = AnimSys.cameraDirector;
   onCorpse = AnimSys.onCorpse;
   // Boss finishers and character portraits (src/game/systems/characters.ts).
-  finisherCatch = CharSys.finisherCatch;
-  finisherHold = CharSys.finisherHold;
+  finisherCatch = CineSys.finisherCatch;
+  finisherHold = CineSys.finisherHold;
   onFinisher = CharSys.onFinisher;
   renderCharacters = CharSys.renderCharacters;
   resolveSpeaker = CharSys.resolveSpeaker;
@@ -642,15 +674,22 @@ export class Game implements HeroWorld {
   // Arena toys, hazards and objectives (src/game/systems/arena.ts).
   loadToys = ArenaSys.loadToys;
   updateArena = ArenaSys.updateArena;
-  arenaMoveHero = ArenaSys.arenaMoveHero;
+  arenaMoveHero = (h: Hero, dt: number) => moveHero(this, h, dt, ArenaSys.arenaMoveHero);
   startJump = ArenaSys.startJump;
   arenaJumpMsg = ArenaSys.arenaJumpMsg;
   landShock = ArenaSys.landShock;
   updateTurrets = ArenaSys.updateTurrets;
   updateEnvHazards = ArenaSys.updateEnvHazards;
-  envHit = ArenaSys.envHit;
+  envHit: typeof ArenaSys.envHit = function (e, source, amount) {
+    const owner = this.setPieces.pushOwner(this, e);
+    if (owner) this.damage(e, Math.max(1, amount), { source, fixed: true, noStatus: true }, owner);
+    else ArenaSys.envHit.call(this, e, source, amount);
+  };
   onEnvKill = ArenaSys.onEnvKill;
-  hitToys = ArenaSys.hitToys;
+  hitToys: typeof ArenaSys.hitToys = function (x, z, r, dmg, owner, vx, vz) {
+    if (this.setPieces.hitRelay(this, x, z, r, owner)) return true;
+    return ArenaSys.hitToys.call(this, x, z, r, dmg, owner, vx, vz);
+  };
   hitToysWhere = ArenaSys.hitToysWhere;
   blastToys = ArenaSys.blastToys;
   damageProp = ArenaSys.damageProp;
@@ -664,7 +703,10 @@ export class Game implements HeroWorld {
   renderArena = ArenaSys.renderArena;
   objectiveTarget = ArenaSys.objectiveTarget;
   worldFx = WorldFxSys.worldFx;
-  updateSkyFx = SkySys.updateSkyFx;
+  updateSkyFx(dt: number) {
+    if (this.photo?.active) this.photo.beforeSky?.();
+    SkySys.updateSkyFx.call(this, dt);
+  }
   skillInput = SkillSys.skillInput;
   skillClientInput = SkillSys.skillClientInput;
   skillMessage = SkillSys.skillMessage;
@@ -847,13 +889,13 @@ export class Game implements HeroWorld {
   readonly scene = new THREE.Scene();
   arena: Arena;
   readonly enemies: Enemies;
-  readonly bullets: Bullets;
+  readonly bullets: FieldBullets;
   readonly particles: Particles;
   readonly fx: Fx;
   readonly portal: Portal;
   readonly barrels: Barrels;
   readonly chests: Chests;
-  readonly pickups: Pickups;
+  readonly pickups: FieldPickups;
   readonly juice = new Juice();
   readonly cam: CameraRig;
   readonly director = new Director();
@@ -876,7 +918,7 @@ export class Game implements HeroWorld {
   mode: Mode = 'title';
   paused = false;
   /** Photo mode (src/ui/photoMode.ts, set by main.ts): while active it gets the input instead of the game. */
-  photo: { active: boolean; update(dt: number): void } | null = null;
+  photo: { active: boolean; update(dt: number): void; beforeSky?(): void } | null = null;
 
   // --- Team run state ---
   seed = 0;
@@ -946,7 +988,9 @@ export class Game implements HeroWorld {
   netCombo01 = 0;
   fadeT = 0;
 
-  walls: StaticBoxGrid;
+  private wallGrid!: StaticBoxGrid;
+  get walls() { return this.wallGrid; }
+  set walls(value: StaticBoxGrid) { this.wallGrid = terrainSight(this, value); }
   hash = new SpatialHash<Enemy>(2);
   dmg: DamageNumbers;
   hud: Hud;
@@ -960,7 +1004,7 @@ export class Game implements HeroWorld {
   readonly firstten: FirstTen;
   flashes: THREE.Mesh[] = [];
   enemyCtx: EnemyCtx;
-  targets: { x: number; z: number; radius: number; alive: boolean }[] = [];
+  targets: EnemyCtx['targets'] = [];
   collectors: Collector[] = [];
 
   // Scratch objects (no per-frame allocation)
@@ -1017,19 +1061,20 @@ export class Game implements HeroWorld {
     this.arena = createFieldArena(TITLE_SEED);
     this.scene.add(this.arena.group);
     this.walls = new StaticBoxGrid(this.arena.colliders);
-    this.enemies = new Enemies(this.scene);
-    this.bullets = new Bullets(this.scene, access);
+    this.enemies = new Enemies(enemyPhotoSubjects(this.scene));
+    this.bullets = new FieldBullets(this, access);
     this.particles = new Particles(this.scene);
     this.fx = new Fx(this.scene);
     this.scars = new Scars(this.scene);
     this.ambience = new Ambience(this.scene);
+    this.ambience.surfaces.shots = this.bullets;
     streaks.attach(this.scene);
     this.portal = new Portal(this.scene);
     this.barrels = new Barrels(this.scene);
     this.barrels.load(this.arena);
     this.chests = new Chests(this.scene);
     this.chests.clear();
-    this.pickups = new Pickups(this.scene);
+    this.pickups = new FieldPickups(this);
     this.cam = new CameraRig(aspect);
     this.dmg = new DamageNumbers(hudRoot);
     this.dmg.localHero = () => this.hero?.index ?? 0;
@@ -1037,10 +1082,13 @@ export class Game implements HeroWorld {
     this.bossField = new BossField(this.scene, access);
     const bossActs = this.bossApi.acts = new BossActs(this, hudRoot);
     this.renderBossFight = (dt, paused) => {
+      const first = this.scene.children.length;
       BossFightSys.renderBossFight.call(this, dt, paused);
+      // Boss presentation can attach separate models and telegraphs (including the Titan).
+      for (let i = first; i < this.scene.children.length; i++) this.scene.children[i].userData.photoEnemy = true;
       bossActs.render();
     };
-    this.bossIntro = new BossIntro(hudRoot);
+    this.bossIntro = new BossIntro(hudRoot, this, settings, CineSys.stillCamera);
     this.bossIntro.onSkip = () => this.skipBossIntro();
     this.vfx = new Vfx({
       fx: this.fx,
@@ -1055,6 +1103,8 @@ export class Game implements HeroWorld {
       },
       hurtBeat: (x, z, amount) => hurtBeat(this, x, z, amount),
       corpse: (id, x, y, z, s, f, dx, dz) => this.onCorpse(id, x, y, z, s, f, dx, dz),
+      enemyHit: (uid, angle) => AnimSys.onEnemyHit.call(this, uid, angle),
+      heroHit: (hi, dx, dz, str) => AnimSys.onHeroHit.call(this, hi, dx, dz, str),
       finisher: (id, hi, x, z) => this.onFinisher(id, hi, x, z),
       portrait: (who, ex, text, sec) => portraits.popIn(who, ex as Parameters<typeof portraits.popIn>[1], text, sec),
       cine: (kind, hero, x, z, data) => this.onCine(kind, hero, x, z, data),
@@ -1142,9 +1192,11 @@ export class Game implements HeroWorld {
     Assists.installAssists(this, hudRoot);
     this.goTitle();
     installSteam(this, playerName, Coop2Sys.joinable);
+    this.biomeRules.installView(this);
     installTelemetry(this, hudRoot);
     this.nemesis = new Nemesis(this);
     new NemesisUi(this, hudRoot);
+    installOverworld(this, hudRoot);
   }
 
   // ------------------------------------------------------------------ accessors
@@ -1256,9 +1308,19 @@ export class Game implements HeroWorld {
       hostileBullet: (i) => hostileBullet(this, hero.index, i),
       firing: false,
       charging: false,
-      damage: (e, base, o) => this.damage(e, base, o, hero),
+      damage: (e, base, o) => {
+        if ((o.source === 'laser' || o.source === 'rail') && this.arena.heights) {
+          // The Rail Driver pierces intervening cover on its firing plane.
+          if (o.source !== 'rail' || Math.abs(hero.floorY - e.floorY) > 1.1) {
+            const floor = this.arena.heights.trace(hero.player.x, hero.player.z, hero.floorY, e.x, e.z, false);
+            if (floor < 0 || Math.abs(floor - e.floorY) > 1.1) return 0;
+          }
+          if (hero.floorY >= DECK - 0.01) base *= heightTuning.damage;
+        }
+        return this.damage(e, base, o, hero);
+      },
       // PvP: a hero's weapons never aim at or hit its own stand-in.
-      nearest: (x, z, r, skip) => this.nearestEnemy(x, z, r, (e) => pvpFriendly(this.pvp?.teams, e.pvpOwner, hero.index) || !!skip?.(e)),
+      nearest: (x, z, r, skip) => this.nearestEnemy(x, z, hero.floorY >= DECK - 0.01 ? r * heightTuning.sight : r, (e) => pvpFriendly(this.pvp?.teams, e.pvpOwner, hero.index) || !!skip?.(e)),
       inRadius: (x, z, r, out) => {
         this.enemiesInRadius(x, z, r, out);
         if (this.pvp) for (let i = out.length - 1; i >= 0; i--) if (pvpFriendly(this.pvp.teams, out[i].pvpOwner, hero.index)) out.splice(i, 1);
@@ -1295,6 +1357,7 @@ export class Game implements HeroWorld {
   makeEnemyCtx(): EnemyCtx {
     const game = this;
     return {
+      get heights() { return game.arena.heights; },
       targets: this.targets,
       target: { x: 0, z: 0, radius: 0 },
       targetAlive: true,
@@ -1314,7 +1377,8 @@ export class Game implements HeroWorld {
         this.bossField.denial.windup(this, e);
       },
       fireBullet: (e, dx, dz, speed, damage) => {
-        if (patternedShot(this, e, dx, dz, speed, damage)) return;
+        this.bullets.firingEnemy = e;
+        if (patternedShot(this, e, dx, dz, speed, damage)) { this.bullets.firingEnemy = null; return; }
         const slot = this.bullets.count;
         this.bullets.spawn({
           x: e.x + dx * (e.radius + 0.2),
@@ -1331,9 +1395,10 @@ export class Game implements HeroWorld {
           width: access.colorblind ? 0.62 : 0.5,
           length: access.colorblind ? 0.62 : 0.5,
         });
+        this.bullets.firingEnemy = null;
         // The patrol's 20 m aim line also bounds its shot, including on Barrage roads.
         if (e.def.patrolRole === 'marksman' && slot < this.bullets.count) {
-          this.bullets.life[slot] = (20 - e.radius - 0.2) / Math.hypot(this.bullets.vx[slot], this.bullets.vz[slot]);
+          this.bullets.life[slot] = (20 * (e.floorY >= DECK - 0.01 ? heightTuning.sight : 1) - e.radius - 0.2) / Math.hypot(this.bullets.vx[slot], this.bullets.vz[slot]);
         }
         this.vfx.sound('enemyShoot', e.x, e.z);
       },
@@ -1504,6 +1569,7 @@ export class Game implements HeroWorld {
       return;
     }
     if (this.role === 'client') {
+      this.biomeRules.tips(this, dt);
       this.clientUpdate(dt);
       return;
     }
@@ -1546,7 +1612,7 @@ export class Game implements HeroWorld {
       return;
     }
     // Boss finisher: the world holds still until it ends, then the boss dies (systems/characters.ts).
-    if (this.finisherHold(dt)) {
+    if (this.finisherHold(dt) && !this.online) {
       input.endStep();
       this.hostTick(false);
       return;
@@ -1616,7 +1682,7 @@ export class Game implements HeroWorld {
 
     // Enemies chase the nearest living hero.
     this.targets.length = 0;
-    for (const h of this.heroes) this.targets.push({ x: h.player.x, z: h.player.z, radius: h.player.radius, alive: !h.player.dead && !h.left });
+    for (const h of this.heroes) this.targets.push({ x: h.player.x, z: h.player.z, floorY: h.floorY, radius: h.player.radius, alive: !h.player.dead && !h.left });
     this.companionTargets();
     coopPlayTargets(this); // the escorted core draws enemies too (systems/coopplay.ts)
     updateElites2.call(this, dt);
@@ -1633,6 +1699,8 @@ export class Game implements HeroWorld {
     this.updateArena(dt);
     coopPlayStep(this, dt); // carrying teammates, buddy tether, co-op banter (systems/coopplay.ts)
     this.updateWind(dt);
+    this.biomeRules.update(this, dt);
+    this.setPieces.update(this, dt);
     updateWeather2.call(this, dt);
     if (this.runMode !== 'raid') this.updateWorldEvent(dt);
     this.updateRaid(dt);
@@ -1836,6 +1904,10 @@ export class Game implements HeroWorld {
   mouseAimPoint(): THREE.Vector3 | null {
     this.ndc.set(this.input.mouse.ndcX, this.input.mouse.ndcY);
     this.raycaster.setFromCamera(this.ndc, this.cam.camera);
+    this.aimPlane.constant = -(AIM_HEIGHT + DECK);
+    const deck = this.raycaster.ray.intersectPlane(this.aimPlane, this.aimHit);
+    const floor = deck && this.arena.heights?.floor(deck.x, deck.z, this.hero.floorY >= DECK / 2);
+    this.aimPlane.constant = -(AIM_HEIGHT + (floor || 0));
     return this.raycaster.ray.intersectPlane(this.aimPlane, this.aimHit);
   }
 

@@ -29,9 +29,8 @@ export function nearestEnemy(this: Game, x: number, z: number, r: number, skip?:
   let best: Enemy | null = null;
   let bd = r * r;
   this.hash.query(x, z, r, (e) => {
-    if (!e.targetable || e.hp <= 0 || (skip && skip(e)) || worldHooks.hidden?.(e)) return;
     const d = (e.x - x) ** 2 + (e.z - z) ** 2;
-    if (d < bd) {
+    if (d < bd && e.targetable && e.hp > 0 && !skip?.(e) && !worldHooks.hidden?.(e)) {
       bd = d;
       best = e;
     }
@@ -39,12 +38,16 @@ export function nearestEnemy(this: Game, x: number, z: number, r: number, skip?:
   return best;
 }
 
+let radiusQuery = 0;
 export function enemiesInRadius(this: Game, x: number, z: number, r: number, out: Enemy[]): Enemy[] {
   out.length = 0;
+  const query = ++radiusQuery;
   this.hash.query(x, z, r + 1, (e) => {
+    if (e.radiusQuery === query) return;
+    e.radiusQuery = query;
     if (!e.alive || e.hp <= 0) return;
     const rr = r + e.radius;
-    if ((e.x - x) ** 2 + (e.z - z) ** 2 < rr * rr && !out.includes(e)) out.push(e);
+    if ((e.x - x) ** 2 + (e.z - z) ** 2 < rr * rr) out.push(e);
   });
   return out;
 }
@@ -89,11 +92,13 @@ export function damage(this: Game, e: Enemy, base: number, o: DamageOpts, by: He
     if (e.shield <= 0) this.breakShield(e);
   } else e.hp -= amount;
   by.damageBy[o.source] = (by.damageBy[o.source] ?? 0) + dealt;
+  const startsFlinch = e.flash <= 0;
   e.flash = 0.07;
   const k = (o.knockback ?? 0) * by.stats.knockbackMul * (1 - e.def.knockbackResist) * (crit ? 1.5 : 1) * feelOf(o.source).knock;
   if (k > 0) {
     e.kx += (o.dirX ?? 0) * k;
     e.kz += (o.dirZ ?? 0) * k;
+    if (startsFlinch && Math.hypot(e.kx, e.kz) > 0.15) this.vfx.enemyHit(e);
   }
   e.squash(crit ? -6 : -3);
   const hx = o.hx ?? e.x;

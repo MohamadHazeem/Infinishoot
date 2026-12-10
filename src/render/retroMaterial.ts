@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { clusterShader, clusterUniforms, firstLight } from './lightCluster';
 import { shadowUniforms, shadowFragment } from './shadows';
 import { lightUniforms, MAX_LIGHTS } from './lights';
 
@@ -47,12 +48,17 @@ export const retroGlobals = {
   uCloud: { value: new THREE.Vector4(0, 0, 0.012, 0) },
   uCloudCut: { value: new THREE.Vector3(0.5, 0.25, 30) },
   ...lightUniforms,
+  ...clusterUniforms,
   ...shadowUniforms,
 };
 
 const vertexShader = /* glsl */ `
 uniform vec2 uSnapRes;
 uniform float uSnapPx;
+#ifdef RETRO_RIG_PARTS
+in float partIndex;
+uniform mat4 uParts[RETRO_RIG_PARTS];
+#endif
 uniform vec3 uSunDir;
 uniform vec3 uSkyColor;
 uniform vec3 uGroundColor;
@@ -78,7 +84,11 @@ void main() {
   #ifdef RETRO_INSTANCE_FLASH
     vFlash = instanceFlash;
   #endif
-  mat4 m = modelMatrix;
+  #ifdef RETRO_RIG_PARTS
+    mat4 m = uParts[int(partIndex + 0.5)];
+  #else
+    mat4 m = modelMatrix;
+  #endif
   #ifdef USE_INSTANCING
     m = m * instanceMatrix;
   #endif
@@ -117,6 +127,7 @@ void main() {
 
 const fragmentShader = /* glsl */ `
 ${shadowFragment}
+${clusterShader}
 uniform vec3 uColor;
 uniform float uAffine;
 uniform float uAlphaTest;
@@ -181,12 +192,26 @@ void main() {
   d *= gfxSunShadow(vWorld, normalize(vNormal));
   vec3 lit = base.rgb * (vAmbient + uSunColor * d);
   // Dynamic point lights: smooth falloff, half-wrapped Lambert, banded with the cel steps.
-  if (uLightCount > 0 && uUnlit < 0.99) {
+  if ((uLightCount > 0 || uCluster.w > 0.0) && uUnlit < 0.99) {
     vec3 nrm = normalize(vNormal);
     vec3 dyn = vec3(0.0);
+    vec4 ids = vec4(0.0);
+    if (uCluster.w > 0.0) ids = clusterIds(vWorld.xz);
     for (int i = 0; i < MAX_LIGHTS; i++) {
-      if (i >= uLightCount) break;
-      vec4 lp = uLightPos[i];
+      vec4 lp;
+      vec3 rgb;
+      if (uCluster.w > 0.0) {
+        if (i >= 4) break;
+        int id = int(ids[i]);
+        if (id == 0) break;
+        int offset = ${firstLight} + (id - 1) * 2;
+        lp = clusterTexel(offset);
+        rgb = clusterTexel(offset + 1).rgb * uCluster.w;
+      } else {
+        if (i >= uLightCount) break;
+        lp = uLightPos[i];
+        rgb = uLightCol[i].rgb;
+      }
       vec3 dv = lp.xyz - vWorld;
       float dd = dot(dv, dv);
       float r2 = lp.w * lp.w;
@@ -196,7 +221,7 @@ void main() {
       float ndl = dot(nrm, dv) * inversesqrt(max(dd, 1e-4));
       a *= 0.4 + 0.6 * max(ndl, 0.0);
       if (uToonSteps > 0.5) a = (floor(a * 4.0) + smoothstep(0.3, 0.7, fract(a * 4.0))) * 0.25;
-      dyn += uLightCol[i].rgb * a;
+      dyn += rgb * a;
     }
     // Many overlapping lights saturate instead of blowing out to white (keeps the hue).
     float peak = max(dyn.r, max(dyn.g, dyn.b));
@@ -300,4 +325,16 @@ export function createRetroMaterial(opts: RetroMaterialOptions = {}): RetroMater
     },
   });
   return mat as RetroMaterial;
+}
+
+/** Only opaque non-scrolling plates (plain or painted with a static map) share a pose draw. */
+export function plainRigMaterial(m: THREE.Material): m is RetroMaterial {
+  const s = m as RetroMaterial;
+  const hasMap = !!s.uniforms?.uMap?.value;
+  const expectedDefines = hasMap ? 3 : 2;
+  const scroll = s.uniforms?.uUvScroll?.value;
+  return s.vertexShader === vertexShader && s.fragmentShader === fragmentShader &&
+    !s.transparent && !s.vertexColors && s.side === THREE.FrontSide &&
+    (!hasMap || (s.defines.RETRO_MAP !== undefined && (s.uniforms.uAlphaTest?.value ?? 0) === 0 && (!scroll || (scroll.x === 0 && scroll.y === 0)))) &&
+    s.defines.RETRO_EMISSIVE_ALPHA !== undefined && Object.keys(s.defines).length === expectedDefines;
 }

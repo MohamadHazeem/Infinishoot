@@ -69,3 +69,20 @@ export function onCorpse(this: Game, id: string, x: number, y: number, z: number
     if (tier < 3) this.vfx.sound('streakStep', x, z, tier === 1 ? 1 : 1.25);
   }
 }
+
+/** Client: attach the host's cosmetic hit knockback direction onto a mirrored enemy for matching flinch. */
+export function onEnemyHit(this: Game, uid: number, angle: number): void {
+  if (this.role !== 'client') return;
+  const e = this.netEnemies.get(uid);
+  if (!e?.active) return;
+  e.anim.cueUid = e.uid;
+  e.anim.cueAngle = angle;
+}
+
+/** Client: attach the host's cosmetic hero hit direction and strength (presentation only). */
+export function onHeroHit(this: Game, heroIndex: number, dirX: number, dirZ: number, strength: number): void {
+  if (this.role !== 'client') return;
+  const h = this.heroes[heroIndex];
+  if (!h) return;
+  h.player.setHitCue(dirX, dirZ, strength);
+}
