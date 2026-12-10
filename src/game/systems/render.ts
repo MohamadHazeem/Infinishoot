@@ -248,7 +248,7 @@ export function render(this: Game, alpha: number, frameDt: number): void {
   this.enemies.renderWalls = this.arena.colliders;
   this.enemies.renderBounds = this.arena.halfSize;
   this.enemies.familyReduceFlash = access.reduceFlash || !!this.juice.noise?.calm;
-  this.enemies.familyColorblind = settings.colorblind;
+  this.enemies.familyColorblind = access.colorblind;
   prepareWeather2(this);
   if (!held) this.enemies.render(client ? netA : a, this.animTime);
   lap('ren.enemies');

@@ -236,9 +236,8 @@ function heroVoices(g: Game, st: AudioState, dt: number, fighting: boolean): voi
       else if (!p.dead && p.hp < prev.hp - 0.5) kind = p.hp < p.maxHp * 0.25 && !prev.low ? 'lowLife' : 'hurt';
       else if (mine && p.dashing && !prev.dash) kind = 'dash';
       if (kind) {
-        // Remote heroes' yelps play but stay off the caption strip; dashes are never captioned.
         const routine = kind === 'hurt' || kind === 'dash';
-        heroVoice.bark(kind, speakerOf(g, h), { pan: mine ? 0 : dx / 14, gain: mine ? 1 : Math.max(0.3, 1 - d / 30), caption: kind === 'dash' ? false : mine || !routine, force: !routine });
+        heroVoice.bark(kind, speakerOf(g, h), { pan: mine ? 0 : dx / 14, gain: mine ? 1 : Math.max(0.3, 1 - d / 30), caption: kind !== 'dash' && (mine || !routine), force: !routine });
       }
     }
     prev.hp = p.hp;

@@ -26,7 +26,7 @@ export const navLock = { move: false };
 const MENU_PAD = new Set([0, 1, 8, 9, 12, 13, 14, 15]);
 const MENU_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'Escape', 'Backspace', 'Tab']);
 /** Actions the title hero may use (no pause, rewind, reroll, ping, cash-ins). */
-const HERO_ACTIONS = new Set<Action>(['dash', 'bomb', 'parry', 'ult']);
+const HERO_ACTIONS = new Set<Action>(['fire', 'charge', 'dash', 'bomb', 'parry', 'ult']);
 
 const mouse = { down: 0, pressed: 0 };
 let wired = false;
@@ -79,8 +79,8 @@ export class TitleInput {
   }
   key(c: string): boolean { return !MENU_KEYS.has(c) && this.real.key(c); }
   keyPressed(c: string): boolean { return !MENU_KEYS.has(c) && this.real.keyPressed(c); }
-  actionPressed(a: Action): boolean { return HERO_ACTIONS.has(a) && this.real.actionPressed(a); }
-  actionDown(a: Action): boolean { return HERO_ACTIONS.has(a) && this.real.actionDown(a); }
+  actionPressed(a: Action): boolean { return HERO_ACTIONS.has(a) && binds[a].some(code => !!code && this.keyPressed(code)); }
+  actionDown(a: Action): boolean { return HERO_ACTIONS.has(a) && binds[a].some(code => !!code && this.key(code)); }
   rumble(): void {}
   mouseDown(b = 0): boolean { return (mouse.down & (1 << b)) !== 0; }
   mousePressed(b = 0): boolean { return (mouse.pressed & (1 << b)) !== 0; }

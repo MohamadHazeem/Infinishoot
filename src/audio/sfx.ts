@@ -117,7 +117,7 @@ class Sfx {
     const d = this.noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     samples.init(ctx, this.buses, (bus) => !audioSettings.muted && audioSettings.volume > 0 && busLevel(bus) > 0);
-    announcer.configure(() => ctx.currentTime, (seconds) => this.duck(seconds, 0.4, true));
+    announcer.configure(() => performance.now() / 1000, (seconds) => this.duck(seconds, 0.4, true));
     return ctx;
   }
 
@@ -411,13 +411,14 @@ class Sfx {
     if (name.startsWith('banter:')) { playBanter(name, this.sourceX, this.sourceZ, this.pan, this.posGain); return; }
     const feature = FEATURE_CUES[name];
     if (feature) { this.play(name, feature.gap, feature.bus, feature.recipe); return; }
+    if (name === 'halloweenVoice') { announcer.say('halloween'); return; }
     if (name === 'vo_raid') { announcer.say('raid'); return; }
     if (['raid_alarm', 'raid_horn'].includes(name)) { samples.play(name, { gain: 0.7, priority: 3, cooldown: 1, limit: 1 }); return; }
     if (name.startsWith('w:')) return this.weapon(name.slice(2));
     if (name.startsWith('s2:')) return this.laneCue(name, pitch);
     if (name.startsWith('evo:')) return this.evoLayer(name.slice(4));
     if (name.startsWith('call:')) return this.call(name.slice(5) as Family, pitch);
-    if (name in cueSamples && /^(pumpkin|pumpking|witch|ghostWail|halloween|spooky)/.test(name)) { this.play(name, 0.3, name === 'halloweenVoice' ? 'ui' : 'sfx', () => {}); return; }
+    if (name in cueSamples && /^(pumpkin|pumpking|witch|ghostWail|halloween|spooky)/.test(name)) { this.play(name, 0.3, 'sfx', () => {}); return; }
     const fn = (this as unknown as Record<string, unknown>)[name];
     if (typeof fn === 'function') (fn as (p?: number) => void).call(this, pitch);
   }

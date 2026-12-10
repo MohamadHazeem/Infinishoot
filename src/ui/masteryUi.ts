@@ -182,7 +182,7 @@ export class MasteryUi {
     } else if (this.confirm) {
       title = t('mx.warning');
       body =
-        '<p>' +
+        '<p class="mx-warning-rule">' +
         t('mx.hardRule') +
         '</p><div class="menu row">' +
         btn('cancel', t('mx.cancel')) +
@@ -456,6 +456,7 @@ const css = `
 #scr-mastery [aria-pressed=true] {color:var(--yellow);--hi:var(--yellow)}
 .mx-sheet {--bg:var(--night);--hi:var(--sky);--lo:var(--navy);width:min(92vw,calc(240 * var(--p)));box-sizing:border-box;padding:calc(5 * var(--p));overflow:auto;max-height:64vh;font:calc(7 * var(--p))/1.25 var(--font);text-align:center;color:var(--white)}
 .mx-sheet p {margin:calc(2 * var(--p)) 0}
+.mx-sheet .mx-warning-rule {margin-block-end:calc(5 * var(--p))}
 .mx-sheet h2 {color:var(--cyan);font:calc(8 * var(--p))/1.2 var(--display);margin:calc(3 * var(--p)) 0}
 .mx-sheet .mx-minor,.mx-sheet small {color:var(--mist);font-size:calc(5 * var(--p))}
 #scr-mastery .mx-identity {align-items:center;justify-content:center;gap:calc(5 * var(--p));margin:calc(4 * var(--p)) 0}
