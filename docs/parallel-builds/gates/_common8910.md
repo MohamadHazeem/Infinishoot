@@ -21,3 +21,4 @@ Rules:
 - Performance is a hard gate: `npm run bench:real -- --check` (headless) must still pass; report frame times before and after.
 - Online features use the existing Cloudflare Worker (server/leaderboard; one module per feature in routes.js, D1 or KV, rate limits, plausibility checks, no personal data). The Worker is deployed by the lead, never by you; make everything degrade gracefully offline (no VITE_LEADERBOARD_URL = feature hidden or local-only).
 - Every run still starts equal: nothing you add may give permanent stat power.
+- Stop every server and browser you start (vite preview, headless Chromium, Playwright) before you finish; the runaway watchdog kills orphaned dev tooling after 6 hours.
