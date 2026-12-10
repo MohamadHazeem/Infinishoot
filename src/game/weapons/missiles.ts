@@ -155,6 +155,7 @@ export class Missiles extends Weapon {
 
   dispose(): void {
     this.scene.remove(this.mesh);
+    this.mesh.dispose();
     for (const g of this.geos) g.dispose();
     (this.mesh.material as THREE.Material).dispose();
   }

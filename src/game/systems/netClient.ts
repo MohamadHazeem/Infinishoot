@@ -211,13 +211,14 @@ export function clientStart(this: Game, seed: number, you: number, players: { na
     h.player.reset(h.stats);
   }
   this.score = this.kills = this.combo = 0;
-  resetClips(this);
   this.mvp = createMvp();
   this.level = 1;
   this.hud.resetScore();
   this.hud.setVisible(true);
   this.hud.setFade(0);
   this.screens.show('none');
+  resetClips(this);
+  this.screens.clearRunSummary();
   this.mode = 'fight';
 }
 

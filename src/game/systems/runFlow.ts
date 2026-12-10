@@ -178,7 +178,6 @@ export function startRun(this: Game, fixed?: { seed: number; difficulty: string 
   this.score = this.kills = this.combo = this.maxCombo = 0;
   this.runTime = this.comboT = 0;
   resetAssists(this);
-  resetClips(this);
   this.mvp = createMvp();
   this.level = 1;
   this.xp = 0;
@@ -210,6 +209,8 @@ export function startRun(this: Game, fixed?: { seed: number; difficulty: string 
   this.hud.setVisible(true);
   this.hud.setFade(0);
   this.screens.show('none');
+  resetClips(this);
+  this.screens.clearRunSummary();
   if (this.role === 'host') {
     for (const h of this.heroes) {
       if (!h.peerId) continue;
