@@ -18,6 +18,7 @@ import { commit, instanceMatrix } from '../render/instancing';
 import { viewCull } from '../render/viewCull';
 import { ELITE_MODS, elites2Tuning, type EliteModDef, type EliteModId } from '../data/eliteMods';
 import { Corpses, EnemyAnim, poseEnemy, type EnemyPose } from './enemyAnim';
+import { buildRefreshedEnemyModel, enemyPaintTexture, REFRESHED_ENEMY_MODELS, shadeEnemyGeometry } from './enemyModels';
 import { updateFamily, copyFan, beamReach, type FamilyApi } from './systems/enemyFamilies';
 import { bossTuning, updateBoss, type BossApi } from './bosses';
 import { crowdTuning, keepOffHeroes } from './crowd';
@@ -153,6 +154,7 @@ function buildModel(def: EnemyDef, add: Part): void {
   if (biome3Model(def, add)) return;
   if (halloweenModel(def, add)) return;
   director2Hooks.model?.(def, add);
+  if (buildRefreshedEnemyModel(def, add)) return;
   const r = def.radius;
   const B = def.bodyColor;
   const A = def.accentColor;
@@ -519,8 +521,8 @@ const geoCache = new Map<string, THREE.BufferGeometry>();
 export function enemyGeometry(def: EnemyDef, biome: BiomeSkinKey = 'meadow'): THREE.BufferGeometry {
   const skinned = hasBiomeSkin(def), damage = hasBossDamage(def);
   const key = def.id + (skinned ? ':' + biome : '');
-  let geo = geoCache.get(key);
-  if (geo) return geo;
+  const cached = geoCache.get(key);
+  if (cached) return cached;
   const parts: THREE.BufferGeometry[] = [];
   const add: Part = (g, color, x, y, z) => {
     const ng = (g.index ? g.toNonIndexed() : g).translate(x, y, z);
@@ -528,7 +530,7 @@ export function enemyGeometry(def: EnemyDef, biome: BiomeSkinKey = 'meadow'): TH
     parts.push(paint(ng, color));
     if (ng !== g) g.dispose();
   };
-  buildModel(def, (g, color, x, y, z) => add(g, skinned ? biomePaint(color, def, biome) : color, x, y, z));
+  buildModel(def, (g, color, x, y, z) => add(g, skinned && color !== '#ffffff' ? biomePaint(color, def, biome) : color, x, y, z));
   // A lilac spectral halo and a three-dot brood marking survive biome recolours.
   const r = def.radius;
   if (def.armour === 'ethereal') {
@@ -543,12 +545,13 @@ export function enemyGeometry(def: EnemyDef, biome: BiomeSkinKey = 'meadow'): TH
   if (damage) parts.sort((a, b) => Number(a.getAttribute('modelDetail').getX(0) !== 0) - Number(b.getAttribute('modelDetail').getX(0) !== 0));
   const outlineCount = damage ? parts.reduce((n, g) => n + (g.getAttribute('modelDetail').getX(0) !== 0 ? 0 : g.getAttribute('position').count), 0) : undefined;
   const merged = mergeGeometries(parts)!;
-  geo = mergeVertices(merged);
-  if (outlineCount !== undefined) geo.userData.modelOutlineCount = outlineCount;
+  if (REFRESHED_ENEMY_MODELS.includes(def.model)) shadeEnemyGeometry(merged);
+  const built = mergeVertices(merged);
+  if (outlineCount !== undefined) built.userData.modelOutlineCount = outlineCount;
   merged.dispose();
   for (const g of parts) g.dispose();
-  geoCache.set(key, geo);
-  return geo;
+  geoCache.set(key, built);
+  return built;
 }
 
 // ------------------------------------------------------------------ state
@@ -866,7 +869,8 @@ class EnemyBatch {
     this.flash = new THREE.InstancedBufferAttribute(new Float32Array(BATCH_CAP * 4), 4);
     this.flash.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('instanceFlash', this.flash);
-    const mat = this.material = createRetroMaterial({ vertexColors: true, instanceFlash: true });
+    const map = REFRESHED_ENEMY_MODELS.includes(def.model) ? enemyPaintTexture() : undefined;
+    const mat = this.material = createRetroMaterial({ vertexColors: true, instanceFlash: true, map });
     if (hasBossDamage(def)) {
       this.health = new THREE.InstancedBufferAttribute(new Float32Array(BATCH_CAP).fill(1), 1).setUsage(THREE.DynamicDrawUsage);
       geo.setAttribute('modelHealth', this.health);
@@ -2015,8 +2019,8 @@ export class Enemies {
         instanceMatrix(d.heals, d.heals.count++, this.m4);
       }
       if (this.bodyVisible && !this.bodyVisible(x, z)) continue;
-      // Body language: gait, lean, wind-up pose, hit wobble (cosmetic, src/game/enemyAnim.ts).
-      poseEnemy(e, e.anim, x, z, fdt, time, P);
+      // Body language: gait, lean, slope tilt, wind-up pose, directional weighted flinch.
+      poseEnemy(e, e.anim, x, z, fdt, time, P, this.heightMap);
       if (e.def.biomes) this.biomeView.enemy(e, x, z, time, P);
       y += P.y;
 

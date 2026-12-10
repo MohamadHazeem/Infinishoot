@@ -1188,6 +1188,8 @@ export class Game implements HeroWorld {
       },
       hurtBeat: (x, z, amount) => hurtBeat(this, x, z, amount),
       corpse: (id, x, y, z, s, f, dx, dz) => this.onCorpse(id, x, y, z, s, f, dx, dz),
+      enemyHit: (uid, angle) => AnimSys.onEnemyHit.call(this, uid, angle),
+      heroHit: (hi, dx, dz, str) => AnimSys.onHeroHit.call(this, hi, dx, dz, str),
       finisher: (id, hi, x, z) => this.onFinisher(id, hi, x, z),
       portrait: (who, ex, text, sec) => portraits.popIn(who, ex as Parameters<typeof portraits.popIn>[1], text, sec),
       cine: (kind, hero, x, z, data) => this.onCine(kind, hero, x, z, data),

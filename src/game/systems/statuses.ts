@@ -1,4 +1,5 @@
 import { flightTime, ricochet } from '../enemyBullets';
+import { heroHitStrength } from '../procAnim';
 import { Shot } from '../../data/patterns';
 import { captureDeath, confirmDeath, hurtFromBullet, recordHit } from '../damageLog';
 import { timeState } from './time';
@@ -492,13 +493,15 @@ export function hurtHero(this: Game, h: Hero, raw: number, fromX: number, fromZ:
   if (this.combo >= 25) this.vfx.num(p.x, 3, p.z, 'COMBO BREAK', 'player');
   this.combo = 0;
   this.vfx.sound('playerHurt', p.x, p.z);
+  const hitStr = heroHitStrength(dmg, p.maxHp);
   if (h === this.hero) {
     this.hud.hurt();
     this.juice.freeze(0.06);
     this.juice.shake(0.35);
     this.juice.kick(dx / d, dz / d, 6);
     this.input.rumble(0.6, 0.4, 160);
-  } else this.tell(h, { t: 'hurt', dx: dx / d, dz: dz / d });
+  } else this.tell(h, { t: 'hurt', dx: dx / d, dz: dz / d, str: hitStr });
+  this.vfx.heroHit(h.index, p.x, p.z, dx / d, dz / d, hitStr);
   this.vfx.num(p.x, 2.2, p.z, dmg, 'player');
   this.vfx.star(p.x, 1.1, p.z, 2, '#ff3d5a', 0.15);
   this.vfx.burst(p.x, 1, p.z, { count: 10, color: '#ff3d5a', color2: '#ffffff', speed: [3, 8], size: [0.12, 0.25], life: [0.2, 0.4], up: 3, gravity: 12 });

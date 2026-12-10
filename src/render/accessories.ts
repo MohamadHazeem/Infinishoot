@@ -115,7 +115,7 @@ function ensure(rig: HeroRig): AccState {
   tail.add(tailMesh);
   rig.body.add(tail);
 
-  st = { mat, meshes: { antenna: [antenna], cap: [cap], crown: [crown], scarf: [wrap, tailMesh] }, tail, antenna, shown: 'none', key: '', phase: Math.random() * 10 };
+  st = { mat, meshes: { antenna: [antenna], cap: [cap], crown: [crown], scarf: [wrap, tailMesh] }, tail, antenna, shown: 'none', key: '', phase: 0 };
   states.set(rig, st);
   return st;
 }

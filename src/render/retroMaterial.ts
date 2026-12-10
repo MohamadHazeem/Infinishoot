@@ -327,10 +327,14 @@ export function createRetroMaterial(opts: RetroMaterialOptions = {}): RetroMater
   return mat as RetroMaterial;
 }
 
-/** Only plain opaque plates can share a pose draw. Textured decals and custom shaders draw normally. */
+/** Only opaque non-scrolling plates (plain or painted with a static map) share a pose draw. */
 export function plainRigMaterial(m: THREE.Material): m is RetroMaterial {
   const s = m as RetroMaterial;
+  const hasMap = !!s.uniforms?.uMap?.value;
+  const expectedDefines = hasMap ? 3 : 2;
+  const scroll = s.uniforms?.uUvScroll?.value;
   return s.vertexShader === vertexShader && s.fragmentShader === fragmentShader &&
-    !s.transparent && !s.vertexColors && s.side === THREE.FrontSide && !s.uniforms.uMap.value &&
-    s.defines.RETRO_EMISSIVE_ALPHA !== undefined && Object.keys(s.defines).length === 2;
+    !s.transparent && !s.vertexColors && s.side === THREE.FrontSide &&
+    (!hasMap || (s.defines.RETRO_MAP !== undefined && (s.uniforms.uAlphaTest?.value ?? 0) === 0 && (!scroll || (scroll.x === 0 && scroll.y === 0)))) &&
+    s.defines.RETRO_EMISSIVE_ALPHA !== undefined && Object.keys(s.defines).length === expectedDefines;
 }

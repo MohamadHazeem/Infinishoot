@@ -46,6 +46,8 @@ import { hostmigTick } from './hostmig';
 /** Snapshot encoders, one per client hero (they keep that client's baselines), and one effects encoder. */
 const snapEncoders = new WeakMap<Hero, SnapEncoder>();
 const fxEncoder = new FxEncoder();
+// At most 96 payload bytes per receiver, even with five-byte enemy IDs.
+export const MAX_ENEMY_HIT_CUES = 8;
 
 /** A hero's player reconnected (coop2 lane): forget that client's baselines so the next snapshot is a keyframe. */
 export function resetSnapFor(h: Hero): void {
@@ -227,10 +229,17 @@ export function buildSnapshot(this: Game, forHero: Hero, events: VfxEvent[], vie
   for (let i = 0; i < this.bullets.count; i++) if (near(this.bullets.x[i], this.bullets.z[i])) bi.push(i);
   const pi: number[] = [];
   for (let i = 0; i < this.pickups.count && pi.length < 600; i++) if (near(this.pickups.x[i], this.pickups.z[i])) pi.push(i);
-  const keepFx = (e: VfxEvent) => {
-    const [x, z] = Vfx.position(e);
-    return (Number.isNaN(x) || near(x, z)) && fxRelevant(e, cx, cz);
-  };
+  const effects: VfxEvent[] = [];
+  const hits: Extract<VfxEvent, ['e', ...unknown[]]>[] = [];
+  for (const event of events) {
+    const [x, z] = Vfx.position(event);
+    if ((!Number.isNaN(x) && !near(x, z)) || !fxRelevant(event, cx, cz)) continue;
+    if (event[0] === 'e') hits.push(event);
+    else effects.push(event);
+  }
+  const distanceSq = (e: typeof hits[number]) => (e[1] - cx) ** 2 + (e[2] - cz) ** 2;
+  hits.sort((a, b) => distanceSq(a) - distanceSq(b));
+  for (let i = 0; i < Math.min(hits.length, MAX_ENEMY_HIT_CUES); i++) effects.push(hits[i]);
   const r2 = (v: number) => Math.round(v * 100) / 100;
   const boss = this.boss && this.boss.active ? { name: this.boss.def.name, hp01: r2(Math.max(0, this.boss.hp / this.boss.maxHp)) } : null;
   let enc = view?.enc ?? snapEncoders.get(forHero);
@@ -316,5 +325,5 @@ export function buildSnapshot(this: Game, forHero: Hero, events: VfxEvent[], vie
     sp: spectateNet(this, view), // watchers and their emotes (systems/spectate.ts)
   };
   // Bullets go as deltas (`bd`, src/net/bulletCodec.ts); `hs` stamps the host step for the client's playout clock.
-  return enc.encode(body, { en: packEnemies(en), enN: en.length, pk: packPickups(this.pickups, pi), pkN: pi.length, bu: { b: this.bullets, idx: bi } }, { fx: fxEncoder.encode(events, keepFx), hs: this.stepN });
+  return enc.encode(body, { en: packEnemies(en), enN: en.length, pk: packPickups(this.pickups, pi), pkN: pi.length, bu: { b: this.bullets, idx: bi } }, { fx: fxEncoder.encode(effects), hs: this.stepN });
 }
