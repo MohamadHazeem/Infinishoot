@@ -18,6 +18,9 @@ export const toastTuning = {
 
 export interface QueuedToast { msg: string; seconds: number; waited: number }
 
+/** CineUi creates these four centre overlays together and toggles their hidden attributes. */
+export const CINEMATIC_TITLES = '.cn-end, .cn-reveal, .cn-jack, .cn-flaw';
+
 export class ToastQueue {
   readonly waiting: QueuedToast[] = [];
   /** The message on screen ('' when none) and how long it has shown. */
@@ -40,8 +43,9 @@ export class ToastQueue {
   }
 
   /** Advance by dt; returns the next toast to show now, or null. `left` <= 0 means the shown toast should hide. */
-  update(dt: number, blocked: boolean | (() => boolean)): QueuedToast | null {
-    if (this.left > 0) {
+  update(dt: number, blocked: boolean): QueuedToast | null {
+    // A title may interrupt a toast after it started. Keep its remaining reading time.
+    if (!blocked && this.left > 0) {
       this.left -= dt;
       this.shownFor += dt;
       if (this.left <= 0) this.current = '';
@@ -50,9 +54,8 @@ export class ToastQueue {
       this.waiting[i].waited += dt;
       if (this.waiting[i].waited > toastTuning.maxWait) this.waiting.splice(i, 1);
     }
-    if (!this.waiting.length) return null;
+    if (blocked || !this.waiting.length) return null;
     if (this.left > 0 && this.shownFor < toastTuning.minShow) return null;
-    if (typeof blocked === 'function' ? blocked() : blocked) return null;
     return this.show(this.waiting.shift()!);
   }
 
@@ -62,21 +65,4 @@ export class ToastQueue {
     this.shownFor = 0;
     return t;
   }
-}
-
-const visibility = { visibilityProperty: true, opacityProperty: true };
-function visible(el: Element): boolean {
-  return typeof el.checkVisibility !== 'function' || el.checkVisibility(visibility);
-}
-
-/** True while a big title card is on screen (DOM check; call only when a toast is waiting). */
-export function titleCardUp(): boolean {
-  if (typeof document === 'undefined') return false;
-  const banner = document.getElementById('banner');
-  if (banner?.classList.contains('show') && visible(banner)) return true;
-  const intro = document.getElementById('bossintro');
-  if (intro && !intro.hidden && visible(intro)) return true;
-  for (const el of document.getElementsByClassName('cn-reveal')) if (!el.hasAttribute('hidden') && visible(el)) return true;
-  for (const el of document.getElementsByClassName('cinematic')) if (visible(el)) return true;
-  return false;
 }
