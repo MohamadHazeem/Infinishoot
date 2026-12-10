@@ -70,7 +70,7 @@ const queue: [any, any][] = [];
 (B as any).client = { send: (m: any) => queue.push([A, m]), close() {} };
 const flush = () => { while (queue.length) { const [g, m] = queue.shift()!; if (g === A) A.onHostMessage('peerB', structuredClone(m)); else B.onClientMessage(structuredClone(m)); } };
 A.setHeroes([A.makeHero(0, 'Host', unlockedWeapons()), A.makeHero(1, 'Guest', [], 'peerB')]);
-A.seed = 42; A.startRun(); flush(); if (A.mode === 'shop') A.closeShop(); flush();
+A.startRun({ seed: 42, difficulty: 'normal' }); flush(); if (A.mode === 'shop') A.closeShop(); flush();
 A.xpNext = B.xpNext = 1e12;
 function step(n = 1) { for (let i = 0; i < n; i++) { A.update(1 / 60); flush(); B.update(1 / 60); flush(); } }
 function room(kind: string) {
@@ -87,6 +87,7 @@ function fire(x: number, z: number, dt = 0.01, hero = A.hero) {
   hero.ctx.firing = true; S.secretsState(A).cooldown[hero.index] = 0;
   S.updateSecrets(A, dt); hero.ctx.firing = false;
 }
+step(); // Install the stage's seeded machinery before probing puzzle footprints.
 let r = room('plates');
 r.open = false;
 fire(r.x, r.z + 4);

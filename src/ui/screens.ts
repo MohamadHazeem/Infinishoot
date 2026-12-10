@@ -930,6 +930,17 @@ export class Screens {
     this.current = name;
     for (const [k, el] of Object.entries(this.els)) el.hidden = k !== name;
     for (const [k, x] of Object.entries(this.extra)) x.el.hidden = k !== name;
+    // Combat has resumed. The next merchant rebuilds these cards from the new shop view.
+    if (name === 'none' && this.shopShown) {
+      this.shopShown = null;
+      for (const panel of this.els.shop.querySelectorAll('.shop-offers, .shop-extras, .owned-mods, .shop-relics, .mod-preview')) panel.replaceChildren();
+      this.navs.shop.refresh();
+    }
+    if (previous === 'relic' && name !== 'relic') {
+      this.els.relic.querySelector('.relic-offers')!.replaceChildren();
+      this.els.relic.querySelector('.relic-owned')!.replaceChildren();
+      this.navs.relic.refresh();
+    }
     // Hide in-game banners and toasts behind menus.
     this.root.dataset.screen = name;
     this.root.classList.toggle('menu-open', name !== 'none');
@@ -1861,6 +1872,21 @@ export class Screens {
 
   // ---------------------------------------------------------------- game over
 
+  clearRunSummary(): void {
+    const el = this.els.gameover;
+    if (el.querySelector('.summary')!.hasChildNodes()) {
+      for (const panel of el.querySelectorAll('.summary, .dmg-table, .build, .unlocked')) panel.replaceChildren();
+      for (const panel of el.querySelectorAll('.death-panel, .death-toggle, [data-clips-panel]')) panel.remove();
+      delete el.dataset.deathView;
+      this.navs.gameover.refresh();
+    }
+    const mvp = this.extra.mvp;
+    if (mvp?.el.hasChildNodes()) {
+      mvp.el.replaceChildren();
+      mvp.nav.refresh();
+    }
+  }
+
   showGameOver(sum: RunSummary, rank: number, list: ScoreEntry[], waitingForHost = false, deaths: DeathPacket[] = []): void {
     const el = this.els.gameover;
     showDeathPanel(this, el, deaths);
@@ -1930,7 +1956,7 @@ function bit(x0: number, y0: number, x1: number, y1: number, coin: boolean, dela
   s.setProperty('--c', color);
   s.animationDelay = `${delay}s`;
   s.animationDuration = `${dur}s`;
-  b.addEventListener('animationend', () => b.remove(), { once: true });
+  window.setTimeout(() => b.remove(), (delay + dur) * 1000 + 50);
   document.body.appendChild(b);
 }
 
@@ -1967,6 +1993,7 @@ function floatText(el: HTMLElement, text: string, color: string): void {
   t.style.left = `${x}px`;
   t.style.top = `${y}px`;
   t.style.color = color;
-  t.addEventListener('animationend', () => t.remove(), { once: true });
+  // Reduced motion and mid-animation preference changes can suppress animationend.
+  window.setTimeout(() => t.remove(), 850);
   document.body.appendChild(t);
 }

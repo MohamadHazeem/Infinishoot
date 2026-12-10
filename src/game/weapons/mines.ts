@@ -94,6 +94,7 @@ export class Mines extends Weapon {
 
   dispose(): void {
     this.scene.remove(this.dome);
+    this.dome.dispose();
     this.dome.geometry.dispose();
     (this.dome.material as THREE.Material).dispose();
   }

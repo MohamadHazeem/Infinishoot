@@ -158,6 +158,12 @@ class SkilledPilot {
       const to = goldenPortalAt(g) ?? g.portal;
       [o.mx, o.mz] = this.nav.steer(g, p.x, p.z, to.x, to.z);
       this.normalize(o);
+      // A delayed full-stick turn can overshoot a narrow doorway on every approach.
+      // After a slow approach, ease the stick while lining up with the portal.
+      if (g.modeT > 2) {
+        o.mx *= 0.25;
+        o.mz *= 0.25;
+      }
       return;
     }
     let best: Enemy | null = null;

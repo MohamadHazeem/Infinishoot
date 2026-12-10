@@ -360,6 +360,7 @@ export class CineUi {
 
   jackpotStop(): void {
     this.jack.hidden = true;
+    for (const strip of this.reels) strip.replaceChildren();
     this.coinsEl.innerHTML = '';
     this.coins = [];
   }
