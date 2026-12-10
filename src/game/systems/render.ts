@@ -1,3 +1,4 @@
+import { abyss, FLOOR_SECONDS } from '../abyss';
 import { renderWeather2, prepareWeather2 } from './weather2';
 import { eliteLabel, eliteDetail, installEliteStyle } from './elites2';
 import { reduceMotion } from '../../ui/hud';
@@ -185,7 +186,8 @@ export function updateMusic(this: Game, frameDt: number, boss: { hp01: number } 
   if (architectState(this).done) track = 'victory';
   const duck = this.paused || m === 'levelup' || (track !== 'shop' && this.screens.current !== 'none' && inRun);
   music.update(frameDt, { track, seed: track === 'title' || track === 'titleRemix' ? 1 : (this.seed ^ Math.imul(this.stage, 0x9e3779b1)) >>> 0, intensity, duck, stage: track === 'titleRemix' ? 1 : this.stage, cue: m === 'cleared' ? 'victory' : m === 'dead' ? architectState(this).done ? 'victory' : 'gameover' : undefined });
-  document.documentElement.style.setProperty('--beat', music.pulse.toFixed(2));
+  // Only the title logo consumes the inherited beat variable.
+  if (this.screens.current === 'title') document.documentElement.style.setProperty('--beat', music.pulse.toFixed(2));
 }
 
 /** Sounds only this machine hears: low-life heartbeat and the combo hum. */
@@ -389,7 +391,7 @@ export function render(this: Game, alpha: number, frameDt: number): void {
       dashLabel: p.noDash ? 'PARRY' : undefined,
       bomb01: local.bombCharge,
       special: local.specialDef.short,
-      score: this.runMode === 'gauntlet' ? gauntletScore(challengeState(this).time, this.kills) : this.score * this.meta.multiplier,
+      score: this.runMode === 'abyss' ? this.stage : this.runMode === 'gauntlet' ? gauntletScore(challengeState(this).time, this.kills) : this.score * this.meta.multiplier,
       metaLabel: this.meta.label,
       combo: this.combo,
       multiplier: this.multiplier,
@@ -397,7 +399,7 @@ export function render(this: Game, alpha: number, frameDt: number): void {
       stage: this.stage,
       level: this.level,
       xp01: this.xp / this.xpNext,
-      timeLeft: client ? this.netTimeLeft : !this.director.bossSpawned ? this.director.remaining : this.boss ? -1 : -2,
+      timeLeft: this.runMode === 'abyss' ? FLOOR_SECONDS - (abyss(this)?.elapsed ?? 0) : client ? this.netTimeLeft : !this.director.bossSpawned ? this.director.remaining : this.boss ? -1 : -2,
       kills: this.kills,
       gold: local.gold,
       gears: local.rerollsLeft,
@@ -476,6 +478,7 @@ export function renderMinimap(this: Game): void {
     this.hud.setMinimap(null);
     return;
   }
+  if (!this.hud.minimapDue()) return;
   const me = this.hero;
   const elites: { x: number; z: number }[] = [];
   let boss: { x: number; z: number } | null = null;

@@ -112,6 +112,8 @@ export interface HeroWorld {
   readonly fireRateBuff: number;
   readonly damageBuff: number;
   readonly dashCurse: number;
+  readonly ascensionTier?: number;
+  readonly preShop?: boolean;
   readonly shopPriceMul?: number;
   /** Curse ids already in effect (not offered again). */
   readonly activeCurses: readonly string[];
@@ -138,6 +140,8 @@ export interface RemoteInput {
  * cards and shop. Team-wide state (XP, level, score, stage) lives in Game.
  */
 export class Hero implements SynergyHost {
+  floorY = 0;
+  readonly floorShadow: THREE.Object3D;
   readonly player: Player;
   readonly synergy: Synergy;
   readonly ctx: WeaponCtx;
@@ -226,6 +230,8 @@ export class Hero implements SynergyHost {
     heroId = 'rookie',
   ) {
     this.player = new Player(world.scene, color, skin);
+    // Player adds its detached blob shadow immediately after its rig.
+    this.floorShadow = world.scene.children[world.scene.children.indexOf(this.player.rig.root) + 1];
     this.setPet(petId);
     this.setHeroDef(heroId);
     this.synergy = new SurvivalSynergy(this, world);
@@ -307,6 +313,7 @@ export class Hero implements SynergyHost {
 
   /** Fresh run: the loadout's two clicks and special, no passives or Mods. */
   startRun(): void {
+    this.floorY = 0;
     this.paths.reset();
     resetDamageLog(this);
     this.combosSeen.clear();
@@ -609,11 +616,13 @@ export class Hero implements SynergyHost {
         cands.push({ kind: 'overdrive', id: evoIconId(def.iconBase, b.evo), pick: `${ref}|od`, name: 'Overdrive', icon: def.icon, color, tag: `OVERDRIVE ${b.od + 1}`, text, rarity: 'uncommon', label, slot, w: 1.2 * upgrade('uncommon') });
         return;
       }
+      // The default primary's three tracks share one family weight in the hand.
+      const rankWeight = ref === 'buster' ? 4 / 3 : 4;
       (def.tracks ?? []).forEach((t, k) => {
         const r = b.ranks[k];
         if (r >= t.ranks.length) return;
         const rarity = RANK_RARITY[Math.min(r, RANK_RARITY.length - 1)];
-        cands.push({ kind: 'track', id: evoIconId(def.iconBase, b.evo), pick: `${ref}|t|${k}`, name: t.name, icon: def.icon, color, tag: `RANK ${r + 1}`, text: t.ranks[r].text, rarity, level: r, maxLevel: t.ranks.length, label, slot, w: 4 * upgrade(rarity) });
+        cands.push({ kind: 'track', id: evoIconId(def.iconBase, b.evo), pick: `${ref}|t|${k}`, name: t.name, icon: def.icon, color, tag: `RANK ${r + 1}`, text: t.ranks[r].text, rarity, level: r, maxLevel: t.ranks.length, label, slot, w: rankWeight * upgrade(rarity) });
       });
     };
     for (const w of this.weapons) {
@@ -636,6 +645,8 @@ export class Hero implements SynergyHost {
     }
     // New auto weapons, while slots are free. Loadout weapons are picked before the run.
     const autoCount = this.weapons.filter((w) => !w.def.slot).length;
+    // New auto cards compete at full weight in an empty kit, a quarter weight for its last slot.
+    const newAutoShare = (MAX_WEAPONS - autoCount) / MAX_WEAPONS;
     for (const id of this.unlocked) {
       if (id === 'crafted') continue;
       const d = WEAPONS[id];
@@ -645,6 +656,7 @@ export class Hero implements SynergyHost {
       const made = WEAPON_COMBOS.filter((c) => c.weapons.includes(id) && owned.includes(c.weapons[0] === id ? c.weapons[1] : c.weapons[0]));
       const hint = made.length ? ` COMBO: ${made.map((c) => c.name).join(', ')}!` : '';
       cands.push({ kind: 'weapon', id, name: d.name, icon: d.icon, color: d.color, tag: 'NEW!', text: d.desc + hint, tags: d.tags, rarity: d.rarity, slot: 'auto', partner: this.partnerOf(id), w: (made.length ? 3.2 : 2.4) * fresh(d.rarity) });
+      cands[cands.length - 1].w *= newAutoShare;
     }
     // The special: its tracks, or its next level.
     const sp = this.specialDef;
@@ -823,7 +835,7 @@ export class Hero implements SynergyHost {
   /** `pre`: the starting shop before stage 1 (its gold isn't kept, so no curse deals there). */
   openShop(secret = false, pre = false): void {
     this.shopRerolls = 0;
-    this.shopHealed = false;
+    this.shopHealed = (this.world.ascensionTier ?? 0) >= 12;
     this.shopDone = false;
     this.secretShop = secret;
     this.relicOffers = [];
@@ -894,6 +906,8 @@ export class Hero implements SynergyHost {
   }
 
   get rerollCost(): number {
+    if ((this.world.ascensionTier ?? 0) >= 3 && this.shopRerolls >= 1) return Infinity;
+    if ((this.world.ascensionTier ?? 0) >= 13 && !this.shopRerolls && !this.world.preShop) return 0;
     if (this.shopRerolls < this.synergy.flags.freeRerolls) return 0;
     return economyTuning.rerollBase + this.shopRerolls - this.synergy.flags.freeRerolls;
   }
@@ -903,6 +917,7 @@ export class Hero implements SynergyHost {
   }
 
   get interest(): number {
+    if ((this.world.ascensionTier ?? 0) >= 15) return 0;
     if (this.play.ruleId === 'pawn' || this.play.ruleId === 'reserve') return 0;
     return Math.min(this.interestCap, Math.floor(this.gold / this.interestPer));
   }
@@ -1008,6 +1023,7 @@ export class Hero implements SynergyHost {
   }
 
   heal(): string {
+    if ((this.world.ascensionTier ?? 0) >= 12) return 'HEALING SEALED';
     if (this.play.ruleId === 'tithe') return 'HEALING SEALED';
     const price = this.healPrice(this.world.stage ?? 1);
     if (this.shopHealed || this.player.hp >= this.player.maxHp) return 'ALREADY HEALED';

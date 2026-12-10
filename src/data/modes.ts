@@ -1,5 +1,5 @@
 /** Game modes and difficulty levels, picked on the MODE screen before a solo run. */
-export type ModeId = 'standard' | 'endless' | 'bossrush' | 'daily' | 'weekly' | 'gauntlet' | 'raid';
+export type ModeId = 'standard' | 'endless' | 'bossrush' | 'daily' | 'weekly' | 'gauntlet' | 'raid' | 'abyss';
 
 export interface ModeDef {
   id: ModeId;
@@ -36,7 +36,7 @@ export interface DifficultyDef {
 export const DIFFICULTIES: DifficultyDef[] = [
   { id: 'easy', name: 'Easy', desc: 'Softer enemies, fewer of them. Score x0.6.', enemyHp: 0.7, enemyDmg: 0.6, enemyCount: 0.8, score: 0.6 },
   { id: 'assist', name: 'Assist', desc: 'Level-ups heal. Rewind and last stand recharge each stage. Score x1.', enemyHp: 1, enemyDmg: 1, enemyCount: 1, score: 1 },
-  { id: 'normal', name: 'Normal', desc: 'One team rewind per run. Phoenix items can save each hero once per run. No last stand, comeback or level-up heal. Score x1.5.', enemyHp: 1.15, enemyDmg: 1.05, enemyCount: 1.1, score: 1.5 },
+  { id: 'normal', name: 'Normal', desc: 'One team rewind per run. Phoenix items can save each hero once per run. No last stand, comeback or level-up heal. Score x1.5.', enemyHp: 1.25, enemyDmg: 1.3, enemyCount: 1.1, score: 1.5 },
   { id: 'hard', name: 'Hard', desc: 'Stronger enemies, larger hordes. Score x2.2.', enemyHp: 2, enemyDmg: 1.6, enemyCount: 1.3, score: 2.2 },
   { id: 'nightmare', name: 'Nightmare', desc: 'Relentless hordes. Score x3.23.', enemyHp: 2.86, enemyDmg: 1.97, enemyCount: 1.47, score: 3.23, unlock: 'hard_stage3' },
   // Trading lane (src/game/trading.ts `legendTuning`): co-op only; these base numbers are rescaled for 2/3/4+ players at run start.
@@ -45,6 +45,9 @@ export const DIFFICULTIES: DifficultyDef[] = [
 
 export const DIFF_BY_ID = Object.fromEntries(DIFFICULTIES.map((d) => [d.id, d])) as Record<DifficultyId, DifficultyDef>;
 export const MODE_BY_ID = Object.fromEntries(MODES.map((m) => [m.id, m])) as Record<ModeId, ModeDef>;
+
+// Only the unlocked Play menu advertises this post-game mode.
+MODE_BY_ID.abyss = { id: 'abyss', name: 'The Abyss', desc: 'Survive each floor for 45 seconds. A new weekly mutation stacks on every floor.' };
 
 export function hasSafetyNets(id: DifficultyId): boolean {
   return id === 'easy' || id === 'assist';

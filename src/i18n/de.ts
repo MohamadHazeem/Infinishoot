@@ -1,3 +1,6 @@
+import { masteryEn } from './mastery';
+import { launchEn } from './g10launch';
+import { ascensionEn } from './g9ascension';
 import { menusEn } from './menus';
 import { arabic2En } from './arabic2';
 import type { en } from './en';
@@ -5,6 +8,9 @@ import type { en } from './en';
 /** de glossary: Run = run; Abschnitt = stage; Level = level; Sprint = dash; Parade = parry; ultimative Fähigkeit = ultimate; Zahnrad = gear; Mod, Buster und Overdrive bleiben Eigennamen. */
 export const de = {
   // Explicit English fallback for new copy; native editorial work is pending.
+  ...masteryEn,
+  ...launchEn,
+  ...ascensionEn,
   ...menusEn,
   ...arabic2En,
   "architect.dataName": "Der Architekt",

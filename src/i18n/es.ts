@@ -1,3 +1,6 @@
+import { masteryEn } from './mastery';
+import { launchEn } from './g10launch';
+import { ascensionEn } from './g9ascension';
 import { menusEn } from './menus';
 import { arabic2En } from './arabic2';
 import type { en } from './en';
@@ -5,6 +8,9 @@ import type { en } from './en';
 /** es glossary: partida = run; fase = stage; impulso = dash; desvío = parry; definitiva = ultimate; engranaje = gear; Mod, Buster and Overdrive are equipment names. */
 export const es = {
   // Explicit English fallback for new copy; native editorial work is pending.
+  ...masteryEn,
+  ...launchEn,
+  ...ascensionEn,
   ...menusEn,
   ...arabic2En,
   "architect.dataName": "El Arquitecto",

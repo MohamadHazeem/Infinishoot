@@ -1,4 +1,8 @@
+import { masteryAr } from './mastery';
+import { launchAr } from './g10launch';
+import { ascensionAr } from './g9ascensionAr';
 import { echoAr } from './g8echo';
+import { rankAr } from './seasons2';
 import { makerAr } from './bossMaker';
 import { craftAr } from './g5craft';
 import { menusAr } from './menus';
@@ -20,6 +24,8 @@ import { spectateAr } from '../game/spectateStrings';
 import type { en } from './en';
 /** Gamer-friendly Modern Standard Arabic. Preserve every ⟪parameter⟫. */
 export const ar = {
+  ...masteryAr,
+  ...ascensionAr,
   "world.toggle": "وضع البث",
   "world.channel": "قناة تويتش",
   "world.setup": "اقرأ الدردشة العامة في اللعب الفردي أو عند استضافة جولة عادية أو لا نهائية. لا يلزم تسجيل الدخول.",
@@ -40,6 +46,7 @@ export const ar = {
   "world.won": "فُتحت راية المذنّب للجميع هذا الأسبوع!",
   "world.flag": "راية المذنّب",
   ...makerAr,
+  ...rankAr,
   "stations.role": "الدور",
   "stations.prev": "الدور السابق",
   "stations.next": "الدور التالي",
@@ -75,6 +82,7 @@ export const ar = {
   "beat.setting": "القتال على الإيقاع",
   "beat.help": "أطلق النار عند التقاء علامتي التصويب لتقوية طلقاتك. أطلق أداة أو اندفع أو اصدُد هجومًا مع الإيقاع لتستعيد التحمّل أسرع. يعمل حتى عند كتم الموسيقى.",
   "beat.reticle": "توقيت النبضة",
+  ...launchAr,
   ...echoAr,
   "cine.titan": "الجبل يستيقظ.",
   "photo.controls": "أدوات التصوير",
