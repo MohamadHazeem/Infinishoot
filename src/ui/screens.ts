@@ -13,7 +13,7 @@ import { renderSquadOptions } from '../game/systems/aisquad';
 import { ModsScreen } from './modsScreen';
 import { gauntletOption, renderGauntletOptions } from '../game/systems/gauntlet';
 import { SettingsScreen } from './settingsScreen';
-import { localize, t, localizeHtml, relocalizeDom } from '../i18n';
+import { escapeHtml as esc, localize, t, localizeHtml, relocalizeDom } from '../i18n';
 import { META_SCREENS, metaScreenHtml, renderMeta, metaAction, applyMetaTheme, type MetaScreen } from './metaScreens';
 import { weeklyChallenge } from '../data/weekly';
 import type { Input } from '../core/input';
@@ -807,6 +807,12 @@ export class Screens {
         case 'binds-reset':
           resetBinds();
           return this.renderControls();
+        case 'bind-clear': {
+          const buttons = Array.from(this.els.controls.querySelectorAll('[data-nav]'));
+          const slotFocus = buttons.indexOf(btn) - 1; // its binding button precedes Clear
+          rebind(btn.dataset.action as Action, Number(btn.dataset.slot) as 0 | 1, '');
+          return this.renderControls(slotFocus);
+        }
         case 'bind': {
           this.capture = { a: btn.dataset.action as Action, slot: Number(btn.dataset.slot) as 0 | 1 };
           btn.textContent = localize('PRESS A KEY');
@@ -1697,15 +1703,21 @@ export class Screens {
   /** Waiting for a key to bind. */
   private capture: { a: Action; slot: 0 | 1 } | null = null;
 
-  private renderControls(): void {
+  private renderControls(focus = this.navs.controls.focus): void {
     this.capture = null;
     const el = this.els.controls;
     el.querySelector('.bind-list')!.innerHTML = localizeHtml(ACTIONS.map(
       (a) => `<div class="bind-row"><span>${a.name.toUpperCase()}</span>${[0, 1]
-        .map((slot) => `<button data-nav data-act="bind" data-action="${a.id}" data-slot="${slot}"><bdi>${keyLabel(binds[a.id][slot])}</bdi></button>`)
+        .map((slot) => {
+          const code = binds[a.id][slot];
+          const attrs = `data-nav data-action="${a.id}" data-slot="${slot}"`;
+          const clear = code && (a.id === 'fire' || a.id === 'charge')
+            ? `<button ${attrs} data-act="bind-clear" aria-label="${t('text.clear_813461')} · ${localize(a.name)} · ${esc(keyLabel(code))}">${t('text.clear_813461')}</button>` : '';
+          return `<div class="bind-slot"><button ${attrs} data-act="bind"><bdi>${esc(keyLabel(code))}</bdi></button>${clear}</div>`;
+        })
         .join('')}</div>`,
     ).join(''));
-    this.navs.controls.refresh(this.navs.controls.focus);
+    this.navs.controls.refresh(focus);
   }
 
   private renderModes(): void {

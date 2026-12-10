@@ -289,7 +289,7 @@ export class RaceUi {
       text = beat ? `YOU BEAT <bdi>${esc(c.name.toUpperCase())}</bdi> BY ${(mine - c.score).toLocaleString('en-US')}! SEND THEM YOUR CODE.` : `<bdi>${esc(c.name.toUpperCase())}</bdi> STAYS AHEAD BY ${(c.score - mine).toLocaleString('en-US')}. RETRY THE SAME SETUP FROM EXTRAS > COMPETE.`;
       line.className = `note go-chal-line ${beat ? 'win' : 'lose'}`;
       if (beat) {
-        raceSay('vo_victory', 'Victory!');
+        raceSay('victory');
         raceSting('victory_fanfare');
       }
     } else if (st.lastHeat) text = 'HEAT RUNS CAN\'T MAKE CHALLENGE CODES.';
@@ -433,7 +433,7 @@ export class RaceUi {
       st.tourney = createTourney(this.setupNames, this.setupKind, (Date.now() ^ (Math.random() * 0x7fffffff)) >>> 0);
       storeTourney(this.game);
       this.tmsg = 'LET THE GAMES BEGIN!';
-      raceSay('vo_ready', 'Ready?');
+      raceSay('ready');
     } catch (err) {
       this.tmsg = (err as Error).message;
       sfx.deny();
@@ -493,7 +493,7 @@ export class RaceUi {
       if (t.champion >= 0 && this.championShown !== t.champion + t.seed) {
         this.championShown = t.champion + t.seed;
         raceSting('trophy');
-        window.setTimeout(() => raceSay('vo_victory', 'Victory!'), 900);
+        window.setTimeout(() => raceSay('victory'), 900);
       }
     }
     el.querySelector('.tn-msg')!.innerHTML = localizeHtml(this.tmsg);

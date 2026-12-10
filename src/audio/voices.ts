@@ -12,7 +12,7 @@ import { samples, type SampleOptions } from './samples';
 import { sfx } from './sfx';
 import { swarmGap } from './mix';
 import { voiceGate } from './announcer';
-import { caption } from './captions';
+import { a11yAudio, caption, captionDuration } from './captions';
 import { VOICE_TEXT } from './voiceText';
 import type { EnemyDef, Material } from '../data/enemies';
 
@@ -165,12 +165,23 @@ voiceGate.claim = (priority, seconds, stop) => voiceChannel.claim(priority, cloc
 /** Play a voice sample on the channel; returns false if it can't play (busy, missing, muted). */
 function speak(id: string, priority: number, gain: number, duck: number, position?: Pick<SampleOptions, 'x' | 'z' | 'pan'>): boolean {
   const now = clock();
-  if ((position && !voiceSettings.heroVoices) || !voiceChannel.canStart(priority, now) || !samples.buffer(id)) return false;
-  const voice = samples.play(id, { ...position, bus: position ? 'voice' : 'ui', priority: 10 + priority, gain, variation: 0, limit: 1, cooldown: 0.5 });
+  if ((position && !voiceSettings.heroVoices) || !voiceChannel.canStart(priority, now)) return false;
+  const bus = position ? 'voice' : 'ui';
+  // With silent audio, pace subtitles on the same channel even before the pack loads.
+  const buffer = samples.buffer(id);
+  const text = VOICE_TEXT[id] ?? banterCaption(id);
+  if (text && a11yAudio.captions && (!buffer || !samples.canPlay(bus))) {
+    const duration = captionDuration(text, buffer?.duration);
+    voiceChannel.claim(priority, now, duration, () => {});
+    captionLine(id, text, duration);
+    return true;
+  }
+  if (!buffer) return false;
+  const voice = samples.play(id, { ...position, bus, priority: 10 + priority, gain, variation: 0, limit: 1, cooldown: 0.5 });
   if (!voice) return false;
   voiceChannel.claim(priority, now, voice.duration, () => voice.stop());
   if (duck < 1) sfx.duck(voice.duration, duck);
-  captionLine(id);
+  if (text) captionLine(id, text, voice.duration);
   return true;
 }
 
@@ -178,6 +189,7 @@ function speak(id: string, priority: number, gain: number, duck: number, positio
 const BIOME_BOSS_VOICES: Readonly<Record<string, string>> = { dj: 'glitch', jack: 'boxer', airship: 'gale', cake: 'cake', kraken: 'kraken' };
 
 const SPEAKER_NAMES: Readonly<Record<string, string>> = {
+  hydra: 'THE HYDRA ENGINE', pumpking: 'PUMPKING',
   king: 'KING BOPPER', rex: 'RAMPAGE REX', queen: 'HIVE QUEEN', omega: 'OMEGA OVERLORD',
   glitch: 'GLITCH DJ', boxer: 'BOXER JACK', gale: 'ADMIRAL GALE',
   rookie: 'ROOKIE', bulwark: 'BULWARK', dash: 'DASH', ace: 'ACE',
@@ -185,11 +197,9 @@ const SPEAKER_NAMES: Readonly<Record<string, string>> = {
 };
 
 /** CAPTIONS: show what a recorded boss line or bark says (src/audio/voiceText.ts). */
-function captionLine(id: string): void {
-  const text = VOICE_TEXT[id] ?? banterCaption(id); // co-op banter lines (coopplay lane)
-  if (!text) return;
+function captionLine(id: string, text: string, duration: number): void {
   const who = id.split('_')[1] ?? '';
-  caption({ who: SPEAKER_NAMES[who] ?? who.toUpperCase(), text, color: id.startsWith('boss_') ? '#ff4d5e' : '#73eff7', kind: 'voice' });
+  caption({ who: SPEAKER_NAMES[who] ?? who.toUpperCase(), text, duration, color: id.startsWith('boss_') ? '#ff4d5e' : '#73eff7', kind: 'voice' });
 }
 
 /** Say a line now, or within `wait` seconds when the channel frees up (after `delay`). */

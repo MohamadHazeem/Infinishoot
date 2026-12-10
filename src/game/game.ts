@@ -1932,7 +1932,7 @@ export class Game implements HeroWorld {
       if (p.update(dt, control ? input : null, this.arena.colliders, wantDash)) this.onDash(h);
       Assists.restoreAssistInput(this, h, input);
       const padFiring = input.padAim.x !== 0 || input.padAim.y !== 0 || input.padButton(7);
-      h.ctx.firing = control && (Assists.oneStickActive(this) || input.mouseDown(0) || padFiring || (settings.autoFire && input.device === 'kbm'));
+      h.ctx.firing = control && (Assists.oneStickActive(this) || input.mouseDown(0) || input.actionDown('fire') || padFiring || (settings.autoFire && input.device === 'kbm'));
       h.ctx.charging = rightClickHeld(input, control);
       const wantBomb =
         control && (input.actionPressed('bomb') || input.mousePressed(1) || input.padButtonPressed(3) || input.padButtonPressed(5));

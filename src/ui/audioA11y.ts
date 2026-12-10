@@ -5,7 +5,7 @@ import { localize } from '../i18n';
  * telegraphs). Plain DOM in the pixel UI style; its CSS is injected from here
  * (the test bundler can't import .css files).
  */
-import { a11yAudio, setCaptionSink, setThreatSink, type Caption } from '../audio/captions';
+import { a11yAudio, captionDuration, setCaptionSink, setThreatSink, type Caption } from '../audio/captions';
 import { THREAT_CUES, threatTuning } from '../audio/threats';
 
 const CSS = `
@@ -36,16 +36,17 @@ const CSS = `
   padding: var(--p) calc(3 * var(--p));
   font: 20px var(--font);
   color: var(--white);
-  white-space: nowrap;
+  white-space: normal;
+  width: max-content;
   max-width: 90vw;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: break-word;
+  text-align: center;
   animation: cap-in 0.2s steps(2) both;
 }
 #caps .cap b {
   font: 10px var(--label);
   color: var(--c);
-  margin-right: calc(2 * var(--p));
+  margin-inline-end: calc(2 * var(--p));
   vertical-align: middle;
 }
 #caps .cap.out {
@@ -106,7 +107,6 @@ const CSS = `
 `;
 
 const MAX_CAPS = 3;
-const CAP_TIME = 2.8;
 
 interface Arrow {
   el: HTMLElement;
@@ -146,10 +146,11 @@ export class AudioA11y {
   }
 
   caption(c: Caption): void {
+    const duration = captionDuration(c.text, c.duration);
     // The same line twice in a row just refreshes.
     const last = this.lines[this.lines.length - 1];
     if (last && last.el.dataset.key === c.who + c.text) {
-      last.t = CAP_TIME;
+      last.t = duration;
       last.el.classList.remove('out');
       return;
     }
@@ -158,10 +159,11 @@ export class AudioA11y {
     el.dataset.key = c.who + c.text;
     el.style.setProperty('--c', c.color);
     const who = this.caps.ownerDocument.createElement('b');
+    who.dir = 'auto';
     who.textContent = localize(c.who);
-    el.append(who, localize(c.text));
+    el.append(who, ' ', localize(c.text));
     this.caps.appendChild(el);
-    this.lines.push({ el, t: CAP_TIME });
+    this.lines.push({ el, t: duration });
     while (this.lines.length > MAX_CAPS) this.lines.shift()!.el.remove();
   }
 
