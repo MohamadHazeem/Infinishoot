@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { EnemyDef } from '../data/enemies';
 import type { Enemy } from './enemies';
 import { GAIT_FREQ, gaitOf, toLocal, type Gait } from './animMath';
+import { enemySlopeTilt, enemyWeightOf, evalEnemyFlinch, type FloorSampler } from './procAnim';
 
 /**
  * Enemy body language, computed locally in render from synced state (no
@@ -35,6 +36,15 @@ export class EnemyAnim {
   leanS = 0;
   wind = 0;
   wob = 0;
+  hitF = -1;
+  hitS = 0;
+  /** Pending authoritative world-space direction, in the wire format (milliradians). */
+  cueAngle = 0;
+  cueUid = -1;
+  weight = 1;
+  slopeP = 0;
+  slopeR = 0;
+  lastTime = 0;
   flashSeen = false;
   gait: Gait = 'hop';
 }
@@ -53,12 +63,14 @@ export interface EnemyPose {
 }
 
 const loc = { f: 0, s: 0 };
+const slopeOut = { pitch: 0, roll: 0 };
+const flinchOut = { pitch: 0, roll: 0, squash: 0, ox: 0, oz: 0 };
 // All enemies in one render pass use the same interpolation interval.
-let poseDt = NaN, follow = 0, wobble = 0, windUp = 0, recover = 0;
+let poseDt = NaN, follow = 0, wobble = 0, windUp = 0, recover = 0, slopeK = 0;
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 
 /** Fill `o` with this frame's pose for `e` drawn at (x, z). `dt` is the frame time (0 while frozen). */
-export function poseEnemy(e: Enemy, a: EnemyAnim, x: number, z: number, dt: number, time: number, o: EnemyPose): void {
+export function poseEnemy(e: Enemy, a: EnemyAnim, x: number, z: number, dt: number, time: number, o: EnemyPose, heights?: FloorSampler): void {
   o.y = o.ox = o.oz = o.pitch = o.roll = o.yaw = 0;
   o.sx = o.sy = o.sz = 1;
   const def = e.def;
@@ -67,17 +79,26 @@ export function poseEnemy(e: Enemy, a: EnemyAnim, x: number, z: number, dt: numb
     a.ph = (e.uid * 1.7) % (Math.PI * 2);
     a.rx = x;
     a.rz = z;
-    a.move = a.leanF = a.leanS = a.wind = a.wob = 0;
+    a.move = a.leanF = a.leanS = a.wind = a.wob = a.slopeP = a.slopeR = 0;
+    a.hitF = -1;
+    a.hitS = 0;
+    if (a.cueUid !== e.uid) a.cueUid = -1;
+    a.weight = enemyWeightOf(def, e.scale);
+    a.lastTime = time;
     a.flashSeen = false;
     a.gait = gaitOf(def.model);
   }
   if (dt !== poseDt) {
     poseDt = dt;
-    follow = 1 - Math.exp(-10 * dt);
-    wobble = Math.exp(-9 * dt);
-    windUp = 1 - Math.exp(-14 * dt);
-    recover = 1 - Math.exp(-8 * dt);
+    const step = dt > 0 ? dt : 0;
+    follow = 1 - Math.exp(-10 * step);
+    wobble = Math.exp(-9 * step);
+    windUp = 1 - Math.exp(-14 * step);
+    recover = 1 - Math.exp(-8 * step);
+    slopeK = 1 - Math.exp(-14 * step);
   }
+  if (dt > 0) a.lastTime = time;
+  const tm = a.lastTime;
   const T = enemyAnimTuning;
   const sc = e.scale;
   const boss = !!def.boss;
@@ -99,11 +120,24 @@ export function poseEnemy(e: Enemy, a: EnemyAnim, x: number, z: number, dt: numb
       a.leanS += (loc.s / ref - a.leanS) * k;
     }
   }
-  // Hit wobble on the rising edge of the hit flash.
-  if (e.flash > 0) {
-    if (!a.flashSeen) a.wob = 1;
-    a.flashSeen = true;
-  } else a.flashSeen = false;
+  // A cue starts its own flinch even if a guest never saw the flash go dark.
+  if (dt > 0) {
+    const hasCue = a.cueUid === e.uid;
+    if (hasCue || (e.flash > 0 && !a.flashSeen)) {
+      a.wob = 1;
+      a.weight = enemyWeightOf(def, sc);
+      if (hasCue) {
+        const angle = a.cueAngle / 1000 - e.facing;
+        a.hitF = Math.cos(angle);
+        a.hitS = Math.sin(angle);
+        a.cueUid = -1;
+      } else {
+        a.hitF = -1;
+        a.hitS = 0;
+      }
+    }
+    a.flashSeen = e.flash > 0;
+  }
   a.wob *= wobble;
   const winding = e.state === 'windup' && e.frozen <= 0;
   a.wind += ((winding ? 1 : 0) - a.wind) * (winding ? windUp : recover);
@@ -164,7 +198,7 @@ export function poseEnemy(e: Enemy, a: EnemyAnim, x: number, z: number, dt: numb
       o.sx *= 1 + s * 0.04;
       o.sz *= 1 + s * 0.04;
       o.sy *= 1 - s * 0.03;
-      o.yaw += time * 0.6;
+      o.yaw += tm * 0.6;
       break;
     case 'hover':
       o.y += s * 0.22 * sc;
@@ -189,23 +223,23 @@ export function poseEnemy(e: Enemy, a: EnemyAnim, x: number, z: number, dt: numb
     const charge = bh === 'charger' || ((bh === 'rex' || bh === 'omega') && e.action === 'charge');
     if (charge) {
       // Rear back, paw the ground.
-      o.pitch -= 0.42 * w - Math.sin(time * 15) * 0.08 * w;
+      o.pitch -= 0.42 * w - Math.sin(tm * 15) * 0.08 * w;
       o.y += 0.14 * w * sc;
       o.oz -= 0.08 * w;
     } else if (bh === 'lunge') {
       // Crouch (the sim squashes) and lean back, quivering with tension.
       o.pitch -= 0.3 * w;
-      o.ox += Math.sin(time * 61 + e.uid) * 0.035 * w * sc;
-      o.oz += Math.cos(time * 53 + e.uid) * 0.035 * w * sc;
+      o.ox += Math.sin(tm * 61 + e.uid) * 0.035 * w * sc;
+      o.oz += Math.cos(tm * 53 + e.uid) * 0.035 * w * sc;
     } else if (bh === 'exploder') {
       // Shake harder and harder as the fuse burns down.
       const F = def.fuse!;
       const k = clamp(1 - e.t / F.time, 0, 1);
       const amp = (0.03 + 0.11 * k * k) * sc;
-      o.ox += Math.sin(time * 71 + e.uid) * amp;
-      o.oz += Math.cos(time * 83 + e.uid * 3) * amp;
-      o.roll += Math.sin(time * 47) * (0.06 + 0.16 * k) * w;
-      o.yaw += Math.sin(time * 39) * 0.12 * k;
+      o.ox += Math.sin(tm * 71 + e.uid) * amp;
+      o.oz += Math.cos(tm * 83 + e.uid * 3) * amp;
+      o.roll += Math.sin(tm * 47) * (0.06 + 0.16 * k) * w;
+      o.yaw += Math.sin(tm * 39) * 0.12 * k;
     } else if (bh === 'shooter') {
       // Sniper hunkers down to aim; the others rock back to fire.
       if (def.shoot?.pattern === 'sniper') {
@@ -216,14 +250,14 @@ export function poseEnemy(e: Enemy, a: EnemyAnim, x: number, z: number, dt: numb
         o.sy *= 1 + 0.06 * w;
       }
     } else if (bh === 'spawner') {
-      o.yaw += time * 9 * w;
+      o.yaw += tm * 9 * w;
       o.sx *= 1 + 0.12 * w;
       o.sz *= 1 + 0.12 * w;
     } else if (boss) {
       // Bosses rear up before every move.
       o.pitch -= 0.22 * w;
       o.y += 0.12 * w * sc;
-      o.roll += Math.sin(time * 30) * 0.03 * w;
+      o.roll += Math.sin(tm * 30) * 0.03 * w;
     }
   }
   if (e.state === 'attack') {
@@ -233,21 +267,43 @@ export function poseEnemy(e: Enemy, a: EnemyAnim, x: number, z: number, dt: numb
       o.pitch += 0.32;
       o.sz *= 1.15;
       o.sy *= 0.92;
-    } else if (bh === 'shooter' && def.shoot?.pattern === 'spiral') o.yaw += time * 11;
+    } else if (bh === 'shooter' && def.shoot?.pattern === 'spiral') o.yaw += tm * 11;
   } else if (e.state === 'recover') {
     // Dizzy wobble after an attack.
-    o.roll += Math.sin(time * 9 + e.uid) * 0.13;
-    o.yaw += Math.sin(time * 6 + e.uid) * 0.15;
+    o.roll += Math.sin(tm * 9 + e.uid) * 0.13;
+    o.yaw += Math.sin(tm * 6 + e.uid) * 0.15;
   }
 
-  // --- Hit reaction: squash, tip back, wobble ---
-  const hw = a.wob * T.hitWobble * (boss ? 0.35 : 1);
-  if (hw > 0.01) {
-    o.sy *= 1 - 0.18 * hw;
-    o.sx *= 1 + 0.12 * hw;
-    o.sz *= 1 + 0.12 * hw;
-    o.pitch -= 0.18 * hw;
-    o.roll += Math.sin(time * 40 + e.uid) * 0.22 * hw;
+  // --- Terrain ramp alignment for grounded enemies (skip completely on flat tiles) ---
+  if (heights && (e.floorY > 0.001 || a.slopeP !== 0 || a.slopeR !== 0)) {
+    if (dt > 0) {
+      const flying = g === 'flutter' || g === 'hover' || g === 'glide' || g === 'pulse' || e.hopY > 0.04;
+      enemySlopeTilt(heights, x, z, e.floorY, e.facing, e.radius, flying, slopeOut);
+      a.slopeP += (slopeOut.pitch - a.slopeP) * slopeK;
+      a.slopeR += (slopeOut.roll - a.slopeR) * slopeK;
+      if (Math.abs(a.slopeP) < 1e-4 && slopeOut.pitch === 0) a.slopeP = 0;
+      if (Math.abs(a.slopeR) < 1e-4 && slopeOut.roll === 0) a.slopeR = 0;
+    }
+    o.pitch += a.slopeP;
+    o.roll += a.slopeR;
+  }
+
+  // --- Hit reaction: directional recoil tilt, squash and ring scaled by enemy weight ---
+  if (a.wob > 0.005) {
+    evalEnemyFlinch(a.wob, a.hitF, a.hitS, a.weight, T.hitWobble, tm, e.uid, flinchOut);
+    const sq = flinchOut.squash;
+    if (sq > 0.001) {
+      o.sy *= 1 - sq;
+      o.sx *= 1 + sq * 0.67;
+      o.sz *= 1 + sq * 0.67;
+      o.pitch += flinchOut.pitch;
+      o.roll += flinchOut.roll;
+      // Rotate enemy-local flinch displacement (ox = side +X, oz = forward +Z) back into world XZ.
+      const sn = Math.sin(e.facing);
+      const cs = Math.cos(e.facing);
+      o.ox += (flinchOut.oz * sn + flinchOut.ox * cs) * sc;
+      o.oz += (flinchOut.oz * cs - flinchOut.ox * sn) * sc;
+    }
   }
 }
 

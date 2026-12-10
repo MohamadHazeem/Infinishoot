@@ -92,11 +92,13 @@ export function damage(this: Game, e: Enemy, base: number, o: DamageOpts, by: He
     if (e.shield <= 0) this.breakShield(e);
   } else e.hp -= amount;
   by.damageBy[o.source] = (by.damageBy[o.source] ?? 0) + dealt;
+  const startsFlinch = e.flash <= 0;
   e.flash = 0.07;
   const k = (o.knockback ?? 0) * by.stats.knockbackMul * (1 - e.def.knockbackResist) * (crit ? 1.5 : 1) * feelOf(o.source).knock;
   if (k > 0) {
     e.kx += (o.dirX ?? 0) * k;
     e.kz += (o.dirZ ?? 0) * k;
+    if (startsFlinch && Math.hypot(e.kx, e.kz) > 0.15) this.vfx.enemyHit(e);
   }
   e.squash(crit ? -6 : -3);
   const hx = o.hx ?? e.x;
