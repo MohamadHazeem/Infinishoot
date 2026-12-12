@@ -12,7 +12,7 @@ const root = fileURLToPath(new URL('../..', import.meta.url));
 process.chdir(root);
 const args = process.argv.slice(2);
 const option = (key, fallback) => args.includes(key) ? args[args.indexOf(key) + 1] : fallback;
-const targets = { weapons: -23, impacts: -24, ui: -26, voice: -20, ambience: -30, music: -28 };
+const targets = { weapons: -23, impacts: -24, ui: -26, voice: -20, ambience: -30, music: -24 };
 const extending = args.includes('--extend'); // Add newly registered families to an existing audit.
 const report = extending ? JSON.parse(readFileSync(option('--report', 'shots/audio3-loudness.json'), 'utf8')).measurements : [];
 const temp = mkdtempSync(join(tmpdir(), 'infinishoot-loudness-'));
@@ -51,7 +51,7 @@ try {
   if (args.includes('--synth')) {
     const { chromium } = await import('playwright-core');
     const { createServer } = await import('vite');
-    server = await createServer({ server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' });
+    server = await createServer({ server: { host: '127.0.0.1', port: 0, watch: null }, logLevel: 'error' });
     await server.listen();
     const base = `http://127.0.0.1:${server.httpServer.address().port}`;
     let chrome = process.env.SHOT_CHROME;
@@ -75,14 +75,20 @@ try {
         import('/src/audio/sfx.ts'), import('/src/audio/mix.ts'), import('/src/audio/featureCues.ts'), import('/src/audio/evoLayers.ts'), import('/src/audio/uiKit.ts'), import('/src/audio/voice.ts'), import('/src/audio/featureSamples.ts'),
       ]);
       await import('/src/audio/bosses3Cues.ts');
-      window.audit = { sfx, compose, voiceProfile };
+      const { Music } = await import('/src/audio/music.ts');
+      const { timeSound } = await import('/src/game/timeAudio.ts');
+      const { RadioDj } = await import('/src/audio/radio.ts');
+      window.audit = { sfx, compose, voiceProfile, Music, timeSound, RadioDj };
       const list = methods.map(name => ({ method: name, args: name === 'footstep' ? ['metal'] : name === 'thunder' || name === 'whoosh' ? [0] : [] }));
-      for (const name of new Set([...Object.keys(weaponSamples), 'charge', 'ready', 'mechCannon', 'mechMissile'])) list.push({ method: 'weapon', args: [name] });
+      for (const name of new Set([...Object.keys(weaponSamples), 'charge', 'ready', 'mechCannon', 'mechMissile', 'punch', 'healBeam'])) list.push({ method: 'weapon', args: [name] });
       for (const name of Object.keys(LANE_CUES)) list.push({ method: 'named', args: ['s2:' + name] });
       for (const name of Object.keys(FEATURE_CUES)) list.push({ method: 'named', args: [name] });
       for (const name of Object.keys(EVO_LAYERS)) list.push({ method: 'evoLayer', args: [name] });
       for (const name of UI_CUES) list.push({ method: 'ui', args: [name, 0.5] });
-      for (const name of ['robot', 'slime', 'frog', 'bug', 'boss', 'ghost']) list.push({ method: 'call', args: [name] });
+      for (const name of ['robot', 'slime', 'frog', 'bug', 'boss', 'ghost']) {
+        list.push({ method: 'call', args: [name] }, { method: 'death', args: [name] });
+      }
+      for (const name of ['metal', 'shield', 'stone', 'flesh', 'slime']) list.push({ method: 'material', args: [name, 1, 1] });
       for (const name of ['sniper', 'mortar', 'leap', 'elite', 'reaper']) list.push({ method: 'threat', args: [name] });
       for (const hero of Object.keys(HERO_VOICES)) for (const kind of BARK_KINDS) list.push({ method: 'speak', args: [hero, kind] });
       const { CROWD_REACTIONS } = await import('/src/audio/crowd.ts');
@@ -116,13 +122,18 @@ try {
           if (cue.method === 'crowd') new Crowd().recipe(v, ctx, cue.args[0], 1);
           else playSurroundRecipe(v, cue.args[0]);
         }
-        else if (cue.method === 'time') { const { timeSound } = await import('/src/game/timeAudio.ts'); timeSound(cue.args[0]); }
+        else if (cue.method === 'time') window.audit.timeSound(cue.args[0]);
         else if (cue.method === 'radio') {
-          const { RadioDj } = await import('/src/audio/radio.ts');
+          const { RadioDj } = window.audit;
           const { SYNTH_GAINS } = await import('/src/audio/loudness.ts');
           SYNTH_GAINS.radio = 1;
           const output = sfx.output; sfx.output = () => ({ ctx, node: ctx.destination });
           id = 'radio'; bus = 'voice'; new RadioDj().start(['Welcome back to Radio Infini!']); sfx.output = output;
+        }
+        else if (cue.method === 'death') {
+          const { deathVoice } = await import('/src/audio/families.ts');
+          id = 'die:' + cue.args[0];
+          deathVoice(sfx.kit, cue.args[0], 1);
         }
         else if (cue.method === 'speak') sfx.speak(compose(cue.args[1], voiceProfile(cue.args[0]), cue.args.join(':'), Math.random));
         else sfx[cue.method](...cue.args);
@@ -135,7 +146,7 @@ try {
         let binary = ''; for (let i = 0; i < data.length; i += 8192) binary += String.fromCharCode(...data.subarray(i, i + 8192));
         return { id, bus, data: btoa(binary) };
       }, cue);
-      if (!rendered) { if (cue.method === 'crowd' || cue.method === 'surround') throw new Error('Silent audit cue: ' + cue.args[0]); continue; }
+      if (!rendered) { if (['crowd','surround','time','radio','death','material','weapon','ui'].includes(cue.method)) throw new Error('Silent audit cue: ' + cue.method + ' ' + cue.args[0]); continue; }
       const raw = join(temp, 'cue.f32'), wav = join(temp, 'cue.wav');
       writeFileSync(raw, Buffer.from(rendered.data, 'base64'));
       execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'f32le', '-ar', '48000', '-ac', '1', '-i', raw, wav]);
@@ -145,18 +156,23 @@ try {
     const tracks = await page.evaluate(async () => (await import('/src/audio/music/composition.ts')).TRACKS.map(t => t.id));
     for (const id of extending ? [] : tracks) {
       const data = await page.evaluate(async id => {
-        const { Music } = await import('/src/audio/music.ts');
-        const { sfx } = window.audit;
+        const { Music, sfx } = window.audit;
         const ctx = new OfflineAudioContext(2, 48000 * 20, 48000);
         sfx.output = () => ({ ctx, node: ctx.destination });
         const music = new Music();
         // Measure raw arrangement gain, independent of any previously generated correction.
         const start = music.start.bind(music);
-        music.start = (...args) => { const p = start(...args); p.out.gain.cancelScheduledValues(0); p.out.gain.value = 1; return p; };
+        music.start = (...args) => {
+          const p = start(...args);
+          // Start on a clean verse boundary, without residual intro voices.
+          if (!['victory', 'gameover'].includes(id)) p.step = 64;
+          p.out.gain.cancelScheduledValues(0);
+          p.out.gain.value = 1;
+          return p;
+        };
         const want = { track: id, seed: 42, stage: 1, intensity: 0.9, duck: false };
         music.update(0, want);
         if (!music.cur) throw new Error('Music did not start: ' + id);
-        if (!['victory', 'gameover'].includes(id)) music.cur.step = 64;
         const waits = [];
         for (let t = 0.1; t < 19.9; t += 0.1) waits.push(ctx.suspend(t));
         const done = ctx.startRendering();
