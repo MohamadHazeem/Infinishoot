@@ -1,10 +1,13 @@
 import * as THREE from 'three';
+import { Rng } from '../core/rng';
+import { commit } from './instancing';
+import { skyDome } from './terrainSky';
+import { oceanLevel } from './terrainWater';
 import { retroGlobals } from './retroMaterial';
 import type { Grade } from './postfx';
 
 /**
- * The sky. The 3/4 top-down camera never sees the horizon, so the sky is
- * shown through what it does to the world:
+ * A sky shared by the distant dome, the water and the lighting:
  *  - a per-biome sky model (zenith/horizon gradient, sun, moon, stars) that
  *    drives the time-of-day light (midday -> golden hour -> sunset, see
  *    `timeOfDay`, applied by src/render/biomeLook.ts),
@@ -139,6 +142,19 @@ export const SKY_PALETTES: Record<string, SkyPalette> = {
     cloud: '#7a5a6a',
   },
 };
+
+// Extend the four daylight curves with local sky, cloud and reflection colours.
+const skies = SKY_PALETTES;
+skies.neon = { ...skies.magma, zenith: '#422492', horizon: '#ef81b7', nightZenith: '#090c31', nightHorizon: '#843091', cloud: '#be8ddd' };
+skies.factory = { ...skies.dunes, zenith: '#5894db', horizon: '#ffd8ab', duskZenith: '#713778', reflect: 0 };
+skies.sky = { ...skies.peaks, zenith: '#2460cf', horizon: '#fff6db', duskHorizon: '#ffbe82', reflect: 0 };
+skies.candy = { ...skies.meadow, zenith: '#9472e4', horizon: '#ffddc9', duskHorizon: '#ff85bb', cloud: '#fff1f8' };
+skies.ruins = { ...skies.meadow, zenith: '#116788', horizon: '#98e4ce', nightHorizon: '#137380', duskHorizon: '#93acbd' };
+skies['meadow:autumn'] = { ...skies.meadow, zenith: '#4198c1', horizon: '#ffdea1', cloud: '#fff0dc' };
+skies['meadow:haunted'] = { ...skies.meadow, nightZenith: '#191333', nightHorizon: '#803468', cloud: '#c8a6ed' };
+skies['dunes:night'] = { ...skies.dunes, nightZenith: '#110d32', nightHorizon: '#804276' };
+skies['peaks:aurora'] = { ...skies.peaks, zenith: '#5866b0', horizon: '#93f5e4', nightHorizon: '#269397', cloud: '#befff6' };
+skies['magma:ashen'] = { ...skies.magma, zenith: '#241934', horizon: '#b96265', duskHorizon: '#ab5358', cloud: '#795268' };
 
 const smooth = (a: number, b: number, x: number) => {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
@@ -484,6 +500,8 @@ export class SkyFx {
     uSkyTime: { value: 0 },
     uDisc: { value: Math.cos(0.02) },
   };
+  private dome: THREE.Mesh;
+  private rng = new Rng(0x69145);
   private sea: THREE.Mesh;
   private ponds: THREE.InstancedMesh;
   private pondSrc: readonly unknown[] | null = null;
@@ -510,11 +528,13 @@ export class SkyFx {
   private c1 = new THREE.Color();
   private c2 = new THREE.Color();
 
-  constructor(scene: THREE.Scene) {
+  constructor(private scene: THREE.Scene) {
     cloudTexture();
+    this.dome = skyDome(this.uni);
+    scene.add(this.dome);
     const seaGeo = new THREE.PlaneGeometry(400, 400, 1, 1).rotateX(-Math.PI / 2);
     this.sea = new THREE.Mesh(seaGeo, reflectMaterial(false, this.uni));
-    this.sea.position.y = -0.395;
+    this.sea.position.y = oceanLevel + .095;
     this.sea.frustumCulled = false;
     this.sea.renderOrder = -1;
     scene.add(this.sea);
@@ -574,14 +594,12 @@ export class SkyFx {
   }
 
   update(f: SkyFrame): void {
-    if (f.quality <= 0) {
-      retroGlobals.uCloud.value.w = 0;
-      this.sea.visible = this.ponds.visible = this.haze.visible = false;
-      this.shaftMesh.count = 0;
-      return;
-    }
+    // Skip a full-screen draw when every camera ray meets the floor or sea.
+    const cam = f.camera;
+    this.dome.visible = cam.matrixWorld.elements[10] * Math.tan(cam.fov * Math.PI / 360) - cam.matrixWorld.elements[9] > -.48;
+    const low = f.quality <= 0;
     const T = skyTuning;
-    const P = SKY_PALETTES[f.biomeId] ?? SKY_PALETTES.meadow;
+    const P = skies[this.scene.userData.skyBiome] ?? skies[f.biomeId] ?? skies.meadow;
     const k = skyOverrides.tod ?? f.dayK;
     const n = f.night;
     this.time += f.dt;
@@ -613,12 +631,17 @@ export class SkyFx {
     }
     this.uni.uSunCol.value.setRGB(1, 0.95, 0.8).lerp(this.c1.setRGB(...P.goldSun), gold).lerp(this.c1.setRGB(...P.duskSun), dusk).multiplyScalar((1 - n) * (1 - f.rain * 0.8));
     this.uni.uCloudCol.value.set(P.cloud).lerp(this.c1.setRGB(...P.goldSun), gold * 0.3).lerp(this.c1.set(P.duskHorizon), dusk * 0.8).lerp(this.c1.set('#2a3050'), n * 0.85);
-    const low = f.quality <= 0;
     this.uni.uStars.value = low ? 0 : n * T.stars * (1 - f.rain);
     this.uni.uMoon.value = n * (1 - f.rain * 0.8);
     this.uni.uGlitter.value = low ? 0 : 1;
+    if (low) {
+      cl.w = 0;
+      this.sea.visible = this.ponds.visible = this.haze.visible = false;
+      this.shaftMesh.count = 0;
+      return;
+    }
     const a = T.reflect * P.reflect;
-    this.uni.uAlpha.value = a * (1 + 0.45 * dusk + 0.3 * n);
+    this.uni.uAlpha.value = .64 * a * (1 + 0.45 * dusk + 0.3 * n);
     this.sea.visible = a > 0.01;
 
     // --- Pond reflections (rebuilt when the stage's patches change).
@@ -631,7 +654,7 @@ export class SkyFx {
         this.ponds.setMatrixAt(c++, this.m4);
       }
       this.ponds.count = c;
-      this.ponds.instanceMatrix.needsUpdate = true;
+      commit(this.ponds.instanceMatrix, c);
     }
     this.ponds.visible = this.ponds.count > 0 && a > 0.01;
 
@@ -656,7 +679,7 @@ export class SkyFx {
 
   private updateShafts(f: SkyFrame, k: number, n: number, gold: number, dusk: number): void {
     const T = skyTuning;
-    const P = SKY_PALETTES[f.biomeId] ?? SKY_PALETTES.meadow;
+    const P = skies[this.scene.userData.skyBiome] ?? skies[f.biomeId] ?? skies.meadow;
     const day = smooth(T.shaftFrom, 0.85, k) * (1 - n) * (1 - f.rain);
     const moon = n * (1 - f.rain);
     const strength = Math.max(day * T.shaftAlpha, moon * T.moonbeamAlpha);
@@ -696,21 +719,21 @@ export class SkyFx {
     this.shaftMesh.count = this.shafts.length;
     this.shaftMesh.visible = this.shafts.length > 0;
     if (this.shafts.length) {
-      this.shaftMesh.instanceMatrix.needsUpdate = true;
-      this.shaftAttr.needsUpdate = true;
+      commit(this.shaftMesh.instanceMatrix, this.shafts.length);
+      commit(this.shaftAttr, this.shafts.length);
     }
   }
 
   private newShaft(f: SkyFrame, first: boolean): Shaft {
-    const life = 7 + Math.random() * 6;
+    const life = 7 + this.rng.next() * 6;
     return {
-      x: f.focusX + (Math.random() - 0.5) * 44,
-      z: f.focusZ + (Math.random() - 0.5) * 30 - 4,
-      age: first ? Math.random() * life : 0,
+      x: f.focusX + (this.rng.next() - 0.5) * 44,
+      z: f.focusZ + (this.rng.next() - 0.5) * 30 - 4,
+      age: first ? this.rng.next() * life : 0,
       life,
-      w: 1.6 + Math.random() * 3.2,
-      len: 16 + Math.random() * 10,
-      phase: Math.random() * 6.28,
+      w: 1.6 + this.rng.next() * 3.2,
+      len: 16 + this.rng.next() * 10,
+      phase: this.rng.next() * 6.28,
     };
   }
 }

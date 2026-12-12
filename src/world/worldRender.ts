@@ -4,6 +4,7 @@ import type { Game } from '../game/game';
 import type { Enemy } from '../game/enemies';
 import { crusherPhase, crusherTuning, pressHeight } from '../game/hazards';
 import { paint } from '../render/geometry';
+import { cluster } from '../render/lightCluster';
 import { commit } from '../render/instancing';
 import { createRetroMaterial } from '../render/retroMaterial';
 import { disposeObject } from '../render/dispose';
@@ -111,12 +112,37 @@ function findBoss(g: Game): Enemy | null {
   return null;
 }
 
+/** The look system already lights each lava pool at its centre. Add a
+ * smaller orange bounce across each nearby bank on the clustered path.
+ * updateLook has populated the shared atlas and the GPU upload follows
+ * worldRender, so these use the same four-light-per-cell limit as shots. */
+function lavaBanks(g: Game): void {
+  if (cluster.transform.w <= 0) return;
+  let remaining = 4;
+  const hazards = g.arena.hazards;
+  for (let i = 0; i < hazards.length && remaining; i++) {
+    const p = hazards[i];
+    if (p.kind !== 'lava') continue;
+    const dx = p.x - g.playerPos.x, dz = p.z - g.playerPos.z;
+    if (dx * dx + dz * dz > 26 * 26) continue;
+    const intensity = .68 + .08 * Math.sin(g.animTime * 2.4 + p.x);
+    const a = p.z * .6;
+    for (let side = -1; side <= 1; side += 2) {
+      const r = side * p.r;
+      cluster.offer(p.x + Math.cos(a) * r, .69, p.z + Math.sin(a) * r, 3.7, 1, .25, .046, intensity);
+      remaining--;
+    }
+  }
+}
+
 export function worldRender(g: Game, frameDt: number): void {
   const s = state(g);
   if (s.arena !== g.arena) loadArena(g, s);
   const frozen = (g.paused && g.role === 'solo') || g.mode === 'levelup' || g.mode === 'shop';
   const dt = frozen ? 0 : frameDt;
   s.t += dt;
+  g.arena.terrain?.grass?.update(g);
+  lavaBanks(g);
   for (const a of g.arena.anim) poseAnim(a, s.t);
 
   // Crusher presses.
@@ -160,6 +186,8 @@ export function worldRender(g: Game, frameDt: number): void {
     }
   }
   const d = s.dressing;
+  const grass = g.arena.terrain?.grass;
+  grass?.setClearing(0, 0, 0, -1);
   if (!d) return;
   if (!s.gone) {
     if (boss && boss.uid === s.dressUid) s.noBossT = 0;
@@ -174,6 +202,14 @@ export function worldRender(g: Game, frameDt: number): void {
   const k = Math.max(0, s.dressK);
   const ease = 1 - (1 - k) * (1 - k) * (1 - k);
   d.floor.scale.set(Math.max(0.01, ease), 1, Math.max(0.01, ease));
+  // Match the easing, gold borders and centre emblem in buildDressing.
+  // Leave a little space for the blades to bend in the wind.
+  grass?.setClearing(
+    d.floor.position.x, d.floor.position.z,
+    d.id === 'king' ? (T.radius - 1.95) * ease - 0.45 : 0,
+    (T.radius + 0.35) * ease + 0.45,
+    d.id === 'king' ? 3.05 * ease + 0.45 : 0,
+  );
   d.props.position.y = -3.2 * (1 - ease);
   if (d.spin) d.spin.children.forEach((c, i) => (c.rotation.y += dt * (0.35 + i * 0.2) * (i % 2 ? -1 : 1)));
 }
