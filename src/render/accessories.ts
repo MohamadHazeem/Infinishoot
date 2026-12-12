@@ -45,6 +45,7 @@ function mesh(parts: THREE.BufferGeometry[], mat: THREE.Material, name: string):
   g.computeBoundingSphere();
   const m = new THREE.Mesh(g, mat);
   m.name = name;
+  m.castShadow = true;
   m.visible = false;
   return m;
 }
@@ -54,6 +55,7 @@ function ensure(rig: HeroRig): AccState {
   let st = states.get(rig);
   if (st) return st;
   const mat = createRetroMaterial({ vertexColors: true });
+  mat.userData.v3 = { rim: 0.53, roughness: 0.45, metal: 0.2, outline: true };
   rig.materials.push(mat);
 
   // Antenna: a thin rod with a ball, leaning off the helmet top (it sways as the hero moves).

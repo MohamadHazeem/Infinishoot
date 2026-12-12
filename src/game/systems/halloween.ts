@@ -334,6 +334,28 @@ export function halloweenModel(
       add(new THREE.ConeGeometry(r * 0.25, r * 0.38, 3), A, side * r * 0.4, r * 1.25, r * 0.86);
     add(new THREE.BoxGeometry(r * 0.9, r * 0.18, r * 0.12), '#1a1c2c', 0, r * 0.7, r * 0.98);
     if (def.model === 'pumpking') {
+      // A carved lantern with a broken grin, creeping leaves and golden circlet.
+      for (let j = 0; j < 12; j++) {
+        const a = j * Math.PI / 6, x = r * Math.sin(a), z = r * Math.cos(a);
+        add(new THREE.SphereGeometry(r * 0.42, 10, 9).scale(1, 2.13, 1), j % 2 ? '#f89531' : B, x * 0.716, r, z * 0.716);
+        add(new THREE.OctahedronGeometry(0.42*r).scale(0.533, 0.306, 1.58).rotateX(-0.342).rotateY(a),
+          j % 2 ? '#579245' : '#30664c', x * 0.679, 1.847*r, z * 0.679);
+        add(new THREE.ConeGeometry(r * 0.146, r * (j % 2 ? 0.477 : 0.817), 5).rotateX(0.328).rotateY(a),
+          A, x * 0.622, r * 2.097, z * 0.622);
+      }
+      add(new THREE.TorusGeometry(0.584*r, 0.092*r, 6, 22).rotateX(Math.PI/2), '#f7a439', 0, r * 1.92, 0);
+      add(new THREE.CylinderGeometry(r * 0.138, r * 0.266, 0.947*r, 8).rotateZ(-0.312), '#559952', r * 0.119, r * 2.263, 0);
+      for (let j = -3; j <= 3; j++) {
+        add(new THREE.BoxGeometry(0.205*r, 0.205*r, 0.111*r).rotateZ(j % 2 ? 0.331 : -0.331), '#401937',
+          j * 0.165*r, (0.72 + 0.017*j*j)*r, (1.11 - j*j*0.014)*r);
+        if (j % 2) add(new THREE.ConeGeometry(0.094*r,0.174*r,4), '#ffce3e', j*0.165*r, (0.682 + 0.017*j*j)*r, (1.177 - j*j*0.014)*r);
+      }
+      for (const side of [-1, 1]) {
+        for (const k of [0, 1]) add(new THREE.ConeGeometry((0.373 - 0.111*k)*r, (0.489 - 0.182*k)*r, 3)
+          .scale(1,1,0.39).rotateZ(side * 0.538), k ? '#fff365' : '#35213d', side * 0.408*r, 1.337*r, (1.06 + k * 0.084)*r);
+        add(new THREE.SphereGeometry(0.259*r, 10, 7), '#6e2d54', side*r*1.236, r*0.953, r*0.266);
+        add(new THREE.TorusGeometry(0.176*r, 0.054*r, 6, 14), A, side*r*1.305, r*0.91, r*0.449);
+      }
       for (let i = -1; i <= 1; i++)
         add(new THREE.ConeGeometry(r * 0.23, r * 0.7, 4), '#ffcd75', i * r * 0.5, r * 2.1, 0);
       for (const side of [-1, 1]) {

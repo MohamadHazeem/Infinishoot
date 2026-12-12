@@ -94,6 +94,8 @@ export class BiomeFoeView {
       createRetroMaterial({ color: '#ffffff' }),
       FINS,
     );
+    this.fins.castShadow = true;
+    (this.fins.material as THREE.Material).userData.v3 = { rim: 0.56, roughness: 0.46, outline: true };
     this.fins.setColorAt(0, new THREE.Color('#ffffff'));
     this.fins.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.fins.frustumCulled = false;

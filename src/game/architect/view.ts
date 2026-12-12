@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createRetroMaterial } from '../../render/retroMaterial';
 import { commit } from '../../render/instancing';
 import { enemyGeometry } from '../enemies';
@@ -13,6 +14,20 @@ const TAU = Math.PI * 2;
 function mesh(geometry: THREE.BufferGeometry, color: string, unlit = 0.35): THREE.Mesh {
   return new THREE.Mesh(geometry, createRetroMaterial({ color, unlit }));
 }
+/** Open gyroscope lets the heart show through on every phase. */
+function armillary(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 3; i++) {
+    const angle = Math.PI * i / 3;
+    parts.push(new THREE.TorusGeometry(3, 0.188, 7, 32).rotateY(angle));
+    for (const side of [-1, 1]) parts.push(new THREE.ConeGeometry(0.574, 1.55, 6)
+      .rotateZ(side * Math.PI / 2).translate(-side * 2.457, 0, 0).rotateY(angle));
+  }
+  const out = mergeGeometries(parts)!;
+  for (const part of parts) part.dispose();
+  return out;
+}
+
 /** 81 floor pieces and bounded warning pools. No new objects in draw(). */
 export class ArchitectView {
   readonly root = new THREE.Group();
@@ -21,8 +36,8 @@ export class ArchitectView {
   private rings = new THREE.InstancedMesh(new THREE.RingGeometry(0.9, 1, 48), createRetroMaterial({ color: '#ffffff', unlit: 1, side: THREE.DoubleSide }), T.hazardCap + 6);
   private lines = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.05, 1), createRetroMaterial({ color: '#ffffff', unlit: 1 }), T.hazardCap * 3);
   private body = new THREE.Group();
-  private shell = mesh(new THREE.OctahedronGeometry(3.2), '#41a6f6', 0.65);
-  private heart = mesh(new THREE.OctahedronGeometry(1.45), '#73eff7', 0.8);
+  private shell = mesh(armillary(), '#41a6f6', 0.26);
+  private heart = mesh(new THREE.IcosahedronGeometry(1.611, 0), '#73eff7', 0.52);
   private crown = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.6), createRetroMaterial({ color: '#ffcd75', unlit: 0.6 }), 8);
   private cores: THREE.Mesh[] = [];
   private halos: THREE.Mesh[] = [];
@@ -50,6 +65,11 @@ export class ArchitectView {
     for (const m of [this.floor, this.walls, this.rings, this.lines, this.crown]) {
       m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     }
+    for (const m of [this.shell, this.heart, this.crown, ...this.cores, ...this.echoes]) {
+      m.castShadow = true;
+      (m.material as THREE.Material).userData.v3 = { rim: 0.67, outline: true, metal: 0.45, roughness: 0.24 };
+    }
+    (this.heart.material as THREE.Material).userData.v3 = { emissive: '#73eff7', emissiveIntensity: 0.79, rim: 0.75, outline: true };
     this.root.visible = false;
   }
   hide(): void { this.root.visible = false; }
@@ -83,6 +103,7 @@ export class ArchitectView {
     this.shell.scale.setScalar(s.phase === 3 ? 0.8 : 1);
     this.heart.position.y = s.phase === 3 ? -1.6 : 0;
     this.heart.rotation.set(0, -time * 0.5, Math.PI / 4);
+    this.heart.scale.setScalar(1 + 0.08 * Math.sin(time * (2.8 + s.phase)));
     for (let i = 0; i < 8; i++) {
       const a = i * TAU / 8 + time * 0.2;
       M.position.set(Math.cos(a) * 3.4, 1.4 + Math.sin(a * 2) * 0.65, Math.sin(a) * 3.4);

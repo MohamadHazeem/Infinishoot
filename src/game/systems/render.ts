@@ -47,6 +47,9 @@ import { ChargeShot } from '../weapons';
 import { bossTuning, omegaTuning } from '../enemies';
 import { streaks } from '../streaks';
 import { lap, lapStart } from '../../core/prof';
+import { closeHero, presentCrowd } from '../../render/lod';
+import { renderQuality } from '../../render/quality';
+import { setHeroDetail } from '../heroModel';
 import { viewCull } from '../../render/viewCull';
 import { MODE_BY_ID, MODES, today, type ModeId } from '../../data/modes';
 import { boardId, fetchTop, leaderboardEnabled } from '../../net/leaderboard';
@@ -233,6 +236,7 @@ export function render(this: Game, alpha: number, frameDt: number): void {
     h.petView?.render(rdt, h.player.rig.root.position.x, h.player.rig.root.position.z, h.player.rig.root.rotation.y, !h.player.dead && this.mode !== 'transition', reduceMotion());
     h.player.cheer = this.mode === 'cleared';
     h.player.focus = h === local && h.ctx.charging;
+    setHeroDetail(h.player.rig, closeHero(renderQuality.level, this.heroes.length, h === local));
     h.player.heights = this.arena.heights;
     h.player.floorY = h.floorY;
     h.player.render((h === local && !spectating(this)) || !client ? a : netA, rdt);
@@ -251,6 +255,7 @@ export function render(this: Game, alpha: number, frameDt: number): void {
   this.enemies.familyColorblind = access.colorblind;
   prepareWeather2(this);
   if (!held) this.enemies.render(client ? netA : a, this.animTime);
+  presentCrowd(this.scene, renderQuality.level, this.enemies.activeCount);
   lap('ren.enemies');
   this.eliteTrails(frameDt);
   if (!held) this.bullets.render(a, rdt);

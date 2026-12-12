@@ -69,14 +69,19 @@ export function heroPaintMaps(): HeroPaintMaps {
     px(g, 0, 0, '#ffffff', s, 5);
     px(g, 0, 5, '#f7f8fc', s, 5);
     px(g, 0, 18, '#e3e7f3', s, 6);
-    px(g, 0, 24, '#d3daec', s, 5);
-    px(g, 0, 29, '#c3cce2', s, 3);
+    px(g, 0, 24, '#c1cce7', s, 5);
+    // Offset the bright edge to the left of the crown centre seam.
+    for (let j = 0; j < 6; j++) {
+      px(g, 4 + j, 5 + j, '#ffffff', 4, 1);
+      px(g, 22 + j, 6 + j, '#d7e1f5', 2, 1);
+    }
+    px(g, 0, 29, '#9daed6', s, 3);
     brushDabs(g, ['#f8f9fd', '#e6ebf6', '#eef2fa', '#dce2f1'], 101, 26, 4);
     // Crisp specular edge glint near top bevel (reads cleanly like painted PS1 cel art).
     px(g, 2, 2, '#ffffff', 12, 2);
     px(g, 18, 2, '#ffffff', 6, 1);
     // Delicate painted armour panel seam + highlight lip underneath.
-    px(g, 0, 15, '#c2cbe0', s, 1);
+    px(g, 0, 15, '#a6b5d6', s, 1);
     px(g, 0, 16, '#fbfcff', s, 1);
     px(g, 15, 0, '#ccd4e6', 1, 15);
     px(g, 16, 1, '#fafbff', 1, 14);
@@ -106,14 +111,14 @@ export function heroPaintMaps(): HeroPaintMaps {
     px(g, 0, 0, '#f1f2f7', s, s);
     px(g, 0, 0, '#ffffff', s, 6);
     px(g, 0, 23, '#dcdfec', s, 6);
-    px(g, 0, 29, '#ccd1e2', s, 3);
+    px(g, 0, 29, '#c89379', s, 3);
     for (let y = 0; y < s; y++) {
       const sx = (26 - y + s) % s;
       px(g, sx, y, '#ffffff', 4, 1);
       px(g, (sx + 4) % s, y, '#f9faff', 2, 1);
     }
     px(g, 0, 1, '#ffffff', s, 1);
-    px(g, 0, 30, '#c2c8dc', s, 1);
+    px(g, 0, 30, '#ffe1aa', s, 1);
   });
 
   // Ribbed athletic tech-fabric undersuit.

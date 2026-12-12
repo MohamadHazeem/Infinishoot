@@ -36,7 +36,7 @@ export { EXPRESSIONS, FACE_SIZE, HERO_FACE_STYLES, faceTexture, heroFaceStyle, r
 export type { Expression, HeroFaceStyle };
 
 /**
- * Chunky armoured adventurer (Mega Man Legends three-head canon, 400-1000 tris):
+ * Chunky armoured adventurer (two geometry tiers, shared three-head proportions):
  * sculpted bevel plates with 32x32 hand-painted nearest-neighbour textures,
  * curved 64x64 painted anime face decal, two-segment legs for slope/step IK and
  * per-hero silhouette kits. Faces +Z; soles rest on y = 0.
@@ -58,6 +58,7 @@ export interface HeroRig {
   expression: Expression;
   faceStyle: HeroFaceStyle;
   heroId: string;
+  close: boolean;
   iris: string;
   root: THREE.Group;
   body: THREE.Group; // bobs / leans / pelvis IK drop
@@ -88,14 +89,22 @@ export function createHero(armorColor: string = PALETTE.armor, skin?: SkinDef): 
   const armor = mat(armorColor, { map: maps.armor });
   const armorDark = mat(darker(armorColor), { map: maps.armorDark });
   const accent = mat(skin?.accent ?? PALETTE.accent, { map: maps.accent });
-  const skinMat = mat(PALETTE.skin, { map: maps.skin });
+  const skinMat = mat(PALETTE.skin, { map: maps.skin, unlit: 0.3 });
   const suit = mat(skin?.suit ?? PALETTE.suit, { map: maps.suit });
-  const red = mat(skin?.gem ?? PALETTE.red, { map: maps.gem });
+  const red = mat(skin?.gem ?? PALETTE.red, { map: maps.gem, unlit: 0.67 });
   const hair = mat(skin?.hair ?? PALETTE.hair, { map: maps.hair });
   const iris = skin?.iris ?? '#2a9d4b';
   const faceStyle: HeroFaceStyle = 'bright';
-  const face = mat('#ffffff', { map: faceTexture('normal', iris, faceStyle), alphaTest: 0.5 });
+  const face = mat('#ffffff', { map: faceTexture('normal', iris, faceStyle), alphaTest: 0.5, unlit: 0.62 });
 
+  armor.userData.v3 = { roughness: 0.34, metal: 0.22, rim: 0.78, outline: true, toon: 4 };
+  armorDark.userData.v3 = { roughness: 0.41, metal: 0.34, rim: 0.52, outline: true };
+  accent.userData.v3 = { roughness: 0.26, metal: 0.55, rim: 0.61, outline: true };
+  red.userData.v3 = { roughness: 0.18, rim: 0.5, emissive: skin?.gem ?? PALETTE.red, emissiveIntensity: 1.25 };
+  skinMat.userData.v3 = { roughness: 0.75, rim: 0.21, outline: false };
+  face.userData.v3 = { roughness: 1, rim: 0, outline: false };
+  hair.userData.v3 = { roughness: 0.61, rim: 0.38, outline: true };
+  suit.userData.v3 = { roughness: 0.84, rim: 0.44, outline: true };
   const matSet: HeroMatSet = { armor, armorDark, accent, skin: skinMat, suit, red, hair, face };
   const root = new THREE.Group();
   const joints = buildBaseHeroJoints(matSet);
@@ -104,9 +113,8 @@ export function createHero(armorColor: string = PALETTE.armor, skin?: SkinDef): 
   for (const joint of [joints.body, joints.head, joints.armL, joints.armR, joints.legL, joints.legR, joints.kneeL, joints.kneeR]) {
     mergeJoint(joint);
   }
-  root.traverse((o) => {
-    o.castShadow = false;
-    o.receiveShadow = false;
+  root.traverse(o => {
+    if (o instanceof THREE.Mesh) o.userData.shell = true;
   });
 
   const rig: HeroRig = {
@@ -114,6 +122,7 @@ export function createHero(armorColor: string = PALETTE.armor, skin?: SkinDef): 
     expression: 'normal',
     faceStyle,
     heroId: 'rookie',
+    close: false,
     iris,
     root,
     ...joints,
@@ -129,6 +138,7 @@ function mergeJoint(joint: THREE.Group): void {
   const buckets = new Map<THREE.Material, THREE.Mesh[]>();
   for (const child of joint.children) {
     if (!(child instanceof THREE.Mesh) || Array.isArray(child.material)) continue;
+    child.castShadow = !child.material.uniforms?.uAlphaTest?.value;
     const list = buckets.get(child.material) ?? [];
     list.push(child);
     buckets.set(child.material, list);
@@ -146,16 +156,50 @@ function mergeJoint(joint: THREE.Group): void {
     const geometry = mergeVertices(merged);
     merged.dispose();
     for (const g of geometries) g.dispose();
-    joint.add(new THREE.Mesh(geometry, material));
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.castShadow = true;
+    joint.add(mesh);
   }
 }
 
 const silhouettes = new WeakMap<HeroRig, { id: string; parts: THREE.Mesh[] }>();
 
+const joints = ['body', 'head', 'armL', 'armR', 'legL', 'legR', 'kneeL', 'kneeR'] as const;
+
+/**
+ * Refit the shell only on quality/team tier transitions. Preserve animation pivots,
+ * expression, recolours, mechanic gear and wardrobe (including hidden parts).
+ * Retiring geometry here also releases its GPU storage on a downgrade.
+ */
+export function setHeroDetail(rig: HeroRig, close: boolean): void {
+  if (rig.close === close) return;
+  rig.close = close;
+  const next = buildBaseHeroJoints(fullMats.get(rig)!, close);
+  for (const key of joints) {
+    const target = rig[key];
+    for (let i = target.children.length - 1; i >= 0; i--) {
+      const old = target.children[i];
+      if (!(old instanceof THREE.Mesh) || !old.userData.shell) continue;
+      target.remove(old);
+      old.geometry.dispose();
+    }
+    mergeJoint(next[key]);
+    for (const part of [...next[key].children]) {
+      if (!(part instanceof THREE.Mesh)) continue;
+      part.userData.shell = true;
+      target.add(part);
+    }
+  }
+  fitIdentity(rig, rig.heroId);
+}
+
 /** Hero identity is independent of the wardrobe. Called on every machine when the hero changes. */
 export function setHeroModel(rig: HeroRig, id: string): void {
+  if (silhouettes.get(rig)?.id !== id) fitIdentity(rig, id);
+}
+
+function fitIdentity(rig: HeroRig, id: string): void {
   const old = silhouettes.get(rig);
-  if (old?.id === id) return;
   for (const m of old?.parts ?? []) {
     m.removeFromParent();
     m.geometry.dispose();
@@ -179,7 +223,7 @@ export function setHeroModel(rig: HeroRig, id: string): void {
       });
     }
   }
-  addHeroIdentityParts(id, body, head, m);
+  addHeroIdentityParts(id, body, head, m, rig.close);
   mergeJoint(body);
   mergeJoint(head);
   const parts = [...body.children, ...head.children] as THREE.Mesh[];
@@ -206,6 +250,7 @@ export function applySkin(rig: HeroRig, armorColor: string, skin: SkinDef): void
   rig.mats.accent.uniforms.uColor.value.set(skin.accent);
   rig.mats.suit.uniforms.uColor.value.set(skin.suit);
   rig.mats.red.uniforms.uColor.value.set(skin.gem);
+  rig.mats.red.userData.v3.emissive = skin.gem;
   rig.mats.hair.uniforms.uColor.value.set(skin.hair);
   rig.iris = skin.iris;
   setExpression(rig, rig.expression, true);
@@ -331,6 +376,8 @@ function newAnimState(): HeroAnimState {
 
 /** Animation knobs. */
 export const heroAnimTuning = {
+  scale: 1.29, // visual only, include in IK sampling and sole targets
+  gazeLift: 0.39,
   stepHz: 1.45, // walk cycles per second when barely moving
   runHz: 1.0, // extra cycles per second at full run speed
   legSwing: 0.95, // leg swing scale at full speed
@@ -400,6 +447,7 @@ export function animateHero(rig: HeroRig, p: HeroPose): void {
   const dt = Math.max(0, Math.min(p.dt, 0.05));
   if (dt === 0) return;
   a.time += dt;
+  const bw = p.bw * t.scale;
   const weight = p.weight > 0 ? p.weight : heroWeightOf(rig.heroId, p.bw);
   const invLeanW = 1 / Math.pow(weight, 0.35);
 
@@ -458,10 +506,10 @@ export function animateHero(rig: HeroRig, p: HeroPose): void {
   const liftR = Math.max(0, cosP) * 0.14 * s;
 
   const grounded = p.grounded && !p.dashing && !p.dead && !p.cheer;
-  sampleFootHeights(p.heights, p.x, p.z, p.floorY, p.facing, p.bw, leftFwd, rightFwd, footSample, leftSide, rightSide);
+  sampleFootHeights(p.heights, p.x, p.z, p.floorY, p.facing, bw, leftFwd, rightFwd, footSample, leftSide, rightSide);
   smoothFootSample(pr, footSample, grounded, dt);
 
-  const bh = Math.max(0.5, p.bh);
+  const bh = Math.max(0.5, p.bh * t.scale);
   const bobY = Math.abs(cosP) * t.bob * s;
   const hipBase = pt.hipY + pr.pelvisDrop / bh;
   const downL = hipBase + bobY * 0.35 - pr.leftDy / bh - liftL;
@@ -477,7 +525,8 @@ export function animateHero(rig: HeroRig, p: HeroPose): void {
   rig.kneeR.rotation.set(ikR.kneeX, 0, 0);
 
   const idle = 1 - Math.min(1, s * 2);
-  const breath = Math.sin(a.time * 2.3);
+  const breath = Math.sin(a.time * 2.55 * invLeanW);
+  const strideBeat = (cosP * cosP - 0.56) * s * invLeanW;
   const body = rig.body;
   const totalLeanF = a.leanF + pr.accLeanF - pr.slopePitch * 0.2;
   const totalLeanS = a.leanS + pr.accLeanS + pr.slopeRoll * 0.14;
@@ -487,11 +536,14 @@ export function animateHero(rig: HeroRig, p: HeroPose): void {
   // Left arm swings opposite the left leg; the buster arm tracks forward.
   rig.armL.position.set(-0.39, 1.12 + breath * 0.012 * idle, 0);
   rig.armR.position.set(0.39, 1.12 + breath * 0.012 * idle, 0);
-  rig.armL.rotation.set(-sinP * s * t.armSwing, 0, -(0.1 + 0.14 * s) - (breath * 0.04 + 0.03) * idle);
-  rig.armR.rotation.set(-Math.PI / 2 + 0.08 + Math.sin(a.phase * 2) * 0.05 * s, 0, 0);
+  // Oppose the leading boot, reverse for backpedalling and carry the
+  // forward arm a beat longer than the rear arm. Keep the aim arm steady.
+  const pump = (sinP - 0.19 * cosP) * s * (mf + 0.38 * Math.abs(ms));
+  rig.armL.rotation.set(-pump * t.armSwing - s * 0.22, 0, -(0.1 + 0.14 * s) - (breath * 0.04 + 0.03) * idle);
+  rig.armR.rotation.set(-Math.PI / 2 + 0.08 + Math.sin(a.phase * 2) * 0.05 * s + 0.18 * pump * (1 - a.fire), 0, 0);
   rig.head.position.y = 1.49 + breath * 0.018 * idle;
   rig.head.rotation.set(
-    -totalLeanF * 0.58 + breath * 0.025 * idle,
+    -t.gazeLift - totalLeanF * 0.58 + breath * 0.025 * idle,
     -sinP * 0.11 * s + Math.sin(a.time * 0.53) * 0.12 * idle,
     Math.sin(a.phase * 0.5) * 0.05 * s + totalLeanS * 0.2,
   );
@@ -509,9 +561,10 @@ export function animateHero(rig: HeroRig, p: HeroPose): void {
 
   // --- Dash: aerodynamic lunge with tucked lead knee and trailing leg swept back ---
   const d = a.dash;
-  let sx = 1;
-  let sy = 1;
-  let sz = 1;
+  const stretch = p.dead ? 0 : (0.072 * strideBeat + 0.017 * idle * breath - 0.064 * kick - 0.095 * a.flinch);
+  let sx = 1 - stretch * 0.45;
+  let sy = 1 + stretch;
+  let sz = sx;
   if (d > 0.01) {
     body.rotation.x += mf * t.dashLean * d;
     body.rotation.z -= ms * t.dashLean * 0.8 * d;
@@ -592,15 +645,15 @@ export function animateHero(rig: HeroRig, p: HeroPose): void {
   }
 
   // Squash spring and build proportions on top of the pose stretch.
-  body.scale.set((1 - p.sq * 0.5) * p.bw * sx, (1 + p.sq) * p.bh * sy, (1 - p.sq * 0.5) * p.bw * sz);
+  body.scale.set((1 - p.sq * 0.5) * bw * sx, (1 + p.sq) * bh * sy, (1 - p.sq * 0.5) * bw * sz);
 
   // Final-pelvis 2-bone foot IK against sampled terrain (includes lateral stride, lean, yaw twist and scale).
   if (p.heights && grounded && d <= 0.01 && k <= 0.01) {
-    const fxL = (-pt.hipX + leftSide) * p.bw;
-    const fzL = leftFwd * p.bw;
+    const fxL = (-pt.hipX + leftSide) * bw;
+    const fzL = leftFwd * bw;
     const fyL = pr.leftDy + liftL * bh;
-    const fxR = (pt.hipX + rightSide) * p.bw;
-    const fzR = rightFwd * p.bw;
+    const fxR = (pt.hipX + rightSide) * bw;
+    const fzR = rightFwd * bw;
     const fyR = pr.rightDy + liftR * bh;
     bodyQuat.setFromEuler(body.rotation);
     body.position.y -= pr.pelvisDrop;
@@ -609,7 +662,7 @@ export function animateHero(rig: HeroRig, p: HeroPose): void {
     const rMax = (pt.thighLen + pt.shinLen) * 0.992;
     const dropL = requiredPelvisDrop(-pt.hipX, pt.hipY, fxL, fyL, fzL, rMax);
     const dropR = requiredPelvisDrop(pt.hipX, pt.hipY, fxR, fyR, fzR, rMax);
-    const needDrop = -Math.min(pt.maxPelvisDrop, Math.max(dropL, dropR));
+    const needDrop = -Math.min(pt.maxPelvisDrop * t.scale, Math.max(dropL, dropR));
     if (needDrop < pr.pelvisDrop) pr.pelvisDrop = needDrop;
     body.position.y += pr.pelvisDrop;
     bodyMat.compose(body.position, bodyQuat, body.scale);
