@@ -1,3 +1,4 @@
+import { dressProps } from '../../world/propsView';
 import { abyss, FLOOR_SECONDS } from '../abyss';
 import { renderWeather2, prepareWeather2 } from './weather2';
 import { eliteLabel, eliteDetail, installEliteStyle } from './elites2';
@@ -375,6 +376,7 @@ export function render(this: Game, alpha: number, frameDt: number): void {
   this.updateSkyFx(frameDt);
   lap('ren.sky');
   this.worldFx(frameDt);
+  dressProps(this);
   renderWeather2(this);
   lap('ren.worldfx');
   updateGraphics(this, frameDt); // graphics lane: destruction, anime look, water, fog, framing, customisation

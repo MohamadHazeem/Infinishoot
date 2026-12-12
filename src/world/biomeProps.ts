@@ -2,6 +2,7 @@ import { biome3Calm } from './biome3Arena';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Rng } from '../core/rng';
+import { bakeContact } from '../render/geometry';
 import { commit } from '../render/instancing';
 import { createRetroMaterial } from '../render/retroMaterial';
 
@@ -243,6 +244,9 @@ export function buildDecor(_kind: 'gears', group: THREE.Group, rng: Rng, half: n
 }
 
 function finish(group: THREE.Group, mesh: THREE.InstancedMesh, kind: ArenaAnim['kind'], items: ArenaAnim['items']): ArenaAnim {
+  bakeContact(mesh.geometry);
+  (mesh.material as THREE.Material).userData.v3 = { ao: true, metal: 0.4 };
+  mesh.castShadow = mesh.receiveShadow = true;
   mesh.frustumCulled = false;
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   const a: ArenaAnim = { mesh, kind, items };

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { particleUpload } from './particlesUpload';
 import { commit } from './instancing';
 import { createRetroMaterial } from './retroMaterial';
-import { textures } from './textures';
+import { bakeContact, bevelBox } from './geometry';
 
 /**
  * Destruction physics (graphics lane): broken props split into real chunks
@@ -15,7 +15,7 @@ import { textures } from './textures';
  * drums along its length.
  *
  * Two pooled InstancedMeshes (plain chunks with instance colours, and crate
- * chunks with the crate texture), each a ring buffer: when full the oldest
+ * chunks with exposed wood grain), each a ring buffer: when full the oldest
  * piece is reused. Cosmetic and local: every machine breaks its own props
  * from break events it already gets (systems/graphics.ts), nothing is sent.
  */
@@ -206,7 +206,7 @@ class Pool {
   moving = 0;
   needsRender = false;
 
-  constructor(scene: THREE.Scene, max: number, mat: THREE.Material) {
+  constructor(scene: THREE.Scene, max: number, mat: THREE.Material, wood = false) {
     const f = () => new Float32Array(max);
     this.x = f();
     this.y = f();
@@ -225,12 +225,26 @@ class Pool {
     this.life = f();
     this.state = new Uint8Array(max).fill(2);
     this.dirty = new Uint8Array(max);
-    // A unit box with one chipped corner reads as a broken piece rather than a clean cube.
-    const geo = new THREE.BoxGeometry(1, 1, 1);
-    const pos = geo.getAttribute('position') as THREE.BufferAttribute;
-    for (let i = 0; i < pos.count; i++) if (pos.getX(i) > 0 && pos.getY(i) > 0 && pos.getZ(i) > 0) pos.setXYZ(i, 0.2, 0.2, 0.2);
+    // Shear the top of a chamfered shard. Planks expose a pale splintered end.
+    const geo = bevelBox(wood ? 0.055 : 0.19);
+    const pos = geo.getAttribute('position');
+    const colors = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i),
+        y = pos.getY(i),
+        z = pos.getZ(i);
+      const t = y + 0.5;
+      pos.setXYZ(i, x * (1 - 0.27 * t) + 0.12 * t * z, y, z * (wood ? 0.51 : 1 - 0.34 * t));
+      const k = 0.73 + t * 0.27;
+      const c = wood ? (Math.abs(x) > 0.43 ? [1, 0.79, 0.47] : [0.93, 0.5, 0.24]) : [1, 1, 1];
+      colors.set([k * c[0], k * c[1], k * c[2]], i * 3);
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geo.computeVertexNormals();
+    bakeContact(geo);
+    mat.userData.v3 = { ao: true, roughness: 0.84 };
     this.mesh = new THREE.InstancedMesh(geo, mat, max);
+    this.mesh.castShadow = this.mesh.receiveShadow = true;
     this.mesh.setColorAt(0, new THREE.Color('#ffffff'));
     // Outlined like enemies and barrels (src/render/outlines.ts picks meshes with this attribute).
     this.mesh.geometry.setAttribute('instanceFlash', new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4));
@@ -263,8 +277,13 @@ export class Shatter {
   constructor(scene: THREE.Scene, private readonly persistent = false) {
     this.noise = noiseFor(scene);
     const max = shatterTuning.max;
-    this.plain = new Pool(scene, max, createRetroMaterial({ instanceFlash: true }));
-    this.crate = new Pool(scene, Math.round(max / 2), createRetroMaterial({ map: textures.crate(), instanceFlash: true }));
+    this.plain = new Pool(scene, max, createRetroMaterial({ vertexColors: true, instanceFlash: true }));
+    this.crate = new Pool(
+      scene,
+      Math.round(max / 2),
+      createRetroMaterial({ vertexColors: true, instanceFlash: true }),
+      true,
+    );
     this.pools = [this.plain, this.crate];
   }
 
