@@ -1,0 +1,296 @@
+import * as THREE from 'three';
+import { renderQuality } from './quality';
+import { Rng } from '../core/rng';
+import { biomeKey, type BiomeDef } from '../data/biomes';
+import { createRetroMaterial, retroGlobals, type RetroMaterial } from './retroMaterial';
+
+// Cool and warm planes of the native ground and of the worn route through it.
+// The last two colours are the local rock and the light catching its edge.
+const swatches: Record<string, string[]> = {
+  meadow: ['#247e65', '#99cb54', '#ac7049', '#ecc080', '#91725c', '#ffe0aa'],
+  'meadow:autumn': ['#965552', '#e9a535', '#925136', '#eebb78', '#9a5040', '#ffdd84'],
+  'meadow:haunted': ['#302750', '#786397', '#613651', '#c37356', '#43365b', '#b4c577'],
+  dunes: ['#ce7847', '#ffda88', '#ab5640', '#e5975f', '#ad5135', '#ffefc6'],
+  'dunes:night': ['#635690', '#bea4cc', '#614778', '#d59097', '#69528d', '#edcdb7'],
+  peaks: ['#789dcc', '#fbffff', '#578ab7', '#a9dfea', '#546493', '#d4fbff'],
+  'peaks:aurora': ['#619ea9', '#e4fff8', '#586ba9', '#9bbded', '#426086', '#9effee'],
+  magma: ['#262339', '#664252', '#291f31', '#493245', '#36283c', '#a75a4b'],
+  'magma:ashen': ['#393447', '#8d8592', '#453d55', '#716079', '#322e45', '#d9a078'],
+  neon: ['#172140', '#525881', '#292249', '#564282', '#312852', '#5dfaff'],
+  sky: ['#517aa0', '#b2cbd9', '#356686', '#639db2', '#385375', '#ffce73'],
+  factory: ['#365679', '#6295ab', '#8e4139', '#de7653', '#253c65', '#ffcd55'],
+  candy: ['#db618e', '#ffb5bc', '#9f514d', '#ec996c', '#b7607e', '#fff2b2'],
+  ruins: ['#185873', '#59ae9b', '#58857c', '#b2b890', '#245671', '#aedfba'],
+};
+
+export const terrainColors = (b: BiomeDef) =>
+  swatches[biomeKey(b)] ?? swatches[b.id] ?? swatches.meadow;
+export const hardFloor = (id: string) => id === 'neon' || id === 'sky' || id === 'factory';
+
+let noise: THREE.DataTexture | undefined;
+
+/** One shared, periodic paint source. RG = soft and coarse brush noise, B = distance
+ * to a fractured stone edge, A = pigment per stone. Combine at unrelated scales
+ * in world space so there is no repeating tile at gameplay zoom. */
+export function terrainNoise(): THREE.DataTexture {
+  if (noise) return noise;
+  const n = 256;
+  const bytes = new Uint8Array(n * n * 4);
+  const rng = new Rng(0x413137);
+  const grid = Float32Array.from({ length: 64 * 64 }, () => rng.next());
+  const sample = (x: number, z: number, m: number) => grid[((z & m) << 6) + (x & m)];
+  const layer = (x: number, z: number, cells: number) => {
+    x *= cells / n;
+    z *= cells / n;
+    const i = Math.floor(x),
+      j = Math.floor(z),
+      mask = cells - 1;
+    x -= i;
+    z -= j;
+    x *= x * (3 - 2 * x);
+    z *= z * (3 - 2 * z);
+    return (
+      (sample(i, j, mask) * (1 - x) + sample(i + 1, j, mask) * x) * (1 - z) +
+      (sample(i, j + 1, mask) * (1 - x) + sample(i + 1, j + 1, mask) * x) * z
+    );
+  };
+  for (let z = 0, k = 0; z < n; z++)
+    for (let x = 0; x < n; x++, k += 4) {
+      const grain = layer(x, z, 64);
+      bytes[k] = 255 * (layer(x, z, 8) * 0.66 + layer(x, z, 16) * 0.24 + grain * 0.1);
+      bytes[k + 1] = 255 * (layer(x, z, 32) * 0.62 + grain * 0.28 + rng.next() * 0.1);
+      const u = x / 32,
+        v = z / 32;
+      let first = 10,
+        next = 10,
+        tint = 0;
+      for (let j = Math.floor(v) - 1; j <= Math.floor(v) + 1; j++)
+        for (let i = Math.floor(u) - 1; i <= Math.floor(u) + 1; i++) {
+          const h = (j & 7) * 8 + (i & 7);
+          const a = u - i - 0.08 - 0.84 * grid[h + 128];
+          const b = v - j - 0.08 - 0.84 * grid[h + 256];
+          const d = a * a + b * b;
+          if (d < first) {
+            next = first;
+            first = d;
+            tint = grid[h + 512];
+          } else if (d < next) next = d;
+        }
+      bytes[k + 2] = 255 * Math.min(1, 1.65 * (Math.sqrt(next) - Math.sqrt(first)));
+      bytes[k + 3] = 255 * tint;
+    }
+  noise = new THREE.DataTexture(bytes, n, n);
+  noise.magFilter = THREE.LinearFilter;
+  noise.minFilter = THREE.LinearMipmapLinearFilter;
+  noise.generateMipmaps = true;
+  noise.wrapS = noise.wrapT = THREE.RepeatWrapping;
+  noise.needsUpdate = true;
+  return noise;
+}
+
+// Keep the shared material's sun, light clusters, shadow receiver, fog and weather.
+// Only substitute the authored pigment at the input, and hot seams in the bloom mask.
+export function paintSurface(
+  mat: RetroMaterial,
+  declarations: string,
+  paint: string,
+  glow = false,
+): void {
+  mat.uniforms.uPaint = { value: terrainNoise() };
+  mat.uniforms.uPaintTime = retroGlobals.uTime;
+  const main = mat.fragmentShader.indexOf('void main()');
+  const body = mat.fragmentShader.slice(main).replace(/\buColor\b/g, 'pigment');
+  mat.fragmentShader =
+    mat.fragmentShader.slice(0, main) +
+    `
+    uniform sampler2D uPaint;
+    uniform float uPaintTime;
+    ${declarations}
+    void main() {
+      vec3 pigment = uColor;
+      vec3 emission = vec3(0.);
+      ${paint}
+      ${body.slice(body.indexOf('{') + 1, body.lastIndexOf('}'))}
+      ${
+        glow
+          ? `
+        float heat = max(emission.r, max(emission.g, emission.b));
+        float visibleHeat = 1. - vFog;
+        outColor = vec4(outColor.rgb + emission * visibleHeat, max(outColor.a, heat * visibleHeat));
+      `
+          : ''
+      }
+    }`;
+}
+
+const organic = /* glsl */ `
+  // Brush each side of the verge separately. A broken strip of exposed roots
+  // under the green lip makes a road look trodden into the soil.
+  float broken = broad.g * .34 + stone.r * .33 + fine.g * .22 + fine.a * .11 - .5;
+  float track = vLand.x + broken * 1.26;
+  float worn = smoothstep(.34, .75, track);
+  float lip = smoothstep(.28, .54, track) * (1. - smoothstep(.54, .82, track));
+  float planes = .42 * smoothstep(.32, .48, broad.r) + .29 * smoothstep(.48, .61, broad.r)
+    + .29 * smoothstep(.46, .58, stone.g);
+  float tone = clamp(planes * .57 + .28 * vLand.y + .15 * fine.a + broken * .35, 0., 1.);
+  vec3 turf = mix(uCool, uWarm, tone);
+  vec3 dust = mix(uRut, uSand, .15 + .43 * tone + .25 * stone.r + .17 * fine.r);
+  float fleck = smoothstep(.69, .77, fine.g);
+  float chip = smoothstep(.46, .58, fine.b) * smoothstep(.74, .88, fine.a);
+  pigment = mix(turf, dust, worn);
+  pigment *= 1. - lip * .19 + fleck * .085 - chip * .095;
+  pigment += uSand * .05 * smoothstep(.71, .75, track) * (1. - smoothstep(.77, .88, track));
+`;
+
+const strata: Record<string, string> = {
+  meadow: `
+    // Occasional worn flagstones, partly buried along the path. Keep the
+    // centres quiet so the smallest enemies and drops hold their silhouettes.
+    float laid = smoothstep(.25, .38, stone.b) * smoothstep(.63, .72, stone.a);
+    float ledge = smoothstep(.15, .28, stone.b) * smoothstep(.63, .72, stone.a);
+    float exposure = worn * smoothstep(.35,.74, broad.g + .24 * fine.g);
+    pigment *= 1. - (ledge - laid) * .22 * exposure;
+    vec3 slab = mix(uRock, uEdge, .39 + .28 * fine.r);
+    pigment = mix(pigment, slab, laid * exposure * .82);
+    pigment += vec3(.058,.053,.034) * (1. - smoothstep(.055,.16,abs(track - .31))) * fleck;
+  `,
+  dunes: `
+    float ridge = fract(p.y * .9 + .4 * p.x + 1.4 * broad.r + .35 * stone.r);
+    pigment *= 1. + (1. - worn * .7) * (.1 * smoothstep(.07, .62, ridge) - .1 * smoothstep(.62, .88, ridge) - .04);
+  `,
+  peaks: `
+    float drift = smoothstep(.39, .56, texture(uPaint, p * vec2(.045, .16) + .018 * stone.r).r);
+    float fault = (1. - smoothstep(.015, .08, stone.b)) * smoothstep(.37, .64, broad.g);
+    pigment = mix(pigment, uWarm, drift * .34 * (1. - worn));
+    pigment += vec3(.13, .2, .24) * (fault * worn + fleck * .42);
+    emission = vec3(.27, .54, .74) * (fault * worn * .32 + fleck * .07);
+  `,
+  magma: `
+    float activeHeat = smoothstep(.40, .77, broad.r * .66 + fine.r * .22 + fine.a * .12);
+    float hot = activeHeat * (.88 + .12 * sin(uPaintTime * 1.45 + p.y + 4. * stone.r));
+    float fissure = 1. - smoothstep(.012, .094, stone.b);
+    float rim = 1. - smoothstep(.04, .45, stone.b);
+    pigment *= (.72 + stone.a * .44) * (1. - rim * .41);
+    emission = vec3(1., .19, .025) * hot * (rim * .52 + fissure * .79)
+      + vec3(.26, .36, .045) * fissure * hot * hot;
+  `,
+  candy: `
+    float swirl = sin(p.x * 2.3 + p.y * 2.8 + broad.r * 5.);
+    pigment = mix(pigment, vec3(1., .91, .81), .24 * smoothstep(.4, .56, swirl) * (1. - worn) + lip * .34);
+  `,
+  ruins: `
+    float caustic = texture(uPaint, .067 * p + .024 * fine.r + vec2(.005, -.007) * uPaintTime).b;
+    pigment += vec3(.04, .16, .15) * (1. - smoothstep(.01, .15, caustic)) * (.25 + broad.r);
+    pigment *= .85 + stone.a * .28;
+  `,
+};
+
+// Clipped corners, raised lips and fasteners on staggered metal plates.
+// Use continuous world coordinates for the reflected light across the seams.
+const deck = /* glsl */ `
+  vec2 deck = vWorld.xz;
+  float radius = length(deck);
+  float row = floor((deck.y + 1.4) / 2.8);
+  float shift = fract(row * .382) * 5.4;
+  vec2 q = abs(fract((deck + vec2(shift, 1.4)) / vec2(5.4, 2.8)) - .5) * vec2(5.4, 2.8);
+  vec2 gap = vec2(2.7, 1.4) - q;
+  float edge = min(min(gap.x, gap.y), (gap.x + gap.y - .36) * .707);
+  float bolt = length(gap - vec2(.32, .32));
+  float lane = smoothstep(.32, .68, vLand.x);
+  float sheen = smoothstep(.22, .82, broad.r + (fine.a - .5) * .16);
+  vec3 panel = mix(mix(uCool, uWarm, .28 + .48 * sheen), mix(uRut, uSand, .45 + .42 * sheen), lane);
+  pigment = panel * (.93 + .07 * stone.r + .05 * fine.g);
+  pigment *= .65 + .35 * smoothstep(.025, .08, edge) + .125 * (1. - smoothstep(.01, .05, abs(edge - .11)));
+  pigment *= 1. - .44 * (1. - smoothstep(.06, .10, bolt));
+  float groove = (1. - smoothstep(.025, .06, abs(gap.y - .21))) * smoothstep(.45, .6, gap.x);
+  float dash = smoothstep(.64, .69, fract(q.x * 3.4 + q.y * 1.6)) * (1. - smoothstep(.94, 1., fract(q.x * 3.4 + q.y * 1.6)));
+  float port = (1. - smoothstep(.08, .13, abs(gap.y - .29))) * step(.72, gap.x) * step(gap.x, 1.83);
+  float dial = 1. - smoothstep(4.66, 4.74, radius);
+  pigment = mix(pigment, mix(uRut, uSand, .35 + .46 * broad.r), dial * .84);
+  float outline = 1. - smoothstep(.025, .075, abs(radius - 4.52));
+  float rim = 1. - smoothstep(.04, .12, abs(radius - 4.78));
+  vec2 fold = abs(deck);
+  vec2 axis = vec2(max(fold.x, fold.y), min(fold.x, fold.y));
+  float marks = smoothstep(3.89, 4.02, axis.x) * (1. - smoothstep(4.35, 4.44, axis.x)) * (1. - smoothstep(.09, .16, axis.y));
+`;
+
+const inlay: Record<string, string> = {
+  sky: `
+    // Brass compass with four split enamel points and four smaller intercardinal points.
+    float spear = axis.y * 4.4 + axis.x;
+    float diamond = (axis.x - axis.y) * 3.1 + .707 * (axis.x + axis.y);
+    float star = min(spear - 4.27, diamond - 3.37);
+    float ring = abs(radius - 3.5);
+    pigment = mix(pigment, uEdge, (1. - smoothstep(.05, .15, ring)) * .83);
+    pigment = mix(pigment, uRock, 1. - smoothstep(.12, .27, star));
+    float split = step(0., deck.x * deck.y * (fold.x - fold.y));
+    pigment = mix(pigment, mix(vec3(.92,.65,.32),vec3(1.,.92,.73), split), 1. - smoothstep(-.12,.02,star));
+    pigment = mix(pigment, uRock, 1. - smoothstep(.91, 1., radius));
+    pigment = mix(pigment, uEdge, max(outline, max(marks, dash * port * (1. - dial))) * .84);
+    pigment *= 1. - .5 * rim - .17 * groove * (1. - dial);
+  `,
+  factory: `
+    vec2 cog = abs(vec2(axis.x * .866 + axis.y * .5, axis.y * .866 - axis.x * .5));
+    float tooth = min(axis.y, cog.y);
+    float cogR = mix(3.18, 3.93, 1. - smoothstep(.36, .49, tooth));
+    float gear = smoothstep(2.28, 2.36, radius) * (1. - smoothstep(cogR, cogR + .09, radius));
+    pigment = mix(pigment, uEdge, max(gear, max(outline, port * dash * (1. - dial))) * .88);
+    pigment *= 1. - .33 * rim;
+  `,
+  neon: `
+    float rain = texture(uPaint, p * vec2(.19,.053)).r;
+    float wet = smoothstep(.36,.62,stone.r * .5 + rain * .5);
+    vec3 tube = mix(vec3(.10,.80,1.), vec3(.92,.14,.58), smoothstep(.3,.66,broad.r));
+    float channel = groove * (.25 + .75 * dash) + port * .32 + .6 * (1. - smoothstep(.02,.07,bolt));
+    float streak = smoothstep(.52, .82, rain) * (.1 + .18 * stone.g);
+    float light = .035 + wet * streak + channel * .69 * (1. - dial) + .5 * outline + .4 * marks;
+    emission = tube * light;
+  `,
+};
+
+export function terrainMaterial(b: BiomeDef, seed: number): RetroMaterial {
+  const metal = hardFloor(b.id);
+  const mat = createRetroMaterial({ vertexColors: true, unlit: b.id === 'neon' ? 0.26 : 0.08 });
+  const palette = terrainColors(b);
+  const names = ['uCool', 'uWarm', 'uRut', 'uSand', 'uRock', 'uEdge'];
+  names.forEach((n, i) => {
+    mat.uniforms[n] = { value: new THREE.Color(palette[i]) };
+  });
+  mat.uniforms.uDetail = {
+    get value() {
+      return renderQuality.level >= 2 ? 1 : 0;
+    },
+  };
+  mat.uniforms.uOffset = { value: new THREE.Vector2((seed & 255) / 13, ((seed >>> 8) & 255) / 17) };
+  mat.userData.v3 = { roughness: metal ? 0.36 : 0.88, metal: metal ? 0.54 : 0, outline: false };
+  mat.vertexShader = mat.vertexShader.replace(
+    'void main() {',
+    `
+    in vec2 land;
+    out vec2 vLand;
+    void main() {
+      vLand = land;
+  `,
+  );
+  paintSurface(
+    mat,
+    `
+    in vec2 vLand;
+    uniform vec2 uOffset;
+    uniform float uDetail;
+    ${names.map((n) => 'uniform vec3 ' + n + ';').join('\n')}
+  `,
+    `
+    vec2 p = vWorld.xz + uOffset;
+    vec4 broad = texture(uPaint, p * .027);
+    vec2 warp = (broad.rg - .5) * .048;
+    if (uDetail > .5) warp += .009 * texture(uPaint, p * .34).rg;
+    vec4 stone = texture(uPaint, p * .079 + warp);
+    vec4 fine = stone;
+    if (uDetail > .5) fine = texture(uPaint, p * vec2(.19,.36) + stone.rg * .05);
+    ${metal ? deck + inlay[b.id] : organic + (strata[b.id] ?? '')}
+  `,
+    b.id === 'neon' || b.id === 'magma' || b.id === 'peaks',
+  );
+  return mat;
+}

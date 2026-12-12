@@ -5,9 +5,11 @@ import { commit, instanceMatrix } from '../render/instancing';
 import { viewCull } from '../render/viewCull';
 import { createRetroMaterial, retroGlobals } from '../render/retroMaterial';
 import { StylisedLight } from '../render/stylisedLight';
+import { GrassField, wildflowers } from '../render/terrainGrass';
+import { pathCover, type TerrainGrid } from '../world/terrain';
 import { Surfaces, inPatch } from '../render/surfaces';
 import type { Particles } from './particles';
-import type { BiomeDef, Weather as BiomeWeather } from '../data/biomes';
+import { biomeKey, type BiomeDef, type Weather as BiomeWeather } from '../data/biomes';
 
 /**
  * Living environments, purely cosmetic and local to each machine:
@@ -112,7 +114,8 @@ const MAX_TUFTS = 1100;
 
 export class Ambience {
   private motes: THREE.InstancedMesh;
-  private tufts: THREE.InstancedMesh;
+  private flowers: THREE.InstancedMesh;
+  private grass?: GrassField;
   private weather: Weather | null = null;
   private style: WeatherStyle | null = null;
   private x = new Float32Array(MAX_MOTES);
@@ -155,6 +158,7 @@ export class Ambience {
   private biomeId = '';
   private biome: BiomeDef | null = null;
   private seed = 0;
+  private weatherRng = new Rng(1);
   private rainy = false;
   private rainT = 0;
   private boltT = 8;
@@ -165,18 +169,18 @@ export class Ambience {
 
   private noise: NoiseGovernor;
 
-  constructor(scene: THREE.Scene) {
+  constructor(private scene: THREE.Scene) {
     this.noise = noiseFor(scene);
     this.light = new StylisedLight(scene);
     this.surfaces = new Surfaces(scene);
     this.motes = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), createRetroMaterial({ unlit: 1 }), MAX_MOTES);
     this.motes.setColorAt(0, this.c.set('#ffffff'));
-    // Three thin blades fanned out, pivoting at the base.
-    const blade = (rz: number, ry: number) => new THREE.BoxGeometry(0.06, 0.5, 0.02).translate(0, 0.25, 0).rotateZ(rz).rotateY(ry);
-    const geo = mergeBlades([blade(0, 0), blade(0.35, 1.1), blade(-0.35, 2.2)]);
-    this.tufts = new THREE.InstancedMesh(geo, createRetroMaterial({ unlit: 0.25 }), MAX_TUFTS);
-    this.tufts.setColorAt(0, this.c.set('#4fd36a'));
-    for (const m of [this.motes, this.tufts]) {
+    // The tall flowers keep a spring after a walker passes. Dense grass
+    // underneath is arena-owned and displaced entirely on the GPU.
+    this.flowers = new THREE.InstancedMesh(wildflowers(), createRetroMaterial({ vertexColors: true, unlit: .26 }), MAX_TUFTS);
+    this.flowers.receiveShadow = true;
+    this.flowers.setColorAt(0, this.c.set('#4fd36a'));
+    for (const m of [this.motes, this.flowers]) {
       m.frustumCulled = false;
       m.count = 0;
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -191,9 +195,12 @@ export class Ambience {
   load(biome: BiomeDef, seed: number, halfSize: number, blocked: (x: number, z: number) => boolean): void {
     const biomeId = biome.id;
     this.biomeId = biomeId;
+    this.scene.userData.skyBiome = biomeKey(biome);
     this.light.biome = biomeId;
     this.biome = biome;
+    this.grass = undefined;
     this.seed = seed;
+    this.weatherRng = new Rng(seed ^ 0x4a1f);
     const f = weatherForce.mode;
     this.rainy = f === 'rain' ? biomeId !== 'magma' : f === 'clear' ? false : rollRain(biomeId, seed, biome.rain);
     this.rainT = 0;
@@ -205,7 +212,9 @@ export class Ambience {
     const rng = new Rng(seed ^ 0x51ed27);
     this.nTufts = 0;
     if (biome.tufts) {
-      const greens = biome.tufts;
+      const petals = biome.id === 'ruins' ? ['#66ffdf', '#ff8097', '#8cdaf7'] :
+        biome.variant === 'haunted' ? ['#f8bbff', '#cda2ff', '#adfdb5'] :
+        biome.variant === 'autumn' ? ['#fff491', '#ff8450', '#fffbd6'] : ['#ff8991', '#fffdf5', '#ffe673', '#fffdf5', '#beb2ff'];
       const lim = halfSize - 3;
       for (let k = 0; k < MAX_TUFTS * 3 && this.nTufts < MAX_TUFTS; k++) {
         const x = rng.range(-lim, lim);
@@ -217,7 +226,7 @@ export class Ambience {
         this.ts[i] = rng.range(0.7, 1.4);
         this.tr[i] = rng.next() * Math.PI * 2;
         this.bendX[i] = this.bendZ[i] = 0;
-        this.c.set(rng.pick(greens)).toArray(this.tCol, i * 3);
+        this.c.set(rng.pick(petals)).toArray(this.tCol, i * 3);
       }
     }
   }
@@ -254,11 +263,17 @@ export class Ambience {
   }
 
   /** Build the stage's animated surfaces (call after `load`, once the arena exists). */
-  loadSurfaces(arena: { halfSize: number; hazards: readonly { x: number; z: number; r: number; kind: string }[] }, blocked: (x: number, z: number) => boolean, fx: Particles | null): void {
+  loadSurfaces(arena: { terrain?: TerrainGrid; group?: THREE.Group; halfSize: number; hazards: readonly { x: number; z: number; r: number; kind: string }[] }, blocked: (x: number, z: number) => boolean, fx: Particles | null): void {
     if (this.biome) this.surfaces.load(this.biome, this.seed, arena, blocked, fx);
-    // No grass growing out of ponds.
+    const grid = arena.terrain;
+    if (grid && arena.group && this.biome && !grid.grass) {
+      grid.grass = new GrassField(arena.group, this.biome, grid, blocked, this.surfaces.patches);
+    }
+    this.grass = grid?.grass;
+    // Flowers grow near the verge but never through ponds, decks or a path.
     let k = 0;
     for (let i = 0; i < this.nTufts; i++) {
+      if (grid && (pathCover(grid, this.tx[i], this.tz[i]) > .51 || grid.heights?.site(this.tx[i], this.tz[i]))) continue;
       if (inPatch(this.surfaces.patches, this.tx[i], this.tz[i], 'water')) continue;
       this.tx[k] = this.tx[i];
       this.tz[k] = this.tz[i];
@@ -289,10 +304,10 @@ export class Ambience {
     const calm = reducedMotion();
     if (dt > 0 && this.rain > 0.6 && !calm && (this.boltT -= dt) <= 0) {
       const [a, b] = rainTuning.bolt;
-      this.boltT = a + Math.random() * (b - a);
+      this.boltT = a + this.weatherRng.next() * (b - a);
       this.flashT = 0;
       this.strikes++;
-      this.strikeDist = Math.random();
+      this.strikeDist = this.weatherRng.next();
     }
     if (this.flashT >= 0) {
       this.flashT += dt;
@@ -321,8 +336,8 @@ export class Ambience {
           else sf.ripple(this.x[i], this.z[i], 0.28, 0.22, 0.55, 0.03);
         }
         this.y[i] += st.y[1];
-        this.x[i] = cx + (Math.random() * 2 - 1) * st.w;
-        this.z[i] = cz + (Math.random() * 2 - 1) * st.d;
+        this.x[i] = cx + (this.weatherRng.next() * 2 - 1) * st.w;
+        this.z[i] = cz + (this.weatherRng.next() * 2 - 1) * st.d;
       }
       if (this.x[i] - cx > st.w) this.x[i] -= st.w * 2;
       else if (this.x[i] - cx < -st.w) this.x[i] += st.w * 2;
@@ -410,61 +425,54 @@ export class Ambience {
     commit(this.motes.instanceMatrix, n);
     this.surfaces.render(dt, cx, cz, weatherSettings.enabled ? this.rain : 0, walkers, Math.max(0, fxQuality.ambience));
 
-    // Grass: sway with the wind; bend away from nearby walkers and spring back.
+    // Flower tufts sway with the wind; bend away from nearby walkers and spring back.
     // Only tufts in view are written (packed to the front with their colours), so off-screen grass costs no vertex work.
-    // Lower quality thins the grass (tufts are scattered at random, so a prefix is an even thinning).
+    // Lower quality thins the flowers (tufts are scattered at random, so a prefix is an even thinning).
     const nt = Math.ceil(this.nTufts * Math.min(1, Math.max(0, fxQuality.ambience)));
     const attack = 1 - Math.exp(-dt * 20);
     const release = 1 - Math.exp(-dt * 4);
-    const col = this.tufts.instanceColor!.array as Float32Array;
+    const col = this.flowers.instanceColor!.array as Float32Array;
     let vis = 0;
     for (let i = 0; i < nt; i++) {
       const x = this.tx[i];
       const z = this.tz[i];
-      if (Math.abs(x - cx) > 30 || Math.abs(z - cz) > 24 || !viewCull.sphere(x, 0.3, z, 0.5)) {
+      if (Math.abs(x - cx) > 30 || Math.abs(z - cz) > 24 || !viewCull.sphere(x, 0.3, z, 0.5) || this.grass?.covered(x, z)) {
         this.bendX[i] = this.bendZ[i] = 0;
         continue;
       }
-      let closest = 1.44;
-      let dx = 0, dz = 0;
-      for (const w of walkers) {
-        const wx = x - w.x, wz = z - w.z;
-        const d2 = wx * wx + wz * wz;
-        if (d2 < closest) { closest = d2; dx = wx; dz = wz; }
+      if (this.grass) this.grass.flowerBend(x, z, this.v);
+      else {
+        // A standalone backdrop can load weather and flowers without an
+        // arena. Its only source of contact positions is the walker list.
+        this.v.set(0, 0, 0);
+        let closest = 1.44;
+        for (let j = 0; j < walkers.length; j++) {
+          const dx = x - walkers[j].x, dz = z - walkers[j].z;
+          const d2 = dx * dx + dz * dz;
+          if (d2 >= closest) continue;
+          closest = d2;
+          this.v.set(dx, 0, dz);
+        }
+        const distance = Math.sqrt(closest);
+        this.v.multiplyScalar(1.1 * (1 - distance / 1.2) / Math.max(.08, distance));
       }
-      const distance = Math.sqrt(closest);
-      const force = 1.1 * (1 - distance / 1.2) / Math.max(.08, distance);
-      const ease = force > 0 ? attack : release;
-      this.bendX[i] += (dx * force - this.bendX[i]) * ease;
-      this.bendZ[i] += (dz * force - this.bendZ[i]) * ease;
+      const ease = this.v.x || this.v.z ? attack : release;
+      this.bendX[i] += (this.v.x - this.bendX[i]) * ease;
+      this.bendZ[i] += (this.v.z - this.bendZ[i]) * ease;
       const sway = Math.sin(this.t * 2.1 + x * 0.35 + z * 0.22) * 0.18 + Math.sin(this.t * 3.7 + x) * 0.05;
       // Yaw the blades first. The contact and its recovery stay in world space.
       this.e.set(this.bendZ[i], this.tr[i], sway - this.bendX[i], 'ZXY');
       this.q.setFromEuler(this.e);
       const s = this.ts[i];
       this.m4.compose(this.v.set(x, 0, z), this.q, this.s.set(s, s, s));
-      instanceMatrix(this.tufts, vis, this.m4);
+      instanceMatrix(this.flowers, vis, this.m4);
       col[vis * 3] = this.tCol[i * 3];
       col[vis * 3 + 1] = this.tCol[i * 3 + 1];
       col[vis * 3 + 2] = this.tCol[i * 3 + 2];
       vis++;
     }
-    this.tufts.count = vis;
-    commit(this.tufts.instanceMatrix, vis);
-    commit(this.tufts.instanceColor!, vis);
+    this.flowers.count = vis;
+    commit(this.flowers.instanceMatrix, vis);
+    commit(this.flowers.instanceColor!, vis);
   }
-}
-
-function mergeBlades(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
-  const pos: number[] = [];
-  const nrm: number[] = [];
-  for (const g of parts) {
-    const ng = g.index ? g.toNonIndexed() : g;
-    pos.push(...(ng.getAttribute('position').array as Float32Array));
-    nrm.push(...(ng.getAttribute('normal').array as Float32Array));
-  }
-  const out = new THREE.BufferGeometry();
-  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  out.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
-  return out;
 }
