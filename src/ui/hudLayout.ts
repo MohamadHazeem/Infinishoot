@@ -1,6 +1,7 @@
 import { FIT_CSS, HudFit, centreBox } from './hudFit';
 import { menuCoverCss } from './menuHud';
 import { CINEMATIC_TITLES } from './toastQueue';
+import { V3_HUD_CSS } from './v3Theme';
 /**
  * HUD layout pass (HUD lane): the level badge under the XP bar, the goals
  * stack on the left (teammates, objective, stage event, side challenge,
@@ -374,7 +375,7 @@ export function injectHudCss(): void {
   if (typeof document === 'undefined' || document.getElementById('hud-layout-css')) return;
   const st = document.createElement('style');
   st.id = 'hud-layout-css';
-  st.textContent = CSS + FIT_CSS + menuCoverCss(HUD_DOCK.map(([s]) => s));
+  st.textContent = CSS + FIT_CSS + menuCoverCss(HUD_DOCK.map(([s]) => s)) + V3_HUD_CSS;
   document.head.appendChild(st);
 }
 

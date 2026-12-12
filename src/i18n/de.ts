@@ -6494,4 +6494,7 @@ export const de = {
   "uxpass.more": "MEHR",
   "menuhud.life": "LEBEN",
   "menuhud.details": "ZEIGEN ODER FOKUSSIEREN FÜR DETAILS",
+  "v3ui.titleArt": "InfiniShoot-Kadett springt über eine sonnige schwebende Wieseninsel und feuert Energieblitze auf Aufziehroboter",
+  "v3ui.heroArt": "Heldenillustration: ⟪name⟫",
+  "v3ui.modeArt": "Modus-Artwork: ⟪name⟫",
 } satisfies Record<keyof typeof en, string>;

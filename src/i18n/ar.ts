@@ -4604,4 +4604,8 @@ export const ar = {
   // uxpass lane: menu fit and scroll cue.
   ...menusAr,
   ...uxpassAr,
+  // v3-ui lane: key art alt text.
+  "v3ui.titleArt": "مقاتل إنفيني شوت يقفز فوق جزيرة مرج عائمة مشمسة ويطلق أشعة طاقة على روبوتات لولبية",
+  "v3ui.heroArt": "رسم البطل ⟪name⟫",
+  "v3ui.modeArt": "لوحة طور ⟪name⟫",
 } satisfies Record<keyof typeof en, string>;

@@ -12,6 +12,7 @@ import { settings, saveSettings } from '../game/settings';
 import { escapeHtml, localize, t } from '../i18n';
 import { prompt, type PromptId } from './prompts';
 import { iconHtml } from './pixelIcons';
+import { heroArtHtml, modeArtHtml } from './keyArt';
 
 const seenKey = 'menus.seenModes.v1';
 type PlayChoice = ModeId | 'trials' | 'ascension';
@@ -53,6 +54,11 @@ function kit() {
   return { hero, loadout: { ...loadout, ...hero.clicks } };
 }
 
+export function activeHero() {
+  if (settings.mode === 'weekly') return HEROES[0];
+  return kit().hero;
+}
+
 export function runSummary(): string {
   const weekly = settings.mode === 'weekly';
   const { hero, loadout } = weekly ? { hero: HEROES[0], loadout: validLoadout() } : kit();
@@ -65,7 +71,8 @@ export function playModes(hasTrials: boolean): string {
   const seen = seenModes(loadJson(seenKey, []));
   const row = (id: PlayChoice, label: string, desc: string, attr: string) => {
     const badge = id !== 'standard' && !seen.includes(id) ? `<em>${t('menus.new')}</em>` : '';
-    return `<button data-nav ${attr}><b>${escapeHtml(label)} ${badge}</b><small>${desc}</small></button>`;
+    const thumb = modeArtHtml(id, label, 'v3-mode-thumb', true);
+    return `<button data-nav ${attr}>${thumb}<b>${escapeHtml(label)} ${badge}</b><small>${desc}</small></button>`;
   };
   const modes = visibleModes(played(), settings.mode).map(m => row(m.id, localize(m.name), t(`menus.${m.id}`),
     `data-run-mode="${m.id}" aria-pressed="${m.id === settings.mode}"`));
@@ -184,5 +191,29 @@ export function refreshSetup(el: HTMLElement, redraw: () => void): void {
   }
   const quick = el.querySelector<HTMLElement>('.ft-quick');
   if (quick) { quick.inert = true; quick.dataset.menuFolded = ''; }
+
+  // v3-ui: Hero Spotlight card & roster art thumbnails inside Run Setup.
+  const main = el.querySelector<HTMLElement>('.setup-main');
+  if (main) {
+    const hero = activeHero();
+    let spot = main.querySelector<HTMLElement>('.v3-hero-spotlight');
+    const note = main.querySelector<HTMLElement>('.hero-note');
+    if (!spot && note) {
+      spot = document.createElement('div');
+      spot.className = 'v3-hero-spotlight';
+      spot.innerHTML = `<div class="v3-hero-slot"></div><div class="v3-hero-meta"><b class="v3-hero-name"></b></div>`;
+      note.before(spot);
+      spot.querySelector('.v3-hero-meta')!.append(note);
+    }
+    if (spot) {
+      spot.querySelector('.v3-hero-slot')!.innerHTML = heroArtHtml(hero.id, hero.name);
+      spot.querySelector('.v3-hero-name')!.textContent = localize(hero.name);
+    }
+    for (const btn of main.querySelectorAll<HTMLButtonElement>('.hero-row button[data-hero]')) {
+      if (btn.classList.contains('locked') || btn.querySelector('.v3-hero-thumb')) continue;
+      const hd = HEROES.find((h) => h.id === btn.dataset.hero);
+      if (hd) btn.insertAdjacentHTML('afterbegin', heroArtHtml(hd.id, hd.name, 'v3-hero-thumb', true));
+    }
+  }
 }
 
