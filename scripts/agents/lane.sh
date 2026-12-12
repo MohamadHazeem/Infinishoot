@@ -6,6 +6,10 @@
 # model and speed tier). Everything under .agent-logs/ is git-ignored.
 # Remove with: git worktree remove .agent-logs/wt/<lane> && git branch -d lane/<lane>
 set -e
+# Codex lanes here run outside the Codex sandbox (user approved for 3D lanes, 5 Dec 2026): inside it macOS blocks
+# Chromium/Chrome for Testing, every screenshot, bench or co-op run crashes it, and each crash puts a
+# "quit unexpectedly" dialog on the owner's screen (about 10 a minute with six lanes, 12 Dec 2026).
+export CODEX_UNSANDBOXED=${CODEX_UNSANDBOXED:-1}
 L=$1; K=$2; ROOT="$(cd "$(dirname "$0")/../.." && pwd)"; BASE=${3:-$(git -C "$ROOT" branch --show-current)}
 WT="$ROOT/.agent-logs/wt/$L"
 cd "$ROOT"
