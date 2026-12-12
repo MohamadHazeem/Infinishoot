@@ -1,0 +1,9 @@
+Lane v3-audio: sound with weight and a real soundtrack.
+Owns: src/audio/** and scripts/audio/** (except generate.mjs, which only the lead runs because it needs a key), tests/v3audio.test.ts, notes/lanes/v3-audio.md.
+Context: today's music is procedural chiptune and many effects are simple synths; the owner rates the sound 2/10. The sample-generation service is out of credits this week, so the leap comes from synthesis, sound design and mixing in code (WebAudio), plus the existing recorded samples in public/audio.
+Build:
+(1) A mastered mix: bus structure with EQ, glue compression, a convolution reverb with generated impulse responses per biome space, sidechain ducking of music under big moments, a true-peak limiter; consistent loudness (keep the loudness tools working).
+(2) A real soundtrack: rewrite the music engine into a richer arranger and synth (wavetable/FM/sample-style instruments built in code, real drum synthesis, bass, pads, leads with expression, chord progressions and song sections, humanised timing), one memorable theme per biome, boss themes with phases, title and victory themes, adaptive layers that build with intensity; all generated live and seamless.
+(3) Sound design: layered weapon fire per weapon family (transient + body + tail), impacts by material, explosions with sub and debris, enemy voices and deaths per family, UI sounds that feel premium, ambience beds per biome; spatial panning and distance kept; voice budget kept.
+(4) A list of up to 15 key effects that a sample-generation service would improve most (prompt + duration each) in notes/lanes/v3-audio.md, for the lead to generate later.
+Prove it: render short WAV excerpts offline (OfflineAudioContext in headless Chromium) of each biome theme, a boss theme and a combat sound montage into shots/v3-audio/ and check levels (integrated loudness, peak) in your notes.
