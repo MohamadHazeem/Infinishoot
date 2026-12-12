@@ -8,6 +8,7 @@ import { eventBehavior } from '../../data/stageEvents';
 import { renderSecrets } from './secrets';
 import { encounterTrack, updateAudio3 } from './audio3';
 import { PING_BANTER } from '../../audio/teammateVoice';
+import { renderField } from '../../render/vfxField';
 import { renderGfx3, styleMuzzles } from './gfx3';
 import { raidCamera } from './raid';
 import { gauntletScore } from '../../data/ascension';
@@ -371,6 +372,7 @@ export function render(this: Game, alpha: number, frameDt: number): void {
   this.updateSky(frameDt);
   lap('ren.music+sky');
   this.updateLook(frameDt);
+  renderField(this, a, held);
   lap('ren.look');
   this.updateSkyFx(frameDt);
   lap('ren.sky');

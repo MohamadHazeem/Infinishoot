@@ -1,0 +1,301 @@
+import * as THREE from 'three';
+import { biomeForStage } from '../data/biomes';
+import { weatherSettings, fxQuality } from '../game/ambience';
+import { Wake, wakeFor } from '../game/bulletShapes';
+import { BULLET_Y, Team } from '../game/bullets';
+import { SpritePool } from '../game/fx';
+import type { Game } from '../game/game';
+import { shotColor } from '../game/heroLooks';
+import { cluster } from './lightCluster';
+import { noiseFor } from './noiseGovernor';
+import { postfx } from './postfx';
+import { renderQuality } from './quality';
+import { Cell, cells, vfxAtlas } from './vfxAtlas';
+
+export const fieldTuning = {
+  maxLitShots: 96,
+  maxAccents: 128,
+  light: 0.82,
+  radius: 2.65,
+  weather: 1,
+};
+
+const views = new WeakMap<THREE.Scene, FieldView>();
+
+/** Add before the cluster DataTexture is uploaded. The legacy light picker
+ * already supplies fill. Match each hot core to its own owner and shot colour,
+ * independent of the packing order of the gem, star and other instance pools. */
+export function renderField(game: Game, alpha: number, held: boolean): void {
+  let view = views.get(game.scene);
+  if (!view) views.set(game.scene, (view = new FieldView(game.scene)));
+  if (!held) view.volleys(game, alpha);
+  game.fx.impact.light();
+  view.air(game);
+}
+
+function wrap(v: number, half: number): number {
+  const span = half * 2;
+  return v - Math.floor((v + half) / span) * span;
+}
+
+class FieldView {
+  private shots: SpritePool;
+  private weather: SpritePool;
+  private color = new THREE.Color();
+
+  constructor(scene: THREE.Scene) {
+    const map = vfxAtlas();
+    this.shots = new SpritePool(scene, {
+      mode: 'flat',
+      map,
+      frames: cells,
+      max: 512,
+      additive: true,
+      renderOrder: 4,
+    });
+    this.weather = new SpritePool(scene, {
+      mode: 'billboard',
+      map,
+      frames: cells,
+      max: 220,
+      additive: true,
+      renderOrder: 6,
+    });
+    this.shots.mesh.name = 'projectile-light';
+    this.weather.mesh.name = 'weather-light';
+  }
+
+  volleys(g: Game, alpha: number) {
+    const noise = noiseFor(g.scene),
+      b = g.bullets,
+      shots = this.shots;
+    shots.begin();
+    const high = renderQuality.worldEffects && !noise.calm;
+    const accentLimit = high
+      ? Math.round(fieldTuning.maxAccents * (1 - 0.75 * noise.pressure))
+      : 20;
+    let count = 0;
+    for (let i = 0; i < b.count && count < accentLimit; i++) {
+      if (b.team[i] !== Team.Player) continue;
+      const x = b.px[i] + (b.x[i] - b.px[i]) * alpha,
+        z = b.pz[i] + (b.z[i] - b.pz[i]) * alpha;
+      if (Math.abs(x - noise.x) > 25 || Math.abs(z - noise.z) > 18) continue;
+      const fade = Math.min(1, 0.4 + b.age[i] * 12, b.life[i] * 12.5);
+      const w = b.width[i] * fade,
+        len = b.length[i] * fade;
+      if (w < 0.04 || len < 0.04) continue;
+      const angle = Math.atan2(b.vz[i], b.vx[i]);
+      const hex = b.colorHex(i);
+      const c = shotColor(b.owner[i], this.color.setHex(hex), Math.round(angle * 3) + 64);
+      const pink = c.r > 0.72 && c.b > 0.7 && c.g < 0.45;
+      const red = c.r,
+        green = pink ? 0.57 : c.g,
+        blue = pink ? 0.16 : c.b;
+      const a = noise.alpha(x, z) * (noise.calm ? 0.38 : 1);
+      const family = wakeFor(b.shape[i], hex, b.width[i], b.length[i]);
+      const charged = family === Wake.Coil || family === Wake.Lance;
+      const y = BULLET_Y + 0.025;
+      const rot = -angle - Math.PI / 2;
+      const scale = Math.min(1.6, w + 0.2);
+      if (cluster.transform.w > 0 && count < fieldTuning.maxLitShots && !noise.calm) {
+        cluster.offer(
+          x,
+          0.92,
+          z,
+          fieldTuning.radius + scale,
+          red * red,
+          green * green,
+          blue * blue,
+          fieldTuning.light * (charged ? 1.35 : 1) * a * fade,
+        );
+      }
+      count++;
+      shots.push(x, y, z, scale * 3.7, red, green, blue, 0.53 * a, rot, Cell.Halo);
+      const speed = Math.sqrt(b.vx[i] ** 2 + b.vz[i] ** 2);
+      const trail =
+        Math.min(b.age[i] * speed, (charged ? 2.9 : family === Wake.Buckshot ? 1.3 : 2.15) + w) *
+        fade;
+      if (trail < 0.06) continue;
+      const back = (len * 0.22 + trail * 0.42) / speed;
+      const frame = family === Wake.Bolt ? Cell.Arc : charged ? Cell.Wake : Cell.Meteor;
+      const width = scale * (charged ? 2 : family === Wake.Buckshot ? 0.62 : 1.15);
+      shots.push(
+        x - b.vx[i] * back,
+        y,
+        z - b.vz[i] * back,
+        width,
+        red,
+        green,
+        blue,
+        a * 0.89,
+        rot,
+        frame,
+        trail / width,
+      );
+      if (!high) continue;
+      if (family === Wake.Star || family === Wake.Coil) {
+        shots.push(x, y, z, scale * 2.15, red, green, blue, a, angle + b.age[i] * 6, Cell.Crown);
+      } else if (family === Wake.Flame) {
+        shots.push(x, y, z, w * 1.65, 1, 0.73, 0.31, a, rot, Cell.Meteor, (1.6 * len) / w);
+      } else {
+        shots.push(x, y, z, w * 1.35, 1, 0.98, 0.79, 0.95 * a, rot, Cell.Needle, len / w);
+      }
+    }
+    shots.end();
+  }
+
+  air(g: Game) {
+    const pool = this.weather,
+      noise = noiseFor(g.scene);
+    const biome = biomeForStage(g.arenaStage);
+    const city = biome.id === 'neon',
+      rain = g.ambience.rain;
+    const weather = g.ambience.raining ? 'rain' : biome.weather;
+    const density = weatherSettings.enabled
+      ? fxQuality.ambience * g.ambience.density * fieldTuning.weather
+      : 0;
+    pool.begin();
+    if (density > 0 && !noise.calm) {
+      const t = g.animTime,
+        cx = g.playerPos.x,
+        cz = g.playerPos.z;
+      const budget = density * (1 - 0.72 * noise.pressure);
+      const snow = weather === 'snow',
+        ember = weather === 'embers' || weather === 'ash';
+      const flies = weather === 'fireflies' || weather === 'pollen',
+        wind = weather === 'wind';
+      const wet = weather === 'rain';
+      const n = Math.floor(
+        budget *
+          (wet ? 145 * rain : snow ? 126 : ember ? 137 : wind ? 38 : flies ? 54 : city ? 44 : 0),
+      );
+      // Stratified positions in a wrapping volume. The phase, hue and size
+      // are stable at every quality and draw rate, including during pauses.
+      for (let i = 0; i < n; i++) {
+        const seed = (g.seed & 1023) + i,
+          phase = seed * 2.39996;
+        const wave = Math.sin(t * 1.6 + phase),
+          variant = 0.5 + 0.5 * Math.sin(phase * 17.4);
+        const fall = wet ? -22 : snow ? -1.4 : ember ? 1.7 : wind ? 0 : 0.17;
+        const height = wet || snow ? 10 : ember ? 6 : 4;
+        const y = wrap(seed * 3.79 + t * fall + wave * 0.33, height * 0.5) + height * 0.5;
+        // Reset each wind ribbon at zero opacity. Multiplying the changing
+        // gust direction by the whole run clock would fling late-stage trails.
+        const cycle = wind ? wrap(t + phase, 1.25) : 0;
+        const gust = wind ? cycle * (5 + g.ambience.wind.s) : 0;
+        const dx = wind ? gust * g.ambience.wind.x : t * (wet ? -2.6 : 0.48);
+        const dz = wind ? gust * g.ambience.wind.z : t * 0.23;
+        const x = cx + wrap(seed * 15.278 + Math.sin(phase * 3) * 5 + dx + wave * 0.62 - cx, 19);
+        const z = cz + wrap(seed * 9.381 + Math.sin(phase * 7) * 5 + dz - cz, 14);
+        const a = noise.alpha(x, z) * Math.min(1, y * 2, (height - y) * 1.2);
+        if (wet) {
+          pool.push(
+            x,
+            y,
+            z,
+            0.115 + variant * 0.07,
+            0.47,
+            0.8,
+            1,
+            a * 0.59,
+            -0.21,
+            Cell.Needle,
+            6 + variant * 8,
+          );
+        } else if (snow) {
+          pool.push(
+            x,
+            y,
+            z,
+            0.2 + variant * 0.45,
+            0.8,
+            0.95,
+            1,
+            a * 0.8,
+            phase + t * 0.6,
+            Cell.Snow,
+          );
+        } else if (ember) {
+          const cinder = i % 3 === 0;
+          pool.push(
+            x,
+            y,
+            z,
+            cinder ? 0.14 + 0.12 * variant : 0.36 + 0.46 * variant,
+            1,
+            0.44 + 0.28 * variant,
+            0.08,
+            a,
+            0.63 * wave,
+            cinder ? Cell.Needle : Cell.Star,
+            cinder ? 2.9 : 1.45,
+          );
+          if (cinder) pool.push(x, y, z, 1.82, 1, 0.23, 0.03, a * 0.46, 0, Cell.Halo);
+        } else if (wind) {
+          const curl = i % 2 === 0;
+          pool.push(
+            x,
+            y,
+            z,
+            curl ? 1.32 : 0.13,
+            0.6,
+            0.93,
+            1,
+            a * (curl ? 0.76 : 0.45) * Math.min(1, (1.25 - Math.abs(cycle)) * 3),
+            Math.atan2(g.ambience.wind.x, g.ambience.wind.z),
+            curl ? Cell.Ribbon : Cell.Needle,
+            curl ? 4.7 : 18,
+          );
+        } else {
+          const a1 = a * (0.62 + 0.38 * wave) * (weather === 'pollen' ? 0.59 : 0.82);
+          pool.push(
+            x,
+            y,
+            z,
+            0.29 + variant * 0.46,
+            city ? 0.28 : 1,
+            0.94,
+            city ? 1 : 0.37,
+            a1,
+            phase,
+            Cell.Star,
+          );
+          pool.push(
+            x,
+            y,
+            z,
+            1.05 + variant,
+            city ? 0.07 : 0.74,
+            0.93,
+            city ? 1 : 0.15,
+            a1 * (0.12 + 0.26 * postfx.night),
+            0,
+            Cell.Halo,
+          );
+        }
+      }
+      if (city || ember || snow || wind) {
+        for (let i = 0; i < Math.ceil(budget * 11); i++) {
+          const x = cx + wrap(i * 13.43 + t * 0.41 - cx, 19);
+          const z = cz + wrap(i * 7.18 - cz, 13);
+          const a = noise.alpha(x, z);
+          const cool = i % 2 === 0;
+          pool.push(
+            x,
+            1.85,
+            z,
+            10 + 3 * Math.sin(t * 0.45 + i),
+            ember ? 1 : city ? (cool ? 0.13 : 0.65) : 0.64,
+            ember ? 0.21 : city ? (cool ? 0.79 : 0.18) : 0.84,
+            ember ? 0.05 : 1,
+            a * (city ? 0.36 : ember ? 0.19 : 0.16),
+            0.09,
+            Cell.Mist,
+            0.38,
+          );
+        }
+      }
+    }
+    pool.end();
+  }
+}

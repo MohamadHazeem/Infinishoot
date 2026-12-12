@@ -1,3 +1,4 @@
+import { blastRadius, impactTuning } from '../render/vfxImpacts';
 import { noiseFor, type NoiseGovernor } from '../render/noiseGovernor';
 import * as THREE from 'three';
 import { particleLod } from '../render/lod';
@@ -137,12 +138,12 @@ export class SoftFx {
         (0.4 + rand()) * t.smokeRise,
         Math.sin(a) * sp,
         t.smokeLife[0] + rand() * (t.smokeLife[1] - t.smokeLife[0]),
-        size * (0.32 + rand() * 0.18),
+        size * (0.38 + rand() * 0.22),
         -0.15,
         1.5,
         ParticleKind.Smoke,
-        this.color.set(k % 3 === 0 ? '#aaa6c6' : color),
-        0.26,
+        this.color.set(k % 3 === 0 ? '#77778d' : color),
+        0.30,
       );
     }
   }
@@ -249,7 +250,16 @@ export class Particles {
   }
 
   burst(x: number, y: number, z: number, o: BurstOptions, rand = Math.random): void {
-    if (o.flourish) fxFor(this.scene)?.flourish(x, z, o.color, o.flourish === 'evolution');
+    if (o.flourish) {
+      const fx = fxFor(this.scene);
+      const evolved = o.flourish === 'evolution';
+      fx?.flourish(x, z, o.color, evolved);
+      fx?.impact.add(o.flourish, x, y, z, evolved ? 2.05 : o.flourish === 'chest' ? 1.45 : 1.2,
+        o.color, evolved ? 1.08 : 0.76);
+    }
+    const radius = blastRadius(o);
+    if (radius) fxFor(this.scene)?.impact.add('blast', x, y, z, radius, o.color,
+      radius >= 3 ? impactTuning.finisherTime : impactTuning.blastTime);
     if (renderQuality.worldEffects && (o.smoke || o.debris || o.sparks || o.dust))
       this.extras(x, y, z, o, rand);
     this.c1.set(o.color);
@@ -258,7 +268,11 @@ export class Particles {
       'particles',
       o.count <= 2 ? o.count : Math.ceil(o.count * renderQuality.particles * particleLod(x, z)),
     );
-    const kind =
+    // Missile exhaust is an existing single, slow, two-tone burst on both
+    // peers. Shape it as a cooling puff instead of a packet of solid debris.
+    const exhaust = o.count === 1 && o.color === '#e8e8f0' && o.color2 === '#ffb36b' && o.speed[1] <= 0.5;
+    if (exhaust) fxFor(this.scene)?.impact.exhaust(x, y, z);
+    const kind = exhaust ? ParticleKind.Smoke :
       o.shape === 'splat'
         ? ParticleKind.Splat
         : o.shape === 'chip' || o.debris
@@ -282,10 +296,11 @@ export class Particles {
         Math.sin(a) * speed,
         life,
         radius,
-        o.gravity ?? 0,
+        o.gravity ?? (exhaust ? -1.8 : 0),
         o.drag ?? 3,
         kind,
         this.tint,
+        exhaust ? 0.24 : 1,
       );
     }
   }
@@ -298,7 +313,7 @@ export class Particles {
     );
     if (o.smoke) {
       // Ring + the original debris + a narrower smoke column make the blast silhouette legible.
-      if (!this.noise.calm) fxFor(this.scene)?.ring(x, z, size * 0.8, 3, o.color2 ?? o.color, 0.32);
+      if (!this.noise.calm) fxFor(this.scene)?.ring(x, z, size * 0.72, 3.6, o.color2 ?? o.color, 0.32);
       if (!o.debris)
         this.debris.spawn(
           x,
@@ -311,7 +326,7 @@ export class Particles {
           4,
           rand,
         );
-      this.soft.smoke(x, Math.max(0.3, y), z, o.smoke, size, rand);
+      this.soft.smoke(x, Math.max(0.3, y), z, o.smoke, size, rand, '#494058');
       const r = o.scorch ?? size * 0.9;
       if (r > 0) this.decals.scorch(x, z, r, rand);
     }

@@ -39,7 +39,8 @@ export function particleMotion(wgsl: boolean): string {
     ${f} y = max(0.04,o.y+up*age-0.5*s.y*age*age)+bounce;
     ${f} puff = step(3.5,s.w);
     ${f} radius = s.x*mix(1.0,0.48,satellite)*mix(min(1.0,(1.0-k)*3.0),1.0+1.4*k,puff);
-    return ${v}(o.x+dx*travel,y,o.z+dz*travel,radius);
+    ${f} drift = puff*(1.0-step(4.5,s.w))*age;
+    return ${v}(o.x+dx*travel+drift*(0.62+0.24*sin(2.3*age+fan)),y,o.z+dz*travel+drift*0.25,radius);
   }`;
 }
 
@@ -52,9 +53,15 @@ export function particlePaint(wgsl: boolean): string {
   return `${signature} {
     ${f} edge = abs(uv.x)*0.82 + abs(uv.y);
     ${f} puff = step(3.5,kind);
-    ${f} rounded = 1.0-smoothstep(0.67,1.0,length(uv));
-    ${f} mask = mix(1.0-step(1.28,edge),rounded,puff);
-    ${f} facet = mix(0.80+0.20*step(uv.x*0.45,uv.y),1.0,puff);
+    ${f} r = length(uv);
+    ${f} lip = uv.x*uv.y*(uv.x*uv.x-uv.y*uv.y);
+    ${f} rounded = 1.0-smoothstep(0.45,1.0,r+lip*0.48);
+    ${f} spark = step(2.5,kind)*(1.0-puff);
+    ${f} slime = step(0.5,kind)*(1.0-step(1.5,kind));
+    ${f} hard = mix(1.0-step(1.18,edge),1.0-smoothstep(0.81,0.95,r),slime);
+    ${f} mask = mix(mix(hard,1.0-smoothstep(0.4,0.97,edge),spark),rounded,puff);
+    ${f} rim = 0.76+0.45*smoothstep(-0.5,0.82,uv.y-uv.x*0.4);
+    ${f} facet = mix(0.68+0.32*step(uv.x*0.45,uv.y),rim,puff)+spark*0.48;
     return ${v}(tint.rgb*facet,tint.a*mask);
   }`;
 }

@@ -76,7 +76,8 @@ void main() {
   } else { // swept-back V
     d = segment(vec2(abs(p.x),p.y),vec2(0,0.48),vec2(0.67,-0.42))-0.20;
   }
-  if (d > 0.15) discard;
-  outColor = vec4(d > 0.0 ? vec3(0.102,0.110,0.173) : uColor,1.0);
+  if (d > 0.19) discard;
+  vec3 core = mix(uColor, vec3(1.0), 0.35 * smoothstep(0.08,0.19,-d));
+  outColor = vec4(d > 0.0 ? vec3(0.055,0.035,0.12) : core,1.0);
 }
 `;
