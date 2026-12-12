@@ -219,7 +219,7 @@ export class RankedSeasonRun {
 
   start(g: Game): void {
     this.board = null;
-    this.season = rankedSeason();
+    this.season = rankedSeason(Date.parse(g.runDate));
     const query = new URLSearchParams(typeof location === 'undefined' ? '' : location.search);
     // Replay playback and calendar previews still need the recorded supplies.
     // A chosen seed or forced holiday changes the competition conditions.

@@ -71,10 +71,9 @@ export function withDifficulty<G extends { difficulty: DifficultyDef }, Args ext
   };
 }
 
-/** Today's date (local) as yyyy-mm-dd. */
-export function today(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+/** The daily board, seeds and weekly rotations share the UTC boundary. */
+export function today(epoch = Date.now()): string {
+  return new Date(epoch).toISOString().slice(0, 10);
 }
 
 /** The same seed for everyone on a given day. */

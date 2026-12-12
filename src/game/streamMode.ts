@@ -72,6 +72,9 @@ export class StreamMode {
   help = 0;
   result: Choice | 'tie' | null = null;
   resultTime = 0;
+  // Only the applied choice and host tick belong on a tape, never chat or voter identities.
+  outcomes: Record<number, Choice> = {};
+  playback: Record<number, Choice> | null = null;
   private pending: Choice | null = null;
   private untilPoll = streamTuning.period;
   private retry = 0;
@@ -91,6 +94,7 @@ export class StreamMode {
   }
   reset(): void {
     this.close();
+    this.outcomes = {};
     this.untilPoll = streamTuning.period;
     this.help = this.resultTime = this.retry = this.nextHelp = 0;
     this.result = this.pending = null;
@@ -171,6 +175,7 @@ export class StreamMode {
   }
   /** Connection lifecycle continues through menus. Only fight updates advance elections. */
   session(g: Game, dt: number): void {
+    if (!this.preview && this.playback) return;
     if (!this.preview && (!this.settings.enabled || !this.settings.channel)) return;
     const eligible =
       g.role !== 'client' &&
@@ -192,6 +197,11 @@ export class StreamMode {
     if (!this.socket && (this.retry -= dt) <= 0) this.join();
   }
   fight(g: Game, dt: number): void {
+    if (this.playback && !this.preview) {
+      const choice = this.playback[g.stepN];
+      if (choice && choices.includes(choice) && g.authority) this.apply(g, choice);
+      return;
+    }
     if (this.status !== 'live' || !this.accept || g.role === 'client') return;
     this.help = Math.max(0, this.help - dt);
     this.resultTime = Math.max(0, this.resultTime - dt);
@@ -209,10 +219,14 @@ export class StreamMode {
     if (!this.pending || g.director.bossSpawned || g.runEvents.event) return;
     const live = worldEventOf(g);
     if (live && !live.done) return;
-    if (this.pending === 'magnet') {
+    this.outcomes[g.stepN] = this.pending;
+    this.apply(g, this.pending);
+    this.pending = null;
+  }
+  private apply(g: Game, choice: Choice): void {
+    if (choice === 'magnet') {
       g.pickups.vacuum = true;
       g.vfx.banner('MAGNET BURST!', 'ALL GEMS INCOMING', 1.4);
-    } else g.runEvents.forceEvent(this.pending);
-    this.pending = null;
+    } else g.runEvents.forceEvent(choice);
   }
 }

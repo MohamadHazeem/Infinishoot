@@ -18,6 +18,7 @@ import { SkyFx, skyOverrides } from '../../render/sky';
 import { BULLET_Y, BulletLook } from '../bullets';
 import { access, settings } from '../settings';
 import type { BurstOptions } from '../particles';
+import { Rng } from '../../core/rng';
 import { trails } from '../trails';
 
 export const skyFxTuning = {
@@ -47,6 +48,10 @@ const states = new WeakMap<Game, SkyState>();
 function hookBursts(game: Game, st: SkyState): void {
   const p = game.particles;
   st.particles = p;
+  // This hook can wrap the recorder's particle isolation after the first
+  // render. Extra branches on high quality must never draw from simulation.
+  const arcs = new Rng(0x415243);
+  const jitter = () => arcs.next();
   const burst0 = p.burst.bind(p);
   p.burst = (x: number, y: number, z: number, o: BurstOptions, rand?: () => number) => {
     burst0(x, y, z, o, rand);
@@ -54,7 +59,7 @@ function hookBursts(game: Game, st: SkyState): void {
     if (!a) return;
     if (trails.enabled) {
       const T = skyFxTuning;
-      trails.arc(x, y, z, a[0], 0.9, a[1], o.color, T.zapWidth, T.zapLife, 0.5, true);
+      trails.arc(x, y, z, a[0], 0.9, a[1], o.color, T.zapWidth, T.zapLife, 0.5, true, jitter);
     } else {
       // LOW quality: the old dotted line.
       for (let k = 1; k < 5; k++) {

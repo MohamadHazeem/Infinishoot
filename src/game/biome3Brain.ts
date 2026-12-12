@@ -126,7 +126,7 @@ export function jellyfishBrain(
     e.vx = e.vz = 0;
     if (e.t > 0) return;
     for (let i = 0; i < biome3Tuning.jellyBullets; i++) {
-      const a = (i * Math.PI * 2) / biome3Tuning.jellyBullets + e.uid * 0.37;
+      const a = (i * Math.PI * 2) / biome3Tuning.jellyBullets + e.ordinal * 0.37;
       ctx.fireBullet(e, Math.cos(a), Math.sin(a), 5.5, 9);
     }
     e.state = 'move';

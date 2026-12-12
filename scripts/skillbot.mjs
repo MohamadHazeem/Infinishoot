@@ -11,7 +11,7 @@ const execFileAsync = promisify(execFile);
 
 async function sample(seed, difficulty, seconds) {
   const { dom, jsdomErrors, seedRandom, simTimers } = await import('../tests/jsdomEnv.ts');
-  dom.reconfigure({ url: 'http://localhost/?season=off' });
+  dom.reconfigure({ url: 'http://localhost/?season=off&ci2' });
   seedRandom(seed);
   simTimers.install();
   const { Input } = await import('../src/core/input.ts');
@@ -47,6 +47,9 @@ async function sample(seed, difficulty, seconds) {
     document.getElementById('hud'),
     document.getElementById('reticle'),
   );
+  // Exercise the browser's seeded simulation, independent of render and particle budgets.
+  const { installReplay } = await import('../src/game/systems/ci2.ts');
+  installReplay(game);
   installBot(game, input);
   // Clock-dependent combat (e.g. music beats) should see simulation time.
   // Keep the real clock for the runner's CPU measurements outside update.
@@ -54,7 +57,6 @@ async function sample(seed, difficulty, seconds) {
     configurable: true,
     value: performance.now.bind(performance),
   });
-  Object.defineProperty(performance, 'now', { configurable: true, value: () => simTimers.now });
   const update = game.update;
   game.update = function (dt) {
     simTimers.advance(dt * 1000);

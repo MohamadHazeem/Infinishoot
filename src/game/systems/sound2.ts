@@ -222,7 +222,7 @@ function hear(g: Game, L: LaneState, e: Enemy, nearestDistance2: number): typeof
   // Calm: amble around where it lost you.
   let a = L.anchors.get(e.uid);
   if (!a) L.anchors.set(e.uid, (a = { x: e.x, z: e.z }));
-  const ang = e.uid * 2.39 + g.runTime * 0.4;
+  const ang = e.ordinal * 2.39 + g.runTime * 0.4;
   lureOut.x = a.x + Math.cos(ang) * 2.5;
   lureOut.z = a.z + Math.sin(ang) * 2.5;
   lureOut.speed = hearingTuning.calmSpeed;

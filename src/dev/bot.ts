@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Input } from '../core/input';
 import { cheats, type Game } from '../game/game';
 import { createSkillRun } from './skillBot';
+import { cameraTuning } from '../game/cameraRig';
 import { Autopilot } from '../game/autopilot';
 
 /**
@@ -176,6 +177,19 @@ export function installBot(game: Game, input: Input): void {
     };
   };
 
-  Object.assign(window, { skillRun: createSkillRun(game, input) });
-  Object.assign(window, { botStep: step, botRun: run, botAuto: auto });
+  // Mouse projection and the skilled pilot's visible threats use a reference
+  // viewport during synchronous measurements. Live auto keeps the real view.
+  function measured<A extends unknown[], T>(fn: (...args: A) => T) {
+    return (...args: A) => {
+      const { camera } = game.cam;
+      const { aspect, fov } = camera;
+      if (aspect === 16 / 9) return fn(...args);
+      camera.fov = cameraTuning.fov;
+      game.cam.setAspect(16 / 9);
+      try { return fn(...args); }
+      finally { camera.fov = fov; game.cam.setAspect(aspect); }
+    };
+  }
+  Object.assign(window, { skillRun: measured(createSkillRun(game, input)) });
+  Object.assign(window, { botStep: step, botRun: measured(run), botAuto: auto });
 }

@@ -573,6 +573,8 @@ export class Enemy {
   floorY = 0;
   perch?: HeightSite;
   uid = 0;
+  /** Run-local spawn order for AI variation. Pool IDs also count title demos and earlier games. */
+  ordinal = 0;
   active = false;
   state: EnemyState = 'spawning';
   t = 0;
@@ -725,7 +727,7 @@ export class Enemy {
     this.targetZ = this.fromZ = z;
     this.lungeX = 0;
     this.lungeZ = 1;
-    this.uid = nextUid++;
+    this.ordinal = this.uid = nextUid++;
     this.floorY = 0;
     this.perch = undefined;
     this.active = true;
@@ -1042,6 +1044,7 @@ class ArmourView {
 /** Pool, behaviour and rendering for all enemies. */
 export class Enemies {
   readonly list: Enemy[] = [];
+  spawned = 0;
   private free: Enemy[] = [];
   private batches = new Map<string, EnemyBatch>();
   private decals: GroundDecals;
@@ -1138,6 +1141,7 @@ export class Enemies {
     }
     this.batch(def);
     e.reset(x, z, o);
+    e.ordinal = ++this.spawned;
     this.alive++;
     if (def.ooze) this.oozeCount++;
     this.counts.set(def.id, (this.counts.get(def.id) ?? 0) + 1);
@@ -1752,7 +1756,7 @@ export class Enemies {
           ctx.escape(e);
           return false;
         }
-        const wob = Math.sin(e.timerA * 3.1 + e.uid) * 0.7;
+        const wob = Math.sin(e.timerA * 3.1 + e.ordinal) * 0.7;
         const c = Math.cos(wob);
         const sn = Math.sin(wob);
         let fx = -nx * c + nz * sn;

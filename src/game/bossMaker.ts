@@ -41,7 +41,7 @@ export function removeDesign(code: string): void {
       localDesigns().filter((s) => s !== code),
     );
 }
-export const weekIndex = () => Math.floor((Date.now() - 4 * 86400000) / 604800000);
+export const weekIndex = (now = Date.now()) => Math.floor((now - 4 * 86400000) / 604800000);
 export interface BoardRow {
   id: string;
   code: string;
@@ -102,6 +102,8 @@ export class BossMaker {
   active: Slot | null = null;
   private rotation: BoardRow[] = [];
   private rotationWeek = -1;
+  private runWeek = -1;
+  runCodes: string[] = [];
   private testing = false;
   private uid = -1;
   private phase = 0;
@@ -118,7 +120,25 @@ export class BossMaker {
   private definition: EnemyDef | null = null;
   onReturn?: (won: boolean) => void;
 
+  // A late response can only populate the next run. Playback uses the recorded
+  // rotation even if the device is offline or its local library has changed.
+  freezeRotation(date: Date, codes?: string[]): void {
+    this.runWeek = weekIndex(date.getTime());
+    this.runCodes = Array.isArray(codes) ? codes.slice(0, 12).filter(code => !!decodeBoss(code))
+      : this.rotationWeek === this.runWeek && this.rotation.length
+        ? this.rotation.map(r => r.code) : localDesigns();
+  }
+
   install(g: Game): void {
+    const refresh = () => {
+      const week = weekIndex();
+      if (!onlineServer || this.rotationWeek === week) return;
+      void bossList(true).then(rows => {
+        this.rotation = rows;
+        this.rotationWeek = week;
+      }).catch(() => {}); // Keep the offline library available.
+    };
+    refresh();
     const reset = () => {
       this.offer = this.active = null;
       this.testing = false;
@@ -133,17 +153,7 @@ export class BossMaker {
     g.routeReset = () => {
       reset();
       resetRoute();
-      if (g.runMode === 'standard' && onlineServer) {
-        const week = weekIndex();
-        void bossList(true)
-          .then((rows) => {
-            this.rotation = rows;
-            this.rotationWeek = week;
-          })
-          .catch(() => {
-            this.rotationWeek = -1;
-          });
-      }
+      if (g.runMode === 'standard') refresh();
     };
     const begin = g.routeBeginVote.bind(g);
     g.routeBeginVote = () => {
@@ -157,12 +167,9 @@ export class BossMaker {
         g.stage % 4 === 1 &&
         g.route.options.length > 1
       ) {
-        const codes =
-          this.rotationWeek === weekIndex() && this.rotation.length
-            ? this.rotation.map((r) => r.code)
-            : localDesigns();
+        const codes = this.runCodes;
         if (codes.length)
-          this.offer = slot(codes[(weekIndex() + (g.stage - 1) / 4) % codes.length], g.stage + 1);
+          this.offer = slot(codes[(this.runWeek + (g.stage - 1) / 4) % codes.length], g.stage + 1);
       }
       g.host?.broadcast({
         t: 'makerOffer',

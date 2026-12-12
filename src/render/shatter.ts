@@ -1,3 +1,4 @@
+import { Rng } from '../core/rng';
 import { noiseFor, type NoiseGovernor } from './noiseGovernor';
 import * as THREE from 'three';
 import { particleUpload } from './particlesUpload';
@@ -286,8 +287,12 @@ export class Shatter {
     this.pile.clear();
   }
 
+  // Cover can break during update. Quality and the debris budget change the draw count.
+  private readonly debris = new Rng(0x53484154);
+  private readonly jitter = () => this.debris.next();
+
   /** Break a box into flying chunks. */
-  burst(o: ShatterSpec, rand: () => number = Math.random): void {
+  burst(o: ShatterSpec, rand: () => number = this.jitter): void {
     if (this.density <= 0) return;
     const T = shatterTuning;
     const pool = o.crate ? this.crate : this.plain;

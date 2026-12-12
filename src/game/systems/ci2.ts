@@ -9,6 +9,7 @@ import { loadJson, saveJson } from '../../core/storage';
 import { Tape, REPLAY_VERSION, parseReplay, hashNumber, type ReplayFile } from '../../dev/replay';
 import { t } from '../../i18n';
 import { dailySeed, today } from '../../data/modes';
+import { isoWeek, weeklyChallenge } from '../../data/weekly';
 import { sfx } from '../../audio/sfx';
 import { soundLane } from './sound2';
 import { worldRun } from './worldEvents';
@@ -69,6 +70,13 @@ async function unpacked(value: string | ReplayFile): Promise<ReplayFile> {
   return parseReplay(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
 }
 async function keepReplay(key: string, r: ReplayFile): Promise<void> { saveJson(key, await packed(r)); }
+
+// Non-holiday week in ranked season 1. Live runs capture the actual start once.
+export const FIXTURE_DATE = Date.UTC(2026, 11, 1);
+
+export function fixtureDate(q: URLSearchParams): number | undefined {
+  return q.has('seed') || q.has('test') || q.has('ci2') ? FIXTURE_DATE : undefined;
+}
 
 export function installReplay(g: Game): void {
   isolateAudio();
@@ -207,13 +215,24 @@ export function installReplay(g: Game): void {
   g.startRun = fixed => {
     if (g.role === 'client' || playing) { rawStart(fixed); return; }
     const q = new URLSearchParams(location.search);
-    const seed = fixed?.seed ?? (q.has('seed') ? Number(q.get('seed')) : g.runMode === 'daily' ? dailySeed(today()) : randomSeed());
+    const pinned = fixtureDate(q);
+    const fixture = pinned !== undefined;
+    const date = fixed?.date ?? pinned ?? Date.now();
+    // Start both RNG streams on the rotation seed, including weekly and Abyss runs.
+    const seed = g.runMode === 'weekly' && !g.pvp ? weeklyChallenge(isoWeek(new Date(date))).seed
+      : g.runMode === 'abyss' ? dailySeed('abyss:' + isoWeek(new Date(date)))
+      : fixed?.seed ?? (q.has('seed') ? Number(q.get('seed')) : g.runMode === 'daily' ? dailySeed(today(date)) : randomSeed());
     keys = [...new Set([...KEYS, ...Object.values(binds).flat().filter(Boolean)])];
-    header = { seed, randomSeed: seed, keys, firstten: scalars(g.firstten), settings: clone(settings), save: clone(save), binds: clone(binds), cheats: clone(cheats), mode: g.runMode, role: g.role, lobby: clone(g.lobby), lobbyKind: g.lobbyKind, origin: performance.now(), stepN: g.stepN, date: Date.now(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, query: location.search, difficulty: fixed?.difficulty ?? g.pickDifficulty().id,
+    header = { seed, randomSeed: seed, keys, firstten: scalars(g.firstten), settings: clone(settings), save: clone(save), binds: clone(binds), cheats: clone(cheats), mode: g.runMode, role: g.role, lobby: clone(g.lobby), lobbyKind: g.lobbyKind, origin: fixture ? 0 : performance.now(), stepN: g.stepN, date, timezone: 'UTC', query: location.search, difficulty: fixed?.difficulty ?? g.pickDifficulty().id,
       heroes: g.heroes.map(h => ({ name: h.name, unlocked: h.unlocked, peerId: h.peerId, skin: h.skin.id, pet: h.pet, hero: h.heroDef.id, aim: [h.player.aim.x, h.player.aim.z, Number.isFinite(h.player.aimDist) ? h.player.aimDist : -1], look: h.player.look, remote: clone(h.remote), loadout: clone(h.loadoutPick) })), camera: g.cam.camera.matrixWorld.toArray(), projection: g.cam.camera.projectionMatrix.toArray() };
     tape = new Tape(); strings = []; ids = new Map(); steps = event = clock = 0; done = false; crash = ''; terminalHash = undefined; checks = {}; random = new Rng(seed); viewRandom = new Rng(seed ^ 0x56494557); settingKey = controlState();
     resetPool();
-    scope(() => rawStart({ seed, difficulty: header!.difficulty }));
+    scope(() => rawStart({ seed, difficulty: header!.difficulty, date, season: fixed?.season, bossCodes: fixed?.bossCodes ?? (fixture ? [] : undefined) }));
+    header.season = g.halloween.season ?? 'off';
+    header.bossCodes = g.bossMaker.runCodes;
+    header.streamEnabled = g.stream.settings.enabled;
+    header.votes = g.stream.outcomes;
+    g.stream.playback = fixture ? {} : null;
     // Daily/weekly rules may select a derived seed.
     header.seed = g.seed; header.initial = summary(g); header.initialRandom = (random as unknown as { s: number }).s;
   };
@@ -313,7 +332,11 @@ export function installReplay(g: Game): void {
       g.setHeroes(header!.heroes.map((h: any, i: number) => { const hero = g.makeHero(i, h.name, h.unlocked, h.peerId, h.skin, h.pet, h.hero); hero.loadoutPick = h.loadout; hero.remote = h.remote ?? null; if (h.look) { hero.player.look = h.look; hero.player.setSkin(hero.skin.armor, hero.skin); } if (h.aim) { hero.player.aim.x = h.aim[0]; hero.player.aim.z = h.aim[1]; hero.player.aimDist = h.aim[2] < 0 ? Infinity : h.aim[2]; } return hero; }));
       resetPool();
       random = new Rng(header!.randomSeed ?? header!.seed);
-      rawStart({ seed: header!.seed, difficulty: header!.difficulty });
+      // Replay the host's decisions offline, independent of this device's library and chat.
+      g.stream.settings = { enabled: header!.streamEnabled === true, channel: '' };
+      rawStart({ seed: header!.seed, difficulty: header!.difficulty, date: header!.date,
+        season: header!.season ?? new URLSearchParams(header!.query).get('season'), bossCodes: header!.bossCodes ?? [] });
+      g.stream.playback = header!.votes ?? {};
       if (header!.initial && header!.initial !== summary(g)) throw new Error(`Initial state divergence\nExpected ${header!.initial}\nActual ${summary(g)} random=${(random as unknown as { s: number }).s}`);
       if (header!.initialRandom !== undefined && header!.initialRandom !== (random as unknown as { s: number }).s) throw new Error(`Initial random state divergence: ${header!.initialRandom} vs ${(random as unknown as { s: number }).s}`);
     });

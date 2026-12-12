@@ -2,7 +2,7 @@
 import { assistedRun } from './assists';
 import type { Game } from '../game';
 import { cleanHeat, heatMultiplier, heatPoints, boltReward, type HeatId } from '../../data/heat';
-import { weeklyChallenge, type WeeklyRule } from '../../data/weekly';
+import { isoWeek, weeklyChallenge, type WeeklyRule } from '../../data/weekly';
 import { save, markCodex, persist, recordWeekly, unlockMeta } from '../save';
 import { biomeForStage } from '../../data/biomes';
 import type { RunSummary } from '../../ui/screens';
@@ -35,7 +35,7 @@ export class MetaRun {
 export function startMeta(g: Game): void {
   const m = g.meta;
   m.banked = false;
-  m.week = g.runMode === 'weekly' && !g.pvp ? weeklyChallenge().week : '';
+  m.week = g.runMode === 'weekly' && !g.pvp ? isoWeek(new Date(g.runDate)) : '';
   m.rules = m.week ? weeklyChallenge(m.week).rules.map((r) => r.id) : [];
   m.heat = m.week || g.runMode === 'daily' || g.runMode === 'raid' || g.pvp ? [] : cleanHeat(save.meta.heat);
   if (m.week) {

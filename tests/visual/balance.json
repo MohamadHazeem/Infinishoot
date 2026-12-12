@@ -6,22 +6,22 @@
       "stages": [
         {
           "stage": 1,
-          "level": 18,
-          "kills": 4240,
-          "ranks": 11,
-          "time": 310
+          "level": 19,
+          "kills": 5244,
+          "ranks": 12,
+          "time": 299
         },
         {
           "stage": 2,
-          "level": 27,
-          "kills": 12444,
-          "ranks": 21,
-          "time": 564
+          "level": 29,
+          "kills": 14502,
+          "ranks": 24,
+          "time": 561
         }
       ],
-      "level": 27,
-      "kills": 12444,
-      "time": 564,
+      "level": 29,
+      "kills": 14502,
+      "time": 561,
       "actualKit": {
         "primary": "buster",
         "secondary": "charge",
@@ -33,22 +33,22 @@
       "stages": [
         {
           "stage": 1,
-          "level": 19,
-          "kills": 5702,
-          "ranks": 12,
-          "time": 298
+          "level": 18,
+          "kills": 4823,
+          "ranks": 15,
+          "time": 292
         },
         {
           "stage": 2,
           "level": 28,
-          "kills": 14991,
+          "kills": 13225,
           "ranks": 25,
-          "time": 565
+          "time": 545
         }
       ],
       "level": 28,
-      "kills": 14991,
-      "time": 565,
+      "kills": 13225,
+      "time": 545,
       "actualKit": {
         "primary": "laser",
         "secondary": "well",
@@ -61,21 +61,21 @@
         {
           "stage": 1,
           "level": 19,
-          "kills": 5256,
+          "kills": 5823,
           "ranks": 10,
-          "time": 291
+          "time": 285
         },
         {
           "stage": 2,
-          "level": 28,
-          "kills": 13816,
-          "ranks": 17,
-          "time": 545
+          "level": 30,
+          "kills": 16918,
+          "ranks": 21,
+          "time": 542
         }
       ],
-      "level": 28,
-      "kills": 13816,
-      "time": 545,
+      "level": 30,
+      "kills": 16918,
+      "time": 542,
       "actualKit": {
         "primary": "scatter",
         "secondary": "grenade",
@@ -88,21 +88,21 @@
         {
           "stage": 1,
           "level": 19,
-          "kills": 5144,
-          "ranks": 13,
-          "time": 295
+          "kills": 5131,
+          "ranks": 15,
+          "time": 299
         },
         {
           "stage": 2,
-          "level": 28,
-          "kills": 14235,
+          "level": 27,
+          "kills": 12510,
           "ranks": 23,
-          "time": 577
+          "time": 570
         }
       ],
-      "level": 28,
-      "kills": 14235,
-      "time": 577,
+      "level": 27,
+      "kills": 12510,
+      "time": 570,
       "actualKit": {
         "primary": "rail",
         "secondary": "shield",
