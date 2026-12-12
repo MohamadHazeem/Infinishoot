@@ -6494,4 +6494,7 @@ export const ptBR = {
   "uxpass.more": "MAIS",
   "menuhud.life": "VIDA",
   "menuhud.details": "APONTE OU SELECIONE PARA DETALHES",
+  "v3ui.titleArt": "Cadete de InfiniShoot saltando sobre uma ilha flutuante ensolarada disparando rajadas de energia contra robôs de corda",
+  "v3ui.heroArt": "Ilustração do herói ⟪name⟫",
+  "v3ui.modeArt": "Arte do modo ⟪name⟫",
 } satisfies Record<keyof typeof en, string>;

@@ -14,6 +14,7 @@
 import { MENU_LAYOUT } from './menuLayout';
 import { t } from '../i18n';
 import { MENUHUD_CSS, MenuTip, SHOP_PARTS, stickyBarTop, syncShopLife } from './menuHud';
+import { V3_MENU_CSS } from './v3Theme';
 
 /** Pixels of hidden content below the fold before the cue shows. */
 export const moreCueTuning = { minHidden: 12, every: 0.3 };
@@ -394,7 +395,7 @@ const CSS = `
 
 /** The lane's injected menu CSS (tests check it keeps the pixel-art rules). */
 export function menuFitCss(): string {
-  return CSS + MENUHUD_CSS + MENU_LAYOUT;
+  return CSS + MENUHUD_CSS + MENU_LAYOUT + V3_MENU_CSS;
 }
 
 /** Inject (or move last) the lane's menu CSS. Cheap; call on every menu show. */
