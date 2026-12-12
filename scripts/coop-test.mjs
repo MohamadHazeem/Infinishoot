@@ -933,18 +933,29 @@ const SCENARIO = [
     return { before: before.peer, after: back.host.peer, weapons: wc };
   }],
   // Finisher lane: a client ping pops the client's portrait in on both screens; the boss finisher plays on both.
-  [46, 'client pings: its portrait pops in on both machines', async () => {
-    await client(() => {
-      const p = window.game.hero.player;
-      window.game.client.send({ t: 'ping', x: p.x + 3, z: p.z });
-    });
+  [39, 'client pings: its portrait pops in on both machines', async () => {
+    const fighting = () => window.game.isCombatMode;
     const showing = () => import('/src/ui/portraits.ts').then((m) => m.portraits.showing('hero:1'));
     let h = false, c = false;
-    for (let k = 0; k < 16 && !(h && c); k++) {
-      await pause(200);
-      const r = await Promise.all([host(showing), client(showing)]);
-      h ||= r[0];
-      c ||= r[1];
+    const deadline = Date.now() + PAGE_TIMEOUT;
+    while (Date.now() < deadline && !(h && c)) {
+      const [hostReady, clientReady] = await Promise.all([host(fighting), client(fighting)]);
+      if (!hostReady || !clientReady) {
+        await pause(200);
+        continue;
+      }
+      await client(() => {
+        const g = window.game;
+        const p = g.hero.player;
+        if (g.isCombatMode) g.client.send({ t: 'ping', x: p.x + 3, z: p.z });
+      });
+      // A level-up can still open while the message is in flight. Retry in combat.
+      for (let k = 0; k < 6 && !(h && c); k++) {
+        await pause(200);
+        const r = await Promise.all([host(showing), client(showing)]);
+        h ||= r[0];
+        c ||= r[1];
+      }
     }
     if (!h || !c) fail(`ping portrait: host ${h}, client ${c}`);
     return { host: h, client: c };
@@ -1495,7 +1506,9 @@ async function objectiveLoadHook() {
     load.apply(this, a);
     if ((this.role !== 'host' && this.role !== 'client') || this.heroes.length < 2 || this.pvp) return;
     const s = coopPlayState(this);
-    window.__objLoads[`${this.arenaStage}:${this.arena.seed}`] = JSON.stringify({
+    // A reconnect may reload this stage after the vault scenario changed its objective.
+    // Compare first loads on both peers, before that intentional override.
+    window.__objLoads[`${this.arenaStage}:${this.arena.seed}`] ??= JSON.stringify({
       colliders: this.arena.colliders.map(box).sort().join(';'),
       kind: this.toys.objective.kind,
       max: this.toys.objective.max,

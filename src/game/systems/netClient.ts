@@ -211,13 +211,14 @@ export function clientStart(this: Game, seed: number, you: number, players: { na
     h.player.reset(h.stats);
   }
   this.score = this.kills = this.combo = 0;
-  resetClips(this);
   this.mvp = createMvp();
   this.level = 1;
   this.hud.resetScore();
   this.hud.setVisible(true);
   this.hud.setFade(0);
   this.screens.show('none');
+  resetClips(this);
+  this.screens.clearRunSummary();
   this.mode = 'fight';
 }
 
@@ -284,10 +285,10 @@ export function clientUpdate(this: Game, dt: number): void {
   coopPlayClientInput(this, control); // INTERACT: carry a downed teammate (before the team button)
   this.companionClientInput(control);
   this.gameplayClientInput(control);
-  heroes3ClientStep(this, dt, control, rightClickHeld(input, control)); // the Ronin's own dash-strike (systems/heroes3.ts)
-  const padFiring = input.padAim.x !== 0 || input.padAim.y !== 0 || input.padButton(7);
-  const firing = control && (input.mouseDown(0) || padFiring || (settings.autoFire && input.device === 'kbm'));
   const charging = rightClickHeld(input, control);
+  heroes3ClientStep(this, dt, control, charging); // the Ronin's own dash-strike (systems/heroes3.ts)
+  const padFiring = input.padAim.x !== 0 || input.padAim.y !== 0 || input.padButton(7);
+  const firing = control && (input.mouseDown(0) || input.actionDown('fire') || padFiring || (settings.autoFire && input.device === 'kbm'));
   if (this.stepN % INPUT_EVERY === 0 && this.client) {
     const r2 = (v: number) => Math.round(v * 100) / 100;
     this.client.send({ t: 'i', x: r2(p.x), z: r2(p.z), vx: r2(p.vel.x), vz: r2(p.vel.z), ax: r2(p.aim.x), az: r2(p.aim.z), ad: Number.isFinite(p.aimDist) ? r2(p.aimDist) : -1, f: firing, c: charging, d: p.dashing, vt: clientViewStep(this) });

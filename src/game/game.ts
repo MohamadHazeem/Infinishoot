@@ -1,3 +1,15 @@
+import { Mastery } from './mastery';
+import { sampleScoreReplay } from '../platform/scoreReplay';
+import { leaderboardEnabled } from '../net/leaderboard';
+import { RankedSeasonRun } from './seasons2';
+import { AsymRoles } from './asymRoles';
+import { AsymRoleHud } from '../ui/asymRoleHud';
+import { validRoles, type Station } from '../data/asymRoles';
+import { BeatCombat, beatCombatTuning } from './beatCombat';
+import { BossMaker } from './bossMaker';
+import { BossMakerUi } from '../ui/bossMakerUi';
+import { registerMaestro, routeConductor } from './bossesMaestro';
+import { EchoRuns } from './echo';
 import { drawFloors } from '../world/heightView';
 import { FieldBullets, FieldPickups } from '../world/heightPools';
 import { heightDamageBlocked, moveHero, packFloors, portalFloor, readFloors, terrainSight } from '../world/heightPlay';
@@ -136,6 +148,8 @@ import * as CompanionSys from './systems/companion';
 import * as CharSys from './systems/characters';
 import * as GameplaySys from './systems/gameplay';
 import * as WorldEventsSys from './systems/worldEvents';
+import { StreamMode } from './streamMode';
+import { StreamUi } from '../ui/streamUi';
 import * as TimeSys from './systems/time';
 import * as Coop2Sys from './systems/coop2';
 import * as TradingSys from './systems/trading';
@@ -318,6 +332,7 @@ export function clock(seconds: number): string {
 }
 
 export interface LobbyEntry {
+  station?: Station;
   peerId: string; // '' = host
   name: string;
   unlocked: string[];
@@ -384,11 +399,19 @@ export class Game implements HeroWorld {
   worldEventLocal = WorldEventsSys.worldEventLocal;
   renderWorldEvent = WorldEventsSys.renderWorldEvent;
   clearWorld = RunFlowSys.clearWorld;
+  readonly mastery: Mastery;
+  readonly echoes: EchoRuns;
   readonly biomeRules = new IslandField();
   readonly setPieces = new FieldMachines();
   loadArena = RunFlowSys.loadArena;
   spawnSpot = RunFlowSys.spawnSpot;
-  goTitle = RunFlowSys.goTitle;
+  goTitle: typeof RunFlowSys.goTitle = function () {
+    this.asym.reset();
+    this.asym.lobbyMode = false;
+    this.asym.lobbyWord = 0;
+    this.asym.guestPick = 'gunner';
+    RunFlowSys.goTitle.call(this);
+  };
   leaveToTitle = RunFlowSys.leaveToTitle;
   startSolo = RunFlowSys.startSolo;
   pickDifficulty = RunFlowSys.pickDifficulty;
@@ -400,19 +423,25 @@ export class Game implements HeroWorld {
   applyRaidNet = RaidSys.applyRaidNet;
   renderRaid = RaidSys.renderRaid;
   raidClientMessage = RaidSys.raidClientMessage;
+  readonly rankedSeason = new RankedSeasonRun();
   startRun: typeof RunFlowSys.startRun = function (fixed) {
     // An abandoned arcade round must not holster the next run's weapons or open its portal.
+    this.beatCombat.reset();
+    this.stream.reset();
     this.modes.mg = null;
     this.modes.holster = false;
     // A forced co-op objective (trials, tests, debug) belongs to one run; clients kept it into the next one and
     // built a different objective from the host's (Gate 1 co-op check). Trials re-force after this.
     coopPlayState(this).force = null;
     this.phoenixOwners.clear();
+    this.echoes.reset();
     TimeSys.startTimeRun(this);
     this.biomeRules.reset();
     this.setPieces.resetRun();
     this.nemesis.reset();
+    this.asym.start(this);
     RunFlowSys.startRun.call(this, fixed);
+    this.rankedSeason.start(this);
   };
   restart = RunFlowSys.restart;
   retry = RunFlowSys.retry;
@@ -426,6 +455,8 @@ export class Game implements HeroWorld {
   mvp = MvpSys.createMvp();
   mvpStep = MvpSys.mvpStep;
   mvpKill: typeof MvpSys.mvpKill = function (e, h) {
+    this.rankedSeason.kill(this, e, h);
+    this.echoes.killed(e);
     this.biomeRules.kill(this, e.uid);
     MvpSys.mvpKill.call(this, e, h);
     if (h?.play.ruleId) ruleKill.call(this, e, h);
@@ -487,7 +518,12 @@ export class Game implements HeroWorld {
   spawnEnemy = SpawningSys.spawnEnemy;
   rollEliteMod = SpawningSys.rollEliteMod;
   spawnRing = SpawningSys.spawnRing;
-  spawnBoss = SpawningSys.spawnBoss;
+  readonly asym = new AsymRoles();
+  readonly stationHud: AsymRoleHud;
+  readonly beatCombat = new BeatCombat();
+  readonly stream = new StreamMode();
+  readonly streamUi: StreamUi;
+  spawnBoss: typeof SpawningSys.spawnBoss = function (def) { SpawningSys.spawnBoss.call(this, routeConductor(this, def)); };
   recycleFarEnemies = SpawningSys.recycleFarEnemies;
   nearestEnemy = CombatSys.nearestEnemy;
   enemiesInRadius = CombatSys.enemiesInRadius;
@@ -512,7 +548,9 @@ export class Game implements HeroWorld {
   killEnemy(e: Enemy, source: string, by: Hero | null): void {
     this.killDepth++;
     try {
+      const alive = e.active, wasBoss = e === this.boss;
       this.killScoped(e, source, by);
+      if (alive && !e.active) this.mastery.kill(e, source, by, wasBoss);
     } finally {
       this.killDepth--;
     }
@@ -559,39 +597,70 @@ export class Game implements HeroWorld {
   pvpOver = PvpFlowSys.pvpOver;
   saveName = PvpFlowSys.saveName;
   heroByPeer = NetHostSys.heroByPeer;
-  onHostMessage = NetHostSys.onHostMessage;
+  onHostMessage: typeof NetHostSys.onHostMessage = function (from, msg) {
+    if (msg.t === 'station') { if (from) this.asym.pick(this, from, msg.pick); return; }
+    if (msg.t === 'beatPref') {
+      const h = this.heroByPeer(from);
+      if (h && from && typeof msg.enabled === 'boolean') h.beatEnabled = msg.enabled;
+      return;
+    }
+    NetHostSys.onHostMessage.call(this, from, msg);
+  };
   onClientLeft = NetHostSys.onClientLeft;
   hostTick = NetHostSys.hostTick;
   buildSnapshot: typeof NetHostSys.buildSnapshot = (h, events, view) => {
     const snap = NetHostSys.buildSnapshot.call(this, h, events, view);
     if (!view && h.synergy.slots.length && h.synergy.lastModHit !== null)
       snap.modHit = Math.round(h.synergy.lastModHit * 100);
+    const ranked = !view && this.rankedSeason.snapshot();
+    if (ranked) snap.rankedSeason = ranked;
+    if (this.asym.word) snap.stations = this.asym.snapshot(this);
     const field = this.biomeRules.snapshotFor(this, view?.enc ?? h);
     if (field) snap.island = field;
     const machinery = this.setPieces.snapshotFor(this, view?.enc ?? h);
     if (machinery) snap.machinery = machinery;
+    if (this.bossMaker.active?.stage === this.stage && this.stepN % 60 < SNAP_EVERY) snap.maker = this.bossMaker.active.code;
+    snap.beat = this.beatCombat.snapshot(h);
+    const marks = this.beatCombat.score.snapshot();
+    if (marks) snap.beatMarks = marks;
+    if (!view && this.stepN % 180 < SNAP_EVERY) snap.mastery = this.mastery.checkpoint();
+    const echo = this.echoes.snapshot(h);
+    if (echo) snap.echo = echo;
     const contracts = !view && contractView(h);
     if (contracts) snap.contract = contracts;
     const floors = packFloors(this, view?.x ?? h.player.x, view?.z ?? h.player.z, view?.r ?? INTEREST);
     if (floors) snap.floors = floors;
     return snap;
   };
-  onClientMessage = NetClientSys.onClientMessage;
+  onClientMessage: typeof NetClientSys.onClientMessage = function (msg) {
+    if (msg.t === 'lobby') this.asym.lobbyWord = validRoles(msg.stations);
+    NetClientSys.onClientMessage.call(this, msg);
+  };
   shopFromNet = NetClientSys.shopFromNet;
   clientStart: typeof NetClientSys.clientStart = function (seed, you, players) {
     this.phoenixOwners.clear();
+    this.beatCombat.reset();
     TimeSys.startTimeRun(this);
     this.biomeRules.reset();
     this.setPieces.resetRun();
     this.nemesis.reset();
+    this.echoes.reset();
+    this.asym.reset();
     NetClientSys.clientStart.call(this, seed, you, players);
   };
   clientStage = NetClientSys.clientStage;
   clientUpdate = NetClientSys.clientUpdate;
   applySnapshot(m: Record<string, unknown>): void {
     NetClientSys.applySnapshot.call(this, m);
+    if (m.stations || this.asym.word) this.asym.mirror(this, m.stations);
+    if (m.mastery) this.mastery.mirror(m.mastery);
+    this.rankedSeason.mirror(this, m.rankedSeason);
+    this.echoes.receive(m.echo);
+    if (m.maker) this.bossMaker.mirror(this, m.maker, this.stage);
     this.biomeRules.mirror(this, m.island);
     this.setPieces.mirror(this, m.machinery);
+    this.beatCombat.mirror(this, m.beat);
+    if (m.beatMarks || this.netBoss) this.beatCombat.score.mirror(this, m.beatMarks);
     readFloors(this, m.floors);
     if (mirrorContracts(this.hero, m.contract)) this.screens.refreshPacts();
     this.hero.synergy.lastModHit = typeof m.modHit === 'number' ? m.modHit / 100 : null;
@@ -606,13 +675,18 @@ export class Game implements HeroWorld {
   ping = RenderSys.ping;
   refreshGlobal = RenderSys.refreshGlobal;
   updateSky = RenderSys.updateSky;
-  updateMusic = RenderSys.updateMusic;
+  updateMusic: typeof RenderSys.updateMusic = function (dt, boss) {
+    this.beatCombat.present(this);
+    RenderSys.updateMusic.call(this, dt, boss);
+  };
   localAudio = RenderSys.localAudio;
   render: typeof RenderSys.render = function (alpha, dt) {
     this.setPieces.prepareView(this);
     this.enemies.heightMap = this.arena.heights;
     RenderSys.render.call(this, alpha, dt);
     this.setPieces.render(this);
+    if (this.asym.word) this.asym.render();
+    this.stationHud.draw();
     drawFloors(this);
   };
   renderMuzzleFlashes = RenderSys.renderMuzzleFlashes;
@@ -751,7 +825,10 @@ export class Game implements HeroWorld {
   updateBiomeFoes = BiomeFoesSys.updateBiomeFoes;
   biomeFoesClient = BiomeFoesSys.biomeFoesClient;
   updateHeroMechs = HeroMechsSys.updateHeroMechs;
-  onParryLanded = HeroMechsSys.onParryLanded;
+  onParryLanded: typeof HeroMechsSys.onParryLanded = function (h) {
+    this.beatCombat.refund(this, h, beatCombatTuning.parrySeconds);
+    HeroMechsSys.onParryLanded.call(this, h);
+  };
   heroMechNet = HeroMechsSys.heroMechNet;
   applyHeroMechNet = HeroMechsSys.applyHeroMechNet;
   renderHeroMechs = HeroMechsSys.renderHeroMechs;
@@ -866,7 +943,11 @@ export class Game implements HeroWorld {
   mpTick = MpSys.mpTick;
   mpFrame = MpSys.mpFrame;
   mpReset = MpSys.mpReset;
-  mpLobbyExtra = MpSys.mpLobbyExtra;
+  mpLobbyExtra: typeof MpSys.mpLobbyExtra = function () {
+    const extra = MpSys.mpLobbyExtra.call(this);
+    if (this.asym.lobbyMode) extra.stations = this.asym.room(this);
+    return extra;
+  };
   mpClientMessage = MpSys.mpClientMessage;
   mpRunBanked = MpSys.mpRunBanked;
   // Lobby lane: ready-up, chat, kick, pings, party after game over, friends (systems/party.ts).
@@ -945,6 +1026,7 @@ export class Game implements HeroWorld {
   readonly runEvents: RunEvents;
   /** Mode and difficulty of the current run. */
   meta = new MetaRun();
+  get ascensionTier(): number { return this.role === 'solo' ? GauntletSys.challengeState(this).rules.tier : 0; }
   get shopPriceMul(): number { return this.meta.has('shop') ? 1.5 : 1; }
   runMode: ModeId = 'standard';
   difficulty: DifficultyDef = DIFF_BY_ID.normal;
@@ -967,6 +1049,8 @@ export class Game implements HeroWorld {
   /** Final bosses beaten this run (one per loop). */
   victories = 0;
   newAchievements: string[] = [];
+  readonly bossMaker = new BossMaker();
+  bossMakerUi!: BossMakerUi;
   boss: Enemy | null = null;
   comboT = 0;
   damagedThisStage = false;
@@ -1058,6 +1142,7 @@ export class Game implements HeroWorld {
     hudRoot: HTMLElement,
     readonly reticle: HTMLElement,
   ) {
+    registerMaestro();
     this.arena = createFieldArena(TITLE_SEED);
     this.scene.add(this.arena.group);
     this.walls = new StaticBoxGrid(this.arena.colliders);
@@ -1197,6 +1282,13 @@ export class Game implements HeroWorld {
     this.nemesis = new Nemesis(this);
     new NemesisUi(this, hudRoot);
     installOverworld(this, hudRoot);
+    this.echoes = new EchoRuns(this, hudRoot);
+    this.bossMaker.install(this);
+    this.bossMakerUi = new BossMakerUi(this, hudRoot);
+    this.stationHud = new AsymRoleHud(this, hudRoot);
+    this.streamUi = new StreamUi(this, hudRoot);
+    this.mastery = new Mastery(this, hudRoot);
+    this.rankedSeason.install(this);
   }
 
   // ------------------------------------------------------------------ accessors
@@ -1317,7 +1409,7 @@ export class Game implements HeroWorld {
           }
           if (hero.floorY >= DECK - 0.01) base *= heightTuning.damage;
         }
-        return this.damage(e, base, o, hero);
+        return this.damage(e, this.beatCombat.hitscan(this, hero, base, o.source), o, hero);
       },
       // PvP: a hero's weapons never aim at or hit its own stand-in.
       nearest: (x, z, r, skip) => this.nearestEnemy(x, z, hero.floorY >= DECK - 0.01 ? r * heightTuning.sight : r, (e) => pvpFriendly(this.pvp?.teams, e.pvpOwner, hero.index) || !!skip?.(e)),
@@ -1426,6 +1518,7 @@ export class Game implements HeroWorld {
     for (const h of this.heroes) hpExtra += h.synergy.flags.enemyHp;
     const hpMul = (extra.hpMul ?? this.director.hpMul) * (1 + hpExtra);
     const out = { dmgMul: this.director.dmgMul, speedMul: this.director.speedMul, ...extra, hpMul };
+    if (this.asym.word) out.hpMul *= this.asym.enemyHealth(this);
     out.hpMul *= (1 + this.curseSum('enemyHp')) * this.difficulty.enemyHp;
     out.speedMul *= 1 + this.curseSum('enemySpeed');
     out.dmgMul *= (1 + this.curseSum('enemyDmg')) * this.difficulty.enemyDmg;
@@ -1530,8 +1623,13 @@ export class Game implements HeroWorld {
   // ------------------------------------------------------------------ update
 
   update(dt: number): void {
+    if (this.mastery.resultInput(dt)) return;
+    this.echoes.hud.input();
+    this.stream.session(this, dt);
+    this.streamUi.tick(dt);
     this.stepN++;
     updatePatrolBadges(this);
+    this.rankedSeason.checkFairPlay(this);
     dt = Assists.assistStep.call(this, dt);
     this.mvpStep();
     voiceTick(this, dt); // voice chat: roster, calls, push to talk, proximity (systems/voicechat.ts)
@@ -1570,6 +1668,8 @@ export class Game implements HeroWorld {
     }
     if (this.role === 'client') {
       this.biomeRules.tips(this, dt);
+      if (this.mode === 'fight') this.beatCombat.clientTick(dt);
+      if (this.asym.word) this.asym.clientInput(this.hero);
       this.clientUpdate(dt);
       return;
     }
@@ -1606,6 +1706,7 @@ export class Game implements HeroWorld {
       return;
     }
     this.modesTick(dt); // the rhythm stage's beat clock runs in real time (systems/modes.ts)
+    this.beatCombat.tick(this, dt);
     if (this.juice.hitStop > 0) {
       this.juice.hitStop -= dt;
       this.hostTick(false);
@@ -1639,8 +1740,11 @@ export class Game implements HeroWorld {
   /** One authoritative simulation step (solo and host). */
   simulate(dt: number, localControl: boolean): void {
     lapStart();
+    if (this.echoes.step(dt, localControl)) return;
     const anyAlive = this.aliveHeroes.length > 0;
     if (anyAlive) this.runTime += dt;
+    if (this.mastery.mode) this.mastery.step(dt);
+    if (leaderboardEnabled) sampleScoreReplay(this);
     GauntletSys.gauntletTick(this, dt);
     if (this.director.enrageStep && this.boss?.def.id === 'architect') BossFightSys.enragedArchitectStep(this, dt);
     else ArchitectSys.updateArchitect(this, dt);
@@ -1655,14 +1759,18 @@ export class Game implements HeroWorld {
     for (const e of this.enemies.list) if (e.alive) this.hash.insert(e, e.x, e.z, e.radius);
     lap('sim.hash');
 
+    if (this.asym.word) this.asym.step(this, dt);
     this.gameplayPreWeapons(dt); // mech suit, super weapon, overload; idles the clicks they replace (systems/gameplay.ts)
     this.modesPreWeapons(dt); // enemy beat pulse, holstered weapons (systems/modes.ts)
     for (const h of this.heroes) {
       if (h.player.dead || h.left) continue;
       for (const w of h.weapons) {
+        if (this.asym.word && this.asym.replaces(h, w.def.slot)) continue;
         if (this.meta.rule('right') && w.def.slot === 'primary') continue;
         h.ctx.soundSource = w; // evolved weapons layer their sound (systems/sound.ts weaponCue)
+        const firstBullet = this.bullets.count;
         w.update(dt, h.ctx);
+        if (w.def.slot) this.beatCombat.release(this, h, w, firstBullet);
       }
       h.ctx.soundSource = null;
       if (h === this.hero || (this.localCoop && !this.squadRun)) observeDiscoveries(this, h);
@@ -1687,6 +1795,7 @@ export class Game implements HeroWorld {
     coopPlayTargets(this); // the escorted core draws enemies too (systems/coopplay.ts)
     updateElites2.call(this, dt);
     const previousLure = EnemyAiSys.preparePatrols(this, dt);
+    if (this.bossMaker.active) this.bossMaker.step(this, dt);
     if (this.director.enrageStep && this.boss?.active) BossFightSys.enragedEnemyStep(this, dt);
     else this.enemies.update(dt, this.enemyCtx);
     this.enemyCtx.lure = previousLure;
@@ -1709,6 +1818,7 @@ export class Game implements HeroWorld {
     lap('sim.hazards+arena');
     for (const h of this.heroes) if (!h.player.dead && !h.left) this.contactDamage(h);
     this.updateStatuses(dt);
+    this.beatCombat.score.step(this, dt);
     this.updateStrikes(dt);
     lap('sim.statuses');
     if (this.runMode !== 'raid') this.updateBossFight(dt);
@@ -1752,6 +1862,7 @@ export class Game implements HeroWorld {
     if (this.runMode !== 'raid' && this.mode === 'fight' && anyAlive) {
       this.nemesis.step(dt);
       this.runEvents.update(dt, this.director.time, this.director.bossSpawned);
+      this.stream.fight(this, dt);
       this.updateDirector2(dt);
       this.updateEliteMods(dt);
       this.updatePets(dt);
@@ -1823,7 +1934,7 @@ export class Game implements HeroWorld {
       if (p.update(dt, control ? input : null, this.arena.colliders, wantDash)) this.onDash(h);
       Assists.restoreAssistInput(this, h, input);
       const padFiring = input.padAim.x !== 0 || input.padAim.y !== 0 || input.padButton(7);
-      h.ctx.firing = control && (Assists.oneStickActive(this) || input.mouseDown(0) || padFiring || (settings.autoFire && input.device === 'kbm'));
+      h.ctx.firing = control && (Assists.oneStickActive(this) || input.mouseDown(0) || input.actionDown('fire') || padFiring || (settings.autoFire && input.device === 'kbm'));
       h.ctx.charging = rightClickHeld(input, control);
       const wantBomb =
         control && (input.actionPressed('bomb') || input.mousePressed(1) || input.padButtonPressed(3) || input.padButtonPressed(5));
@@ -1857,6 +1968,7 @@ export class Game implements HeroWorld {
     h.refreshLive();
     if (this.heroes.length > 1 && !p.dead) this.applyTeamAuras(h, dt);
     this.mods2Auras(h);
+    if (this.asym.word) this.asym.stats(h);
     this.coopRoleStats(h); // co-op roles: a mixed party's team bonus (systems/coop2.ts)
     coopPlayStats(this, h); // buddy tether bonus (systems/coopplay.ts)
     this.updateFootsteps(h, dt);
@@ -1913,6 +2025,7 @@ export class Game implements HeroWorld {
 
   onDash(h: Hero): void {
     const p = h.player;
+    this.beatCombat.refund(this, h, beatCombatTuning.dashSeconds);
     h.dashes++;
     h.synergy.dash();
     this.skillDash(h);

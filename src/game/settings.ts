@@ -2,7 +2,8 @@ import { savedDifficulty } from '../data/modes';
 import { applyDesktopSettings } from '../platform/desktop';
 import { displayOptions, type DisplayOptions } from '../../electron/logic.mjs';
 import { mobileDevice } from '../core/mobile';
-import { applyColorblind, type ColorblindMode } from '../render/colorblind';
+import { applyColorblind, COLORBLIND_MATRICES, type ColorblindMode } from '../render/colorblind';
+import { promptState } from '../ui/prompts';
 import { applyTextScale } from '../ui/settingsScreen';
 import { browserLanguage, isLanguage, type Language } from '../i18n';
 import { applyLanguage } from '../i18n/layout';
@@ -50,6 +51,7 @@ export interface Settings extends DisplayOptions {
   soundArrows: boolean;
   retro: number;
   shake: number;
+  beatCombat: boolean;
   autoFire: boolean;
   /** Casual lane: local solo/shared-screen preferences; ignored online. */
   gameSpeed: '100' | '85' | '70';
@@ -190,6 +192,7 @@ export const SETTINGS_DEFAULTS: Readonly<Settings> = {
   soundArrows: false,
   retro: 0.5,
   shake: 1,
+  beatCombat: true,
   autoFire: false,
   gameSpeed: '100', oneStick: false, assistDash: false, assistIframes: false, assistDamage: false, assistBullets: false, assistMagnet: false,
   showFps: false,
@@ -260,6 +263,7 @@ export const SETTINGS_DEFAULTS: Readonly<Settings> = {
 };
 export const settings: Settings = loadJson<Settings>(KEY, { ...SETTINGS_DEFAULTS, loadout: { ...DEFAULT_LOADOUT } });
 settings.renderer = rendererPreference(settings.renderer);
+if (!Object.hasOwn(COLORBLIND_MATRICES, settings.colorblindMode)) settings.colorblindMode = 'off';
 settings.difficulty = savedDifficulty(settings.difficulty);
 Object.assign(settings, displayOptions(settings));
 settings.highlightClips = settings.highlightClips !== false;
@@ -275,6 +279,7 @@ if (typeof location !== 'undefined') {
   const lang = new URLSearchParams(location.search).get('lang');
   if (isLanguage(lang)) settings.language = lang;
 }
+settings.beatCombat = settings.beatCombat !== false;
 settings.dynamicCamera ??= true;
 settings.tips ??= true;
 settings.weather ??= true;
@@ -363,11 +368,12 @@ export function applySettings(): void {
   juiceTuning.shakeScale = settings.reduceScreenEffects ? 0 : settings.shake;
   postSettings.glow = settings.glow;
   postSettings.crt = settings.crt ? 1 : 0;
-  access.colorblind = settings.colorblind;
+  access.colorblind = settings.colorblind || settings.colorblindMode !== 'off';
   access.reduceFlash = settings.reduceFlash || settings.reduceScreenEffects;
   weatherSettings.enabled = settings.weather;
   document.body.classList.toggle('reduce-flash', access.reduceFlash);
   applyColorblind(settings.colorblindMode);
+  promptState.chargeMode = settings.chargeMode;
   applyTextScale(settings.textScale);
   applyUiScale(settings.uiScale);
   const g = Number.isInteger(settings.graphics) && settings.graphics >= 0 && settings.graphics <= POTATO ? settings.graphics : AUTO;

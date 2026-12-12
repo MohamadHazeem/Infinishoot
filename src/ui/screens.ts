@@ -13,7 +13,7 @@ import { renderSquadOptions } from '../game/systems/aisquad';
 import { ModsScreen } from './modsScreen';
 import { gauntletOption, renderGauntletOptions } from '../game/systems/gauntlet';
 import { SettingsScreen } from './settingsScreen';
-import { localize, t, localizeHtml, relocalizeDom } from '../i18n';
+import { escapeHtml as esc, localize, t, localizeHtml, relocalizeDom } from '../i18n';
 import { META_SCREENS, metaScreenHtml, renderMeta, metaAction, applyMetaTheme, type MetaScreen } from './metaScreens';
 import { weeklyChallenge } from '../data/weekly';
 import type { Input } from '../core/input';
@@ -62,7 +62,7 @@ import { RouteMapView, type RouteView } from './routeMap';
 /** Full-screen menus. Plain DOM; every navigable element has `data-nav`. */
 export type ScreenName = 'none' | 'title' | 'pause' | 'settings' | 'levelup' | 'shop' | 'gameover' | 'unlocks' | 'savedata' | 'online' | 'wait' | 'loadout' | 'extras' | 'jukebox' | 'wardrobe' | 'modes' | 'controls' | 'history' | 'bestiary' | 'relic' | MetaScreen | 'route' | ExtraScreen;
 /** Screens built by other modules and registered with `Screens.addScreen` (src/ui/onboarding.ts). */
-export type ExtraScreen = 'overworld' | 'workbench' | 'discoveries' | 'death-film' | 'activity' | 'consent' | 'report' | 'trials' | 'trialintro' | 'trialresult' | 'settings' | 'arsenal' | 'training' | 'customise' | 'ghosts' | 'ghostrace' | 'localcoop' | 'mpbrowse' | 'teamboard' | 'halloween' | 'party' | 'friends' | 'gauntlet' | 'mvp' | 'play' | 'profile' | 'achievements' | 'story' | 'desktopKeyboard' | 'desktopHelp' | 'contentmods' | 'touchlayout' | 'compete' | 'raceres' | 'tourney' | 'raid' | 'trade' | 'replay-help' | 'clips' | 'voicechat' | 'architect-ending' | 'season' | 'arenas' | 'arenaedit';
+export type ExtraScreen = 'mastery' | 'bossmaker' | 'overworld' | 'workbench' | 'discoveries' | 'death-film' | 'activity' | 'consent' | 'report' | 'trials' | 'trialintro' | 'trialresult' | 'settings' | 'arsenal' | 'training' | 'customise' | 'ghosts' | 'ghostrace' | 'localcoop' | 'mpbrowse' | 'teamboard' | 'halloween' | 'party' | 'friends' | 'gauntlet' | 'mvp' | 'play' | 'profile' | 'achievements' | 'story' | 'desktopKeyboard' | 'desktopHelp' | 'contentmods' | 'touchlayout' | 'compete' | 'raceres' | 'tourney' | 'raid' | 'trade' | 'replay-help' | 'clips' | 'voicechat' | 'architect-ending' | 'season' | 'arenas' | 'arenaedit' | 'patchNotes' | 'ranked-season';
 /** Online lobby game types (the host picks; MP lane added Versus and Weekly co-op). */
 export type LobbyKind = 'coop' | 'pvp' | 'versus' | 'weekly' | 'race' | 'raid';
 
@@ -184,6 +184,7 @@ export interface Offer {
 }
 
 export interface RunSummary {
+  mastery?: import('../data/mastery').Tallies;
   downed?: boolean;
   squad?: number;
   mvp?: import('../game/systems/mvp').MvpReport;
@@ -389,6 +390,8 @@ export class Screens {
   private extra: Partial<Record<ExtraScreen, { el: HTMLElement; nav: MenuNav }>> = {};
   /** Called on every show(), before the menu's focus is set (other modules fill or extend screens here). */
   onShow: ((name: ScreenName) => void) | null = null;
+  /** Add the station picker after the squad options have been drawn. */
+  onSquadRoles?: (el: HTMLElement, redraw: () => void) => void;
   /** After the lobby view is drawn (MP lane rows: Overlord pick, weekly team, PUBLIC). */
   onLobby: ((el: HTMLElement, v: LobbyView) => void) | null = null;
 
@@ -804,6 +807,12 @@ export class Screens {
         case 'binds-reset':
           resetBinds();
           return this.renderControls();
+        case 'bind-clear': {
+          const buttons = Array.from(this.els.controls.querySelectorAll('[data-nav]'));
+          const slotFocus = buttons.indexOf(btn) - 1; // its binding button precedes Clear
+          rebind(btn.dataset.action as Action, Number(btn.dataset.slot) as 0 | 1, '');
+          return this.renderControls(slotFocus);
+        }
         case 'bind': {
           this.capture = { a: btn.dataset.action as Action, slot: Number(btn.dataset.slot) as 0 | 1 };
           btn.textContent = localize('PRESS A KEY');
@@ -812,6 +821,7 @@ export class Screens {
         }
         case 'md-back':
           return actions.title();
+        case 'g-badge':
         case 'g-up': case 'g-down': case 'g-ng': case 'g-title': case 'g-records':
           gauntletOption(btn.dataset.act!, this);
           if (this.current === 'modes') this.renderModes();
@@ -920,6 +930,17 @@ export class Screens {
     this.current = name;
     for (const [k, el] of Object.entries(this.els)) el.hidden = k !== name;
     for (const [k, x] of Object.entries(this.extra)) x.el.hidden = k !== name;
+    // Combat has resumed. The next merchant rebuilds these cards from the new shop view.
+    if (name === 'none' && this.shopShown) {
+      this.shopShown = null;
+      for (const panel of this.els.shop.querySelectorAll('.shop-offers, .shop-extras, .owned-mods, .shop-relics, .mod-preview')) panel.replaceChildren();
+      this.navs.shop.refresh();
+    }
+    if (previous === 'relic' && name !== 'relic') {
+      this.els.relic.querySelector('.relic-offers')!.replaceChildren();
+      this.els.relic.querySelector('.relic-owned')!.replaceChildren();
+      this.navs.relic.refresh();
+    }
     // Hide in-game banners and toasts behind menus.
     this.root.dataset.screen = name;
     this.root.classList.toggle('menu-open', name !== 'none');
@@ -1485,6 +1506,11 @@ export class Screens {
       localizeHtml(`<button data-nav data-act="shop-reroll" class="${v.rerollCost > v.gold ? 'cant' : ''}">REROLL ${v.rerollCost ? `<span class="gold-dot"></span> ${v.rerollCost}` : 'FREE'}</button>` +
       `<button data-nav data-act="shop-heal" class="${v.healed || v.healCost > v.gold ? 'cant' : ''}">${t("text.heal_40_da23d4")} <span class="gold-dot"></span> ${v.healCost}</button>` +
       `<button data-nav data-act="shop-done" class="continue">CONTINUE &#9654;</button>`);
+    if (!Number.isFinite(v.rerollCost)) {
+      const reroll = el.querySelector<HTMLButtonElement>('[data-act=shop-reroll]')!;
+      reroll.textContent = t('asc.rerollUsed');
+      reroll.disabled = true;
+    }
     el.querySelector('.owned-title')!.textContent = localize(`YOUR MODS ${v.owned.length}/${v.slots} — damage flows left to right`);
     const empty = Math.max(0, v.slots - v.owned.length);
     el.querySelector('.owned-mods')!.innerHTML =
@@ -1688,15 +1714,21 @@ export class Screens {
   /** Waiting for a key to bind. */
   private capture: { a: Action; slot: 0 | 1 } | null = null;
 
-  private renderControls(): void {
+  private renderControls(focus = this.navs.controls.focus): void {
     this.capture = null;
     const el = this.els.controls;
     el.querySelector('.bind-list')!.innerHTML = localizeHtml(ACTIONS.map(
       (a) => `<div class="bind-row"><span>${a.name.toUpperCase()}</span>${[0, 1]
-        .map((slot) => `<button data-nav data-act="bind" data-action="${a.id}" data-slot="${slot}"><bdi>${keyLabel(binds[a.id][slot])}</bdi></button>`)
+        .map((slot) => {
+          const code = binds[a.id][slot];
+          const attrs = `data-nav data-action="${a.id}" data-slot="${slot}"`;
+          const clear = code && (a.id === 'fire' || a.id === 'charge')
+            ? `<button ${attrs} data-act="bind-clear" aria-label="${t('text.clear_813461')} · ${localize(a.name)} · ${esc(keyLabel(code))}">${t('text.clear_813461')}</button>` : '';
+          return `<div class="bind-slot"><button ${attrs} data-act="bind"><bdi>${esc(keyLabel(code))}</bdi></button>${clear}</div>`;
+        })
         .join('')}</div>`,
     ).join(''));
-    this.navs.controls.refresh(this.navs.controls.focus);
+    this.navs.controls.refresh(focus);
   }
 
   private renderModes(): void {
@@ -1726,7 +1758,11 @@ export class Screens {
       ? `TODAY'S SEED (${today()}). ${best ? `YOUR BEST TODAY: ${fmtScore(best)}` : 'NO RUN YET TODAY'}`
       : diff.desc.toUpperCase());
     if (mode.id === 'weekly') el.querySelector('.mode-note')!.textContent = localize(`${weeklyChallenge().week}: ${weeklyChallenge().rules.map(r => r.name).join(' + ')} · FIXED ROOKIE KIT`);
-    renderSquadOptions(el, () => this.navs.modes.refresh(this.navs.modes.focus));
+    renderSquadOptions(el, () => {
+      this.onSquadRoles?.(el, () => this.renderModes());
+      this.navs.modes.refresh(this.navs.modes.focus);
+    });
+    this.onSquadRoles?.(el, () => this.renderModes());
     renderGauntletOptions(el);
     renderCasualPreset(el);
     refreshSetup(el, () => this.renderModes());
@@ -1836,6 +1872,21 @@ export class Screens {
 
   // ---------------------------------------------------------------- game over
 
+  clearRunSummary(): void {
+    const el = this.els.gameover;
+    if (el.querySelector('.summary')!.hasChildNodes()) {
+      for (const panel of el.querySelectorAll('.summary, .dmg-table, .build, .unlocked')) panel.replaceChildren();
+      for (const panel of el.querySelectorAll('.death-panel, .death-toggle, [data-clips-panel]')) panel.remove();
+      delete el.dataset.deathView;
+      this.navs.gameover.refresh();
+    }
+    const mvp = this.extra.mvp;
+    if (mvp?.el.hasChildNodes()) {
+      mvp.el.replaceChildren();
+      mvp.nav.refresh();
+    }
+  }
+
   showGameOver(sum: RunSummary, rank: number, list: ScoreEntry[], waitingForHost = false, deaths: DeathPacket[] = []): void {
     const el = this.els.gameover;
     showDeathPanel(this, el, deaths);
@@ -1905,7 +1956,7 @@ function bit(x0: number, y0: number, x1: number, y1: number, coin: boolean, dela
   s.setProperty('--c', color);
   s.animationDelay = `${delay}s`;
   s.animationDuration = `${dur}s`;
-  b.addEventListener('animationend', () => b.remove(), { once: true });
+  window.setTimeout(() => b.remove(), (delay + dur) * 1000 + 50);
   document.body.appendChild(b);
 }
 
@@ -1942,6 +1993,7 @@ function floatText(el: HTMLElement, text: string, color: string): void {
   t.style.left = `${x}px`;
   t.style.top = `${y}px`;
   t.style.color = color;
-  t.addEventListener('animationend', () => t.remove(), { once: true });
+  // Reduced motion and mid-animation preference changes can suppress animationend.
+  window.setTimeout(() => t.remove(), 850);
   document.body.appendChild(t);
 }

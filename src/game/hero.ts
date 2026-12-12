@@ -112,6 +112,8 @@ export interface HeroWorld {
   readonly fireRateBuff: number;
   readonly damageBuff: number;
   readonly dashCurse: number;
+  readonly ascensionTier?: number;
+  readonly preShop?: boolean;
   readonly shopPriceMul?: number;
   /** Curse ids already in effect (not offered again). */
   readonly activeCurses: readonly string[];
@@ -153,6 +155,9 @@ export class Hero implements SynergyHost {
   /** Gears held (each rerolls one level-up). */
   rerollsLeft = 0;
   revivesLeft = 0;
+  beatEnabled = true;
+  beatAccent = -1;
+  beatBonusBase = 0;
   dashes = 0;
   damageBy: Record<string, number> = {};
   // Level-ups and chests waiting for this hero.
@@ -327,6 +332,8 @@ export class Hero implements SynergyHost {
     this.passives = {};
     this.synergy.reset();
     this.sets.reset();
+    this.beatAccent = -1;
+    this.beatBonusBase = 0;
     this.gold = this.dashes = 0;
     this.damageBy = {};
     this.pendingLevels = this.chestsPending = 0;
@@ -828,7 +835,7 @@ export class Hero implements SynergyHost {
   /** `pre`: the starting shop before stage 1 (its gold isn't kept, so no curse deals there). */
   openShop(secret = false, pre = false): void {
     this.shopRerolls = 0;
-    this.shopHealed = false;
+    this.shopHealed = (this.world.ascensionTier ?? 0) >= 12;
     this.shopDone = false;
     this.secretShop = secret;
     this.relicOffers = [];
@@ -899,6 +906,8 @@ export class Hero implements SynergyHost {
   }
 
   get rerollCost(): number {
+    if ((this.world.ascensionTier ?? 0) >= 3 && this.shopRerolls >= 1) return Infinity;
+    if ((this.world.ascensionTier ?? 0) >= 13 && !this.shopRerolls && !this.world.preShop) return 0;
     if (this.shopRerolls < this.synergy.flags.freeRerolls) return 0;
     return economyTuning.rerollBase + this.shopRerolls - this.synergy.flags.freeRerolls;
   }
@@ -908,6 +917,7 @@ export class Hero implements SynergyHost {
   }
 
   get interest(): number {
+    if ((this.world.ascensionTier ?? 0) >= 15) return 0;
     if (this.play.ruleId === 'pawn' || this.play.ruleId === 'reserve') return 0;
     return Math.min(this.interestCap, Math.floor(this.gold / this.interestPer));
   }
@@ -1013,6 +1023,7 @@ export class Hero implements SynergyHost {
   }
 
   heal(): string {
+    if ((this.world.ascensionTier ?? 0) >= 12) return 'HEALING SEALED';
     if (this.play.ruleId === 'tithe') return 'HEALING SEALED';
     const price = this.healPrice(this.world.stage ?? 1);
     if (this.shopHealed || this.player.hp >= this.player.maxHp) return 'ALREADY HEALED';

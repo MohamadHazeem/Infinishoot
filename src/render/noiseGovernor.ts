@@ -179,8 +179,14 @@ export function fadeFriendlyMaterial(material: THREE.MeshBasicMaterial, noise: N
 /** Wide charge lanes keep a crisp boundary without painting over heroes at intersections. */
 export function dangerLineMaterial(): THREE.ShaderMaterial {
   const material = readableMaterial('#ff2d4a');
-  material.fragmentShader = material.fragmentShader.replace('outColor = vec4(col, base.a);', `
+  material.uniforms.uHighContrast = { value: 0 };
+  material.fragmentShader = 'uniform float uHighContrast;\n' + material.fragmentShader.replace('outColor = vec4(col, base.a);', `
     float edge = step(0.42, abs(vUvP.x - 0.5));
-    outColor = vec4(col, mix(0.12, 0.9, edge));`);
+    outColor = vec4(col, mix(0.12, 0.9, edge));
+    if (uHighContrast > 0.5) {
+      float thin = step(0.12, fwidth(vUvP.x));
+      float stripe = step(0.32, abs(vUvP.x - 0.5));
+      outColor = vec4(vec3(1.0 - edge), max(thin, mix(0.20, 1.0, stripe)));
+    }`);
   return material;
 }

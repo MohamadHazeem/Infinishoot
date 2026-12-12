@@ -53,8 +53,7 @@ import { createRetroMaterial } from '../../render/retroMaterial';
 import { loadJson, saveJson } from '../../core/storage';
 import { save } from '../save';
 import { samples } from '../../audio/samples';
-import { caption } from '../../audio/captions';
-import { voiceGate } from '../../audio/announcer';
+import { roundAnnouncement, startAnnouncement } from '../../audio/announcer';
 import { prompt } from '../../ui/prompts';
 import { t, localize, localizeHtml } from '../../i18n';
 import { playerTuning } from '../player';
@@ -480,7 +479,7 @@ export function pvpMatchEndFx(g: Game, team: number): void {
   if (!pvp) return;
   const mine = pvp.teams[g.local] ?? g.local;
   const id = team === -2 ? '' : team < 0 ? 'vo_draw' : team === mine ? 'vo_victory' : 'vo_defeat';
-  if (id) say(id, id === 'vo_draw' ? 'Draw!' : id === 'vo_victory' ? 'Victory!' : 'Defeat!');
+  if (id) startAnnouncement(id.slice(3), 18);
   playSample(team === mine ? 'victory_fanfare' : 'defeat_sting', 0.6);
 }
 
@@ -733,16 +732,6 @@ function playSample(id: string, gain: number): void {
   }
 }
 
-function say(id: string, text: string): void {
-  try {
-    const v = samples.play(id, { bus: 'ui', gain: 0.85, variation: 0, limit: 1, priority: 18 });
-    if (v) voiceGate.claim(18, v.duration, () => v.stop());
-  } catch {
-    /* audio not started */
-  }
-  caption({ who: 'ANNOUNCER', text, color: '#ffcd75', kind: 'announcer' });
-}
-
 function ensureZone(g: Game, s: Pvp2State): THREE.Group {
   if (s.zoneMesh) {
     if (!s.zoneMesh.parent) g.scene.add(s.zoneMesh);
@@ -821,7 +810,7 @@ export function pvp2Frame(g: Game, frameDt: number): void {
     s.freeCam = false;
     playSample('round_bell', 0.8);
     const final = pvp.rules.rounds === 3 && pvp.round > 1 && finalRound(pvp.wins, pvp.rules, pvp.round - 1);
-    say(final ? 'vo_final_round' : 'vo_round_fight', final ? 'Final round!' : 'Round... fight!');
+    startAnnouncement(roundAnnouncement(pvp.round, final), 18);
   }
   // 3-2-1 FIGHT.
   const big = s.big!;

@@ -1,3 +1,5 @@
+import { openRankedSeason } from '../ui/rankedSeasons';
+import { stations, stationIndex } from '../data/asymRoles';
 import { heightLink } from '../world/heightPlay';
 import { spawnPatrol } from '../game/systems/spawning';
 import { craftLink } from '../game/crafting';
@@ -176,6 +178,8 @@ export function applyTestLink(game: Game, search = location.search): boolean {
   const q = new URLSearchParams(search);
   biome3Force.move = q.get('biome3move') ?? '';
   if (!q.has('test')) return false;
+  game.beatCombat.forceMaestro = q.has('maestro');
+  if (q.has('beatcombat')) settings.beatCombat = q.get('beatcombat') !== 'off';
   casualLinks(q); // &casual, &onestick, &gamespeed=70, &assists=dash,iframes,damage,bullets,magnet
   const list = (k: string) => (q.get(k) ?? '').split(',').map((x) => x.trim()).filter(Boolean);
   const pair = (s: string): [string, number] => {
@@ -226,7 +230,12 @@ export function applyTestLink(game: Game, search = location.search): boolean {
   biomeForce.key = bk && allBiomeKeys().includes(bk) ? bk : null;
   settings.squadBots = squadCount(Number(q.get('squad')));
   if (q.has('squadheroes')) settings.squadHeroes = q.get('squadheroes')!;
-  game.startSolo();
+  if (q.has('roles')) {
+    game.asym.squadMode = true;
+    game.asym.squadPick = stations[stationIndex(q.get('roles'))];
+  }
+  if (q.get('masteryrun') === 'speedrun') game.mastery.start('speedrun');
+  else game.startSolo();
   if (q.has('squadwheel')) setTimeout(() => pinWheel(game, 2, 1), 800);
   // Skip the starting shop.
   if (game.mode === 'shop') game.closeShop();
@@ -301,6 +310,9 @@ export function applyTestLink(game: Game, search = location.search): boolean {
   const ev = q.get('event');
   if (ev && STAGE_EVENTS[ev as EventId]) game.runEvents.forceEvent(ev as EventId);
   if (q.has('boss')) game.debugSkipToBoss();
+  if (q.has('streampoll')) game.stream.previewPoll();
+  if (q.has('echoboss')) game.echoes.preview('echo');
+  if (q.has('timeisland')) game.echoes.preview('clock');
   routeLinks(game, q);
   animLinks(game, q);
   hudLinks(game, q);
@@ -350,6 +362,7 @@ export function applyTestLink(game: Game, search = location.search): boolean {
   if (q.has('battery')) settings.batterySaver = true;
   const scr = q.get('screen');
   if (scr === 'overworld') game.leaveToTitle();
+  if (scr === 'mastery') { game.leaveToTitle(); game.paused = true; game.mastery.ui.preview(q.get('mastery')); }
   const seededArsenal = scr === 'arsenal' && q.has('discover');
   if (scr && !seededArsenal) game.screens.show(scr as Parameters<typeof game.screens.show>[0]);
   if (scr === 'loadout') game.screens.showLoadout('solo'); // Language QA needs populated kit cards.
@@ -528,6 +541,11 @@ export function applyTestLink(game: Game, search = location.search): boolean {
   // Combat profilers and the crafting preview both historically use &bench.
   if (q.has('bench') && q.has('circle')) q.delete('bench');
   craftLink(game, q);
+  if (q.has('bossmaker')) game.bossMakerUi.preview(q.get('bossmaker') ?? '');
+  if (q.has('rankedseason')) {
+    game.paused = true;
+    openRankedSeason(game);
+  }
   return true;
 }
 

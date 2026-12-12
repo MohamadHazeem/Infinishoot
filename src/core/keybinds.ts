@@ -5,13 +5,15 @@ import { loadJson, saveJson } from './storage';
  * and the gamepad keep their fixed layout. Escape always pauses and backs out
  * of menus, whatever is bound.
  */
-export type Action = 'up' | 'down' | 'left' | 'right' | 'dash' | 'bomb' | 'pause' | 'autofire' | 'reroll' | 'ping' | 'parry' | 'ult' | 'team' | 'cash' | 'cashpick' | 'rewind' | 'interact' | 'trade' | 'clip' | 'talk';
+export type Action = 'up' | 'down' | 'left' | 'right' | 'dash' | 'bomb' | 'pause' | 'autofire' | 'reroll' | 'ping' | 'parry' | 'ult' | 'team' | 'cash' | 'cashpick' | 'rewind' | 'interact' | 'trade' | 'clip' | 'talk' | 'fire' | 'charge';
 
 export const ACTIONS: { id: Action; name: string }[] = [
   { id: 'up', name: 'Move up' },
   { id: 'down', name: 'Move down' },
   { id: 'left', name: 'Move left' },
   { id: 'right', name: 'Move right' },
+  { id: 'fire', name: 'Fire primary weapon' },
+  { id: 'charge', name: 'Fire secondary weapon' },
   { id: 'dash', name: 'Dash' },
   { id: 'bomb', name: 'Special' },
   { id: 'parry', name: 'Parry' },
@@ -35,6 +37,8 @@ const DEFAULTS: Record<Action, [string, string]> = {
   down: ['KeyS', 'ArrowDown'],
   left: ['KeyA', 'ArrowLeft'],
   right: ['KeyD', 'ArrowRight'],
+  fire: ['', ''],
+  charge: ['', ''],
   dash: ['Space', 'ShiftLeft'],
   bomb: ['KeyQ', 'KeyE'],
   parry: ['KeyC', ''],
@@ -68,7 +72,13 @@ export const PAD_TALK = [10];
 
 const KEY = 'keys.v1';
 
-export const binds: Record<Action, [string, string]> = { ...DEFAULTS, ...loadJson<Partial<Record<Action, [string, string]>>>(KEY, {}) };
+const saved = loadJson<Record<string, unknown>>(KEY, {});
+export const binds = { ...DEFAULTS };
+for (const { id } of ACTIONS) {
+  const pair = saved[id];
+  binds[id] = Array.isArray(pair) && pair.length === 2 && pair.every(code => typeof code === 'string')
+    ? [pair[0], pair[1]] : [...DEFAULTS[id]];
+}
 
 export function rebind(a: Action, slot: 0 | 1, code: string): void {
   // A key belongs to one action: clear it anywhere else first.

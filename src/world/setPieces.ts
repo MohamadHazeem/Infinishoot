@@ -107,7 +107,6 @@ function batch(group: THREE.Group, geometry: THREE.BufferGeometry, capacity: num
   const mesh = new THREE.InstancedMesh(geometry, createRetroMaterial({ unlit: 0.52 }), capacity);
   mesh.count = 0;
   mesh.name = 'Island machinery';
-  geometry.addEventListener('dispose', () => mesh.dispose());
   group.add(mesh);
   return mesh;
 }

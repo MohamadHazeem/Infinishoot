@@ -38,11 +38,13 @@ try {
   const { installBot } = await import('../../src/dev/bot');
   const { applyTestLink } = await import('../../src/dev/testLinks');
   const { setupTouch } = await import('../../src/ui/touch');
+  const { setupTouchEditor } = await import('../../src/ui/touchEditor');
   const { PhotoMode } = await import('../../src/ui/photoMode');
   const canvas = document.getElementById('game') as HTMLCanvasElement;
   const hud = document.getElementById('hud')!;
   const input = new Input(canvas);
   const game = new Game(input, 16 / 9, hud, document.getElementById('reticle')!);
+  setupTouchEditor(game.screens);
   setupTouch(hud, input, () => game.isCombatMode && game.screens.current === 'none');
   game.photo = new PhotoMode(game, canvas);
   applyTestLink(game, link);
