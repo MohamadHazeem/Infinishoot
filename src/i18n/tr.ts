@@ -2,6 +2,12 @@ import type { en } from './en';
 
 /** tr glossary: koşu = run; bölüm = stage; seviye = level; boss = boss; seçkin = elite; atılma = dash; savuşturma = parry; kombo = combo; set bonusu = set bonus; yadigâr = relic; teçhizat = loadout; özel = special; ulti = ultimate; dişli = gear; meka = mech; geri sarma = rewind; son direniş = last stand; Yükseliş = ascension; Raylı Top = railgun; Mod, Buster ve Overdrive ekipman adlarıdır. Hitap: sen. */
 export const tr = {
+  "video.look": "GÖRÜNÜM",
+  "video.modern": "ÇAĞDAŞ",
+  "video.retro": "KLASİK",
+  "video.lookHelp": "Tam çözünürlükte pürüzsüz grafikler veya aynı aydınlatmaya sahip iri pikseller seç.",
+  "video.tilt": "MİNYATÜR EFEKTİ",
+  "video.tiltHelp": "YÜKSEK kalitede yakın ve uzak kenarları yumuşatır.",
   "polish.twinTrouble": "Çifte bela!",
   "polish.twinRevive": "Geri döndük!",
   "polish.twinEvolve": "İkiz evrimi!",

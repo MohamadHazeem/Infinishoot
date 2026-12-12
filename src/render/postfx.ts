@@ -19,11 +19,11 @@ export const postfxTuning = {
   /** Heat shimmer amplitude in internal pixels. */
   heatPx: 0.9,
   /** Bloom: brightness threshold, soft knee and strength multiplier (times the GLOW setting). */
-  bloomThreshold: 0.35,
+  bloomThreshold: 0.42,
   bloomKnee: 0.2,
-  bloomStrength: 1.1,
+  bloomStrength: 1.35,
   /** Night vignette strength. */
-  nightVignette: 0.45,
+  nightVignette: 0.24,
   /** How fast the grade eases to a new area (per second). */
   gradeSpeed: 1.5,
 };
@@ -102,18 +102,34 @@ void main() {
 }
 `;
 
-/** Bright pass + 2x2 box downsample into the half-resolution bloom target. */
-export const brightFrag = /* glsl */ `
-uniform sampler2D tScene;
-uniform vec2 uTexel; // scene texel
+// Shared by the WebGL extraction pass and WebGPU's inline light filter.
+// Opposed depth samples cancel the slope of a plane. The finite range rejects
+// silhouettes far in front of the receiver.
+const screenLight = /* glsl */ `
 uniform float uThreshold;
 uniform float uKnee;
-in vec2 vUv;
-layout(location = 0) out vec4 outColor;
-vec3 pick(vec2 o) {
+uniform float uRadius;
+float viewZ(vec2 p) {
+  float d = texture(tDepth, p).r;
+  return uNearFar.x * uNearFar.y / (uNearFar.y - d * (uNearFar.y - uNearFar.x));
+}
+float occlusion(vec2 uv, float z, vec2 delta) {
+  float a = z - viewZ(uv + delta);
+  float b = z - viewZ(uv - delta);
+  float gap = max(abs(a), abs(b));
+  return smoothstep(0.04, 0.42, a + b) * (1.0 - smoothstep(0.88, 2.3, gap));
+}
+float obscuranceAt(vec2 uv) {
+  float z = viewZ(uv);
+  vec2 r = uTexel * clamp(uRadius / z, 3.0, 24.0);
+  float a = occlusion(uv, z, r * vec2(0.45,0.0)) + occlusion(uv, z, r * vec2(0.0,0.45));
+  a += occlusion(uv, z, r * vec2(0.71,0.71)) + occlusion(uv, z, r * vec2(0.71,-0.71));
+  return a * 0.25;
+}
+vec3 pick(vec2 uv, vec2 o) {
   // Alpha is the glow mask (src/render/retroMaterial.ts): only self-lit pixels bloom,
   // so bright sand and snow stay crisp while bullets, lava, flashes and eyes glow.
-  vec4 t = texture(tScene, vUv + o * uTexel);
+  vec4 t = texture(tScene, uv + o * uTexel);
   vec3 c = t.rgb * clamp(t.a, 0.0, 1.0);
   float b = max(c.r, max(c.g, c.b));
   float soft = clamp(b - uThreshold + uKnee, 0.0, 2.0 * uKnee);
@@ -121,9 +137,24 @@ vec3 pick(vec2 o) {
   float w = max(soft, b - uThreshold) / max(b, 1e-4);
   return c * w;
 }
+`;
+
+/** Half-resolution radiant energy in RGB and obscurance in alpha. */
+export const brightFrag = /* glsl */ `
+uniform sampler2D tScene;
+uniform vec2 uTexel;
+uniform sampler2D tDepth;
+uniform vec2 uNearFar;
+uniform float uAO;
+in vec2 vUv;
+layout(location = 0) out vec4 outColor;
+${screenLight}
 void main() {
-  vec3 c = pick(vec2(-0.5, -0.5)) + pick(vec2(0.5, -0.5)) + pick(vec2(-0.5, 0.5)) + pick(vec2(0.5, 0.5));
-  outColor = vec4(c * 0.25, 1.0);
+  vec3 c = pick(vUv, vec2(-0.5, -0.5)) + pick(vUv, vec2(0.5, -0.5))
+         + pick(vUv, vec2(-0.5, 0.5)) + pick(vUv, vec2(0.5, 0.5));
+  float obscurance = 0.0;
+  if (uAO > 0.0) obscurance = obscuranceAt(vUv);
+  outColor = vec4(c * 0.25, obscurance);
 }
 `;
 
@@ -134,10 +165,10 @@ uniform vec2 uDir; // texel step along the blur axis
 in vec2 vUv;
 layout(location = 0) out vec4 outColor;
 void main() {
-  vec3 c = texture(tSrc, vUv).rgb * 0.227027;
-  c += (texture(tSrc, vUv + uDir * 1.384615).rgb + texture(tSrc, vUv - uDir * 1.384615).rgb) * 0.316216;
-  c += (texture(tSrc, vUv + uDir * 3.230769).rgb + texture(tSrc, vUv - uDir * 3.230769).rgb) * 0.070270;
-  outColor = vec4(c, 1.0);
+  vec4 c = texture(tSrc, vUv) * 0.227027;
+  c += (texture(tSrc, vUv + uDir * 1.384615) + texture(tSrc, vUv - uDir * 1.384615)) * 0.316216;
+  c += (texture(tSrc, vUv + uDir * 3.230769) + texture(tSrc, vUv - uDir * 3.230769)) * 0.070270;
+  outColor = c;
 }
 `;
 
@@ -146,8 +177,14 @@ export const compositeFrag = /* glsl */ `
 #define MAX_WAVES ${MAX_WAVES}
 #define MAX_HEAT ${MAX_HEAT}
 uniform sampler2D tScene;
+#ifndef V3_INLINE_LIGHT
 uniform sampler2D tBloom;
+#endif
 uniform float uBits;
+uniform float uAO;
+uniform float uFocus;
+uniform float uAA;
+uniform float uExposure;
 uniform float uDither;
 uniform float uSaturation;
 uniform float uGlow;
@@ -170,6 +207,66 @@ uniform float uNight;
 in vec2 vUv;
 layout(location = 0) out vec4 outColor;
 ${GFX_POST_GLSL}
+
+#ifdef V3_INLINE_LIGHT
+${screenLight}
+// WebGPU on tile GPUs pays heavily for reopening attachments. Gather the
+// emissive signal on two rotated squares and a wider cross in the resolve.
+vec4 gatherLight(vec2 uv) {
+  float r = max(1.0, 1.0 / (uTexel.y * 620.0));
+  vec3 glow = pick(uv, vec2(0.0)) * 0.12;
+  vec2 a = r * vec2(1.5, 1.5);
+  vec2 b = vec2(a.x, -a.y);
+  glow += (pick(uv,a) + pick(uv,-a) + pick(uv,b) + pick(uv,-b)) * 0.10;
+  a = r * vec2(3.5, 0.5);
+  b = vec2(a.y, -a.x);
+  glow += (pick(uv,a) + pick(uv,-a) + pick(uv,b) + pick(uv,-b)) * 0.08;
+  a = r * vec2(3.5, 4.5);
+  b = vec2(a.y, -a.x);
+  glow += (pick(uv,a) + pick(uv,-a) + pick(uv,b) + pick(uv,-b)) * 0.04;
+  float ao = 0.0;
+  if (uAO > 0.0) ao = obscuranceAt(uv);
+  return vec4(glow, ao);
+}
+#endif
+
+// ACES fitted RRT + ODT. Matrices are expressed as rows for the TSL backend.
+vec3 filmic(vec3 rgb) {
+  vec3 x = max(rgb, vec3(0.0)) * uExposure;
+  vec3 v = vec3(dot(x, vec3(0.59719,0.35458,0.04823)),
+                dot(x, vec3(0.07600,0.90834,0.01566)),
+                dot(x, vec3(0.02840,0.13383,0.83777)));
+  vec3 a = v * (v + 0.0245786) - 0.000090537;
+  vec3 b = v * (0.983729 * v + 0.432951) + 0.238081;
+  vec3 t = a / b;
+  vec3 color = vec3(dot(t, vec3(1.60475,-0.53108,-0.07367)),
+                    dot(t, vec3(-0.10208,1.10813,-0.00605)),
+                    dot(t, vec3(-0.00327,-0.07276,1.07602)));
+  color = clamp(color, 0.0, 1.0);
+  return mix(12.92 * color, 1.055 * pow(color, vec3(0.416667)) - 0.055, step(vec3(0.0031308), color));
+}
+
+// Directional FXAA in perceptual luminance. Early out on flat colours and
+// retain the centre on isolated high-contrast details (eyes, narrow ink).
+float lum(vec3 c) { return sqrt(max(0.0, dot(c, vec3(0.299,0.587,0.114)))); }
+vec3 antialias(vec2 uv, vec3 center) {
+  float nw = lum(texture(tScene, uv + uTexel * vec2(-1.0,1.0)).rgb);
+  float ne = lum(texture(tScene, uv + uTexel).rgb);
+  float sw = lum(texture(tScene, uv - uTexel).rgb);
+  float se = lum(texture(tScene, uv + uTexel * vec2(1.0,-1.0)).rgb);
+  float mid = lum(center);
+  float lo = min(mid, min(min(nw, ne), min(sw, se)));
+  float hi = max(mid, max(max(nw, ne), max(sw, se)));
+  if (hi - lo < max(0.045, hi * 0.105)) return center;
+  vec2 axis = vec2(sw + se - nw - ne, nw + sw - ne - se);
+  float damp = max(0.0078, (nw + ne + sw + se) * 0.03125);
+  vec2 dir = uTexel * clamp(axis / (min(abs(axis.x),abs(axis.y)) + damp), -5.0, 5.0);
+  vec3 inner = (texture(tScene,uv - dir * 0.16667).rgb + texture(tScene,uv + dir * 0.16667).rgb) * 0.5;
+  vec3 edge = inner * 0.5 + (texture(tScene,uv - dir * 0.5).rgb + texture(tScene,uv + dir * 0.5).rgb) * 0.25;
+  float l = lum(edge);
+  if (l < lo || l > hi) return inner;
+  return mix(center, edge, 0.83);
+}
 
 float bayer4(vec2 p) {
   ivec2 i = ivec2(mod(p, 4.0));
@@ -212,9 +309,27 @@ void main() {
   }
   uv += off;
 
-  vec3 col = texture(tScene, uv).rgb;
-  if (uGlowMode == 2) {
-    col += texture(tBloom, uv).rgb * uGlow;
+  vec4 src = texture(tScene, uv);
+  vec3 col = src.rgb;
+  if (uAA > 0.0) col = antialias(uv, col);
+  if (uFocus > 0.0 && abs(uv.y - 0.5) > 0.30) {
+    float edge = smoothstep(0.30, 0.50, abs(uv.y - 0.5));
+    float coc = smoothstep(0.06, 0.22, abs(1.0 - uFocus * gfxInvDepth(uv)));
+    float k = edge * coc * (1.0 - clamp(src.a, 0.0, 1.0));
+    vec2 d = vec2(1.0 / uAspect, 1.0) * (0.00065 + k * 0.0017);
+    vec2 e = vec2(d.x, -d.y);
+    vec3 blur = texture(tScene, uv + d).rgb + texture(tScene, uv - d).rgb
+              + texture(tScene, uv + e).rgb + texture(tScene, uv - e).rgb;
+    col = mix(col, blur * 0.25, k * 0.65);
+  }
+  if (uGlowMode == 2 || uAO > 0.0) {
+    #ifdef V3_INLINE_LIGHT
+      vec4 light = gatherLight(uv);
+    #else
+      vec4 light = texture(tBloom, uv);
+    #endif
+    col *= 1.0 - uAO * light.a * (1.0 - clamp(src.a, 0.0, 1.0));
+    col += light.rgb * uGlow;
   } else if (uGlowMode == 1) {
     // Cheap glow: bright neighbours at three radii bleed into this pixel.
     vec3 g = bright(uv, vec2(2.0, 0.0)) + bright(uv, vec2(-2.0, 0.0)) + bright(uv, vec2(0.0, 2.0)) + bright(uv, vec2(0.0, -2.0));
@@ -222,19 +337,20 @@ void main() {
     g += 0.4 * (bright(uv, vec2(5.0, 0.0)) + bright(uv, vec2(-5.0, 0.0)) + bright(uv, vec2(0.0, 5.0)) + bright(uv, vec2(0.0, -5.0)));
     col += g * uGlow * 0.45;
   }
+  col = filmic(col);
   // Grade: lift / gamma / gain per area.
   col = max(uGain * (col + uLift * (1.0 - col)), 0.0);
   col = pow(col, 1.0 / uGamma);
   float luma = dot(col, vec3(0.299, 0.587, 0.114));
   col = clamp(mix(vec3(luma), col, uSaturation), 0.0, 1.0);
-  if (uNight > 0.0) {
-    vec2 d = vUv - 0.5;
-    col *= 1.0 - uNight * pow(clamp(dot(d * vec2(uAspect * 0.75, 1.0), d * vec2(uAspect * 0.75, 1.0)) * 2.6, 0.0, 1.0), 1.5);
-  }
+  vec2 corner = vUv - 0.5;
+  col *= 1.0 - (0.12 + uNight * 0.58) * smoothstep(0.04, 0.57, dot(corner,corner));
   col = gfxPost(col, uv, uTexel, uAspect); // graphics lane: ink, speed lines, impact frames, light shafts
-  float levels = exp2(uBits) - 1.0;
-  col += bayer4(gl_FragCoord.xy) * uDither / levels;
-  col = floor(col * levels + 0.5) / levels;
+  if (uBits < 8.0 || uDither > 0.0) {
+    float levels = exp2(uBits) - 1.0;
+    col += bayer4(gl_FragCoord.xy) * uDither / levels;
+    col = floor(col * levels + 0.5) / levels;
+  }
   if (uCrt > 0.0) {
     // Every other line a little darker, plus a soft vignette.
     col *= 1.0 - uCrt * 0.22 * step(1.0, mod(gl_FragCoord.y, 2.0));

@@ -24,6 +24,12 @@ import { spectateAr } from '../game/spectateStrings';
 import type { en } from './en';
 /** Gamer-friendly Modern Standard Arabic. Preserve every ⟪parameter⟫. */
 export const ar = {
+  "video.look": "المظهر",
+  "video.modern": "حديث",
+  "video.retro": "كلاسيكي",
+  "video.lookHelp": "اختر رسومات سلسة بدقة كاملة أو بكسلات كبيرة بإضاءة مماثلة.",
+  "video.tilt": "عزل الأطراف",
+  "video.tiltHelp": "يضفي ضبابية خفيفة على الحافتين القريبة والبعيدة عند اختيار الجودة العالية.",
   "polish.twinTrouble": "المتاعب مضاعفة!",
   "polish.twinRevive": "لقد عدنا!",
   "polish.twinEvolve": "تطوّر التوأم!",

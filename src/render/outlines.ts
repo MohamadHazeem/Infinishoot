@@ -17,8 +17,8 @@ import { retroGlobals } from './retroMaterial';
  */
 export const outlineTuning = {
   /** Line width in internal pixels at 270p (scaled with the resolution). */
-  px: 1,
-  elitePx: 1.75,
+  px: 0.55,
+  elitePx: 0.95,
   color: new THREE.Color('#1a1c2c'),
   eliteColor: new THREE.Color('#ffcd75'),
   /** Instance scale from which an enemy counts as an elite (elites are 1.6x). */
@@ -27,7 +27,7 @@ export const outlineTuning = {
   minPartRadius: 0.12,
   /** Night outline colour and how far plain outlines move toward it at full night (0 = stay dark). */
   nightColor: new THREE.Color('#94b0c2'),
-  night: 0.75,
+  night: 0.36,
 };
 
 const uniforms = {
@@ -76,7 +76,7 @@ void main() {
   vec4 wp = m * vec4(position, 1.0);
   vec3 n = normalize(mat3(m) * normal);
   vec4 mv = viewMatrix * wp;
-  vFog = smoothstep(uFogNear, uFogFar, -mv.z);
+  vFog = smoothstep(uFogNear, uFogFar - 23.0 * smoothstep(33.0,70.0,uFogFar), -mv.z);
   vec4 clip = projectionMatrix * mv;
   if (uSnapPx > 0.0 && clip.w > 0.0) {
     vec2 grid = uSnapRes * 0.5 / uSnapPx;
@@ -95,7 +95,7 @@ in vec3 vCol;
 in float vFog;
 layout(location = 0) out vec4 outColor;
 void main() {
-  outColor = vec4(mix(vCol, uFogColor, vFog), 1.0);
+  outColor = vec4(mix(vCol * vCol, uFogColor * uFogColor, vFog), 0.0);
 }
 `;
 
@@ -135,12 +135,12 @@ const instancedHullColor = hullMaterial(true);
 const done = new WeakSet<object>();
 
 /** Turn outlines on or off and size them for the internal resolution. */
-export function setOutlines(on: boolean, internalHeight: number): void {
+export function setOutlines(on: boolean, internalHeight: number, retro = false): void {
   instancedHull.visible = instancedHullColor.visible = on;
   outlineState.on = on;
   const k = Math.max(1, internalHeight / 270) * outlineStyle.scale;
-  uniforms.uOutlinePx.value = outlineTuning.px * k;
-  uniforms.uElitePx.value = outlineTuning.elitePx * k;
+  uniforms.uOutlinePx.value = (retro ? 1 : outlineTuning.px) * k;
+  uniforms.uElitePx.value = (retro ? 1.75 : outlineTuning.elitePx) * k;
   uniforms.uEliteScale.value = outlineTuning.eliteScale;
   uniforms.uNightOutline.value = outlineTuning.night;
 }
@@ -152,8 +152,23 @@ export function outlineInstanced(mesh: THREE.InstancedMesh): boolean {
   const geo = mesh.geometry;
   const mat = mesh.material;
   if (Array.isArray(mat) || geo.groups.length > 0 || !geo.attributes.instanceFlash || !geo.attributes.normal) return false;
+  mesh.castShadow = true; // The directional map is only active on HIGH.
+  if (mat.userData.v3?.outline === false) return false;
   geo.addGroup(0, Infinity, 0);
   geo.addGroup(0, geo.userData.modelOutlineCount ?? Infinity, 1);
   mesh.material = [mat, mesh.instanceColor ? instancedHullColor : instancedHull];
+  // Three submits every material group to its depth pass. Only the first
+  // group contains real geometry. Don't pay twice for each shadow caster.
+  const hull = geo.groups[1];
+  const before = mesh.onBeforeShadow, after = mesh.onAfterShadow;
+  let count = 0;
+  mesh.onBeforeShadow = function (renderer, object, camera, light, geometry, depth, group) {
+    before.call(this, renderer, object, camera, light, geometry, depth, group);
+    if (Object.is(group, hull)) { count = hull.count; hull.count = 0; }
+  };
+  mesh.onAfterShadow = function (renderer, object, camera, light, geometry, depth, group) {
+    if (Object.is(group, hull)) hull.count = count;
+    after.call(this, renderer, object, camera, light, geometry, depth, group);
+  };
   return true;
 }

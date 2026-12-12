@@ -21,6 +21,12 @@ import { tips2En } from './tips2';
 import { spectateEn } from '../game/spectateStrings';
 /** English base catalog. Keys stay stable when copy changes. See CONTRIBUTING.md. */
 export const en = {
+  "video.look": "LOOK",
+  "video.modern": "MODERN",
+  "video.retro": "RETRO",
+  "video.lookHelp": "Choose smooth full-resolution graphics or a chunky pixel look with the same lighting.",
+  "video.tilt": "TILT SHIFT",
+  "video.tiltHelp": "Softens the far and near edges on HIGH quality.",
   "polish.twinTrouble": "Double trouble!",
   "polish.twinRevive": "We're back!",
   "polish.twinEvolve": "Twin evolution!",

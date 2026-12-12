@@ -2,12 +2,17 @@ import * as THREE from 'three';
 import { biomeForStage, type BiomeDef } from '../data/biomes';
 import { retroGlobals } from './retroMaterial';
 import { mixGrade, NEUTRAL_GRADE, postfx, setGradeTarget, type Grade } from './postfx';
-import { SUNSET_GRADE, sunsetWeights, timeOfDay } from './sky';
+import { skyTuning, SUNSET_GRADE, sunsetWeights, timeOfDay } from './sky';
+
+// The linear depth fog and horizon replace the full-screen additive sky wash.
+// Keep the existing cloud, shaft and reflection passes.
+skyTuning.hazeDay = skyTuning.hazeSunset = skyTuning.hazeNight = 0;
 
 let current: BiomeDef | null = null;
 let dayK = 0;
-const SUN_DAY = new THREE.Vector3(0.45, 0.8, 0.4).normalize();
-const SUN_DUSK = new THREE.Vector3(0.85, 0.32, 0.42).normalize();
+export const daylight = { dusk: 0 };
+const SUN_DAY = new THREE.Vector3(0.62, 0.79, -0.44).normalize();
+const SUN_DUSK = new THREE.Vector3(0.84, 0.39, -0.43).normalize();
 const tmp2 = new THREE.Color();
 const todOut = { sun: retroGlobals.uSunColor.value, sky: retroGlobals.uSkyColor.value, ground: retroGlobals.uGroundColor.value, fog: retroGlobals.uFogColor.value };
 
@@ -26,7 +31,7 @@ export const nightTuning = {
   fog: new THREE.Color('#141833'),
   /** How much of the biome's own day colours mixes into the night. */
   biomeTint: 0.12,
-  moonDir: new THREE.Vector3(-0.35, 0.85, 0.4).normalize(),
+  moonDir: new THREE.Vector3(-0.55, 0.78, -0.42).normalize(),
 };
 
 /**
@@ -62,6 +67,7 @@ const sunsetGraded: Grade = { lift: [0, 0, 0], gamma: [1, 1, 1], gain: [1, 1, 1]
 /** Set the shared light and fog uniforms for a biome (every retro material follows). */
 export function applyBiomeLook(b: BiomeDef): void {
   current = b;
+  retroGlobals.uMagma.value = b.id === 'magma' ? 1 : 0;
   if (b.eyeColor) retroGlobals.uEyeColor.value.set(b.eyeColor);
   else retroGlobals.uEyeColor.value.copy(DEFAULT_EYES);
   applyTimeOfDay(0);
@@ -101,8 +107,9 @@ export function applyTimeOfDay(k: number): void {
     retroGlobals.uSunDir.value.lerp(N.moonDir, n).normalize();
   }
   retroGlobals.uNight.value = n;
-  mixGrade(b.grade ?? BIOME_GRADES[b.id] ?? NEUTRAL_GRADE, SUNSET_GRADE, sunsetWeights(k).dusk * 0.85, sunsetGraded);
-  setGradeTarget(mixGrade(sunsetGraded, NIGHT_GRADE, n, graded));
+  daylight.dusk = sunsetWeights(k).dusk;
+  mixGrade(b.grade ?? BIOME_GRADES[b.id] ?? NEUTRAL_GRADE, SUNSET_GRADE, daylight.dusk * 0.85, sunsetGraded);
+  setGradeTarget(mixGrade(sunsetGraded, NIGHT_GRADE, n * 0.65, graded));
 }
 
 /** Re-apply the current time of day (after the night factor changed). */

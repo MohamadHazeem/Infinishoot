@@ -20,8 +20,8 @@ const FLASH_CAP = 64;
 
 export const lightTuning = {
   /** Light strength by day and at night (lights matter much more in the dark). */
-  dayScale: 0.55,
-  nightScale: 1.15,
+  dayScale: 0.94,
+  nightScale: 1.38,
   /** Small-light grid cell size (m): bullets in one cell share one light. */
   cell: 5,
   /** Lights further than this from the view focus are ignored (m, scaled by zoom). */
@@ -36,7 +36,7 @@ export const lightUniforms = {
   uLightCol: { value: new Float32Array(MAX_LIGHTS * 4) }, // rgb * intensity, unused
   uLightCount: { value: 0 },
   /** Cap on the summed light at one point (a hue-keeping clamp). */
-  uLightMax: { value: 0.9 },
+  uLightMax: { value: 1.65 },
 };
 
 export class LightPicker {

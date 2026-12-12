@@ -49,6 +49,8 @@ export interface Settings extends DisplayOptions {
   captions: boolean;
   /** Screen-edge arrows toward off-screen threat sounds. */
   soundArrows: boolean;
+  videoLook: 'MODERN' | 'RETRO';
+  tiltShift: boolean;
   retro: number;
   shake: number;
   beatCombat: boolean;
@@ -190,6 +192,8 @@ export const SETTINGS_DEFAULTS: Readonly<Settings> = {
   voiceVolume: 0.8,
   captions: false,
   soundArrows: false,
+  videoLook: 'MODERN',
+  tiltShift: true,
   retro: 0.5,
   shake: 1,
   beatCombat: true,
@@ -211,7 +215,7 @@ export const SETTINGS_DEFAULTS: Readonly<Settings> = {
   renderer: 'auto',
   quality: 1,
   graphics: AUTO,
-  dynamicShadows: false,
+  dynamicShadows: true,
   distortion: true,
   nightStages: true,
   loadout: { ...DEFAULT_LOADOUT },
@@ -262,6 +266,8 @@ export const SETTINGS_DEFAULTS: Readonly<Settings> = {
   teamRadio: false,
 };
 export const settings: Settings = loadJson<Settings>(KEY, { ...SETTINGS_DEFAULTS, loadout: { ...DEFAULT_LOADOUT } });
+settings.videoLook = settings.videoLook === 'RETRO' ? 'RETRO' : 'MODERN';
+settings.tiltShift = settings.tiltShift !== false;
 settings.renderer = rendererPreference(settings.renderer);
 if (!Object.hasOwn(COLORBLIND_MATRICES, settings.colorblindMode)) settings.colorblindMode = 'off';
 settings.difficulty = savedDifficulty(settings.difficulty);
@@ -320,8 +326,12 @@ let governor: QualityGovernor | null = null;
 export function applyQualityLevel(level: number, auto: boolean): void {
   setRenderQuality(level, auto);
   const q = renderQuality;
-  const resolution = Math.round(q.resolution * settings.resolutionScale / 100);
-  if (postSettings.resolution !== resolution) {
+  const legacy = settings.videoLook === 'RETRO';
+  const resolution = legacy || q.level === 0 ? Math.round(q.resolution * settings.resolutionScale / 100) : 0;
+  const scale = q.scale * settings.resolutionScale / 100;
+  if (postSettings.resolution !== resolution || postSettings.scale !== scale || postSettings.retro !== legacy) {
+    postSettings.retro = legacy;
+    postSettings.scale = scale;
     postSettings.resolution = resolution;
     window.dispatchEvent(new Event('resize'));
   }
@@ -364,7 +374,8 @@ export function applySettings(): void {
   voiceSettings.heroVoices = settings.heroVoices !== false;
   crowdSettings.enabled = settings.crowd !== false;
   radioSettings.enabled = settings.radioDj !== false;
-  applyRetroStrength(settings.retro);
+  applyRetroStrength(settings.videoLook === 'RETRO' ? settings.retro : 0);
+  postSettings.tiltShift = settings.tiltShift && !settings.reduceScreenEffects;
   juiceTuning.shakeScale = settings.reduceScreenEffects ? 0 : settings.shake;
   postSettings.glow = settings.glow;
   postSettings.crt = settings.crt ? 1 : 0;

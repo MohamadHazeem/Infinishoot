@@ -2,6 +2,12 @@ import type { en } from './en';
 
 /** de glossary: Anrede = du; Run = run; Abschnitt = stage; Level = level; Boss = boss; Elite = elite; Sprint = dash; Parade = parry; Kombo = combo; Abschluss/LEEREN = clear; Set-Bonus = set bonus; Mod = Mod; Relikt = relic; Ausrüstung = loadout; Linksklick/Rechtsklick (LMT/RMT) = left/right click; Spezial = special; Ulti = ultimate; Schaden verursachen = deal damage; Railkanone = railgun; Mech = mech; Rückspulen = rewind; Letzte Chance = last stand; Aufstieg = ascension; Zahnrad = gear. */
 export const de = {
+  "video.look": "GRAFIKSTIL",
+  "video.modern": "MODERNER STIL",
+  "video.retro": "RETROSTIL",
+  "video.lookHelp": "Wähle flüssige Grafik in voller Auflösung oder grobe Pixel mit derselben Beleuchtung.",
+  "video.tilt": "MINIATUREFFEKT",
+  "video.tiltHelp": "Zeichnet bei Qualität HOCH die nahen und fernen Bildränder weich.",
   "polish.twinTrouble": "Doppelter Ärger!",
   "polish.twinRevive": "Wir sind zurück!",
   "polish.twinEvolve": "Zwillings-Evolution!",

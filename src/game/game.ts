@@ -85,6 +85,7 @@ import { PickupType, type Collector } from './pickups';
 import { Portal } from './portal';
 import { markSeen, save, unlockedWeapons } from './save';
 import { access, settings, saveSettings } from './settings';
+import { registerVideoRows } from '../render/v3Video';
 import { Vfx } from './vfx';
 import { type WeaponCtx } from './weapons';
 import { Ambience } from './ambience';
@@ -1195,6 +1196,7 @@ export class Game implements HeroWorld {
       cine: (kind, hero, x, z, data) => this.onCine(kind, hero, x, z, data),
       listener: () => this.heroes[this.local]?.player ?? { x: 0, z: 0 },
     });
+    registerVideoRows();
     this.screens = new Screens(hudRoot, {
       lastModHit: () => this.hero.synergy.lastModHit,
       buildStats: (mods) => {

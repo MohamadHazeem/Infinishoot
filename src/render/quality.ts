@@ -12,7 +12,9 @@ import { displayState } from '../platform/display';
 
 export interface QualityLevel {
   name: string;
-  /** Internal vertical resolution (the low-res render target). */
+  /** Fraction of the viewport height for MODERN. POTATO uses a fixed target. */
+  scale: number;
+  /** Vertical resolution for RETRO and the fixed POTATO fallback. */
   resolution: number;
   /** Dynamic point lights evaluated per frame (max MAX_LIGHTS). */
   lights: number;
@@ -33,11 +35,11 @@ export interface QualityLevel {
 }
 
 export const QUALITY_LEVELS: readonly QualityLevel[] = [
-  { name: 'POTATO', resolution: 216, lights: 0, glow: 0, distortion: false, outlines: false, particles: 0.12, ambience: 0, streaks: false, worldEffects: false },
-  { name: 'LOW', resolution: 216, lights: 2, glow: 0, distortion: false, outlines: false, particles: 0.3, ambience: 0.2, streaks: false, worldEffects: false },
-  { name: 'LOW+', resolution: 240, lights: 6, glow: 1, distortion: true, outlines: true, particles: 0.75, ambience: 0.6, streaks: true, worldEffects: true },
-  { name: 'MEDIUM', resolution: 270, lights: 10, glow: 2, distortion: true, outlines: true, particles: 1, ambience: 1, streaks: true, worldEffects: true },
-  { name: 'HIGH', resolution: 360, lights: 16, glow: 2, distortion: true, outlines: true, particles: 1, ambience: 1, streaks: true, worldEffects: true },
+  { name: 'POTATO', scale: 0.3, resolution: 216, lights: 0, glow: 0, distortion: false, outlines: false, particles: 0.12, ambience: 0, streaks: false, worldEffects: false },
+  { name: 'LOW', scale: 0.6, resolution: 216, lights: 2, glow: 0, distortion: false, outlines: false, particles: 0.3, ambience: 0.2, streaks: false, worldEffects: false },
+  { name: 'LOW+', scale: 0.7, resolution: 240, lights: 6, glow: 1, distortion: true, outlines: true, particles: 0.75, ambience: 0.6, streaks: true, worldEffects: true },
+  { name: 'MEDIUM', scale: 0.82, resolution: 270, lights: 10, glow: 2, distortion: true, outlines: true, particles: 1, ambience: 1, streaks: true, worldEffects: true },
+  { name: 'HIGH', scale: 1, resolution: 360, lights: 16, glow: 2, distortion: true, outlines: true, particles: 1, ambience: 1, streaks: true, worldEffects: true },
 ];
 
 /** Settings quality 0 / 1 / 2 (low / medium / high) to a ladder rung. 3 is AUTO. */
@@ -45,8 +47,8 @@ export const MANUAL_LEVELS = [1, 3, 4];
 export const AUTO = 3;
 /** Appended setting value: existing saves retain their preset. */
 export const POTATO = 4;
-/** Start conservatively: avoid compiling expensive shaders before the first frame. */
-export const AUTO_START = 1;
+/** Desktop opens at native resolution. Mobile selects POTATO in applySettings. */
+export const AUTO_START = 4;
 
 /** Resolve a persisted preset without changing the meaning of old saves. */
 export function qualitySettingLevel(value: number): number {

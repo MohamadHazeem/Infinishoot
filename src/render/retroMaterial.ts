@@ -4,23 +4,18 @@ import { shadowUniforms, shadowFragment } from './shadows';
 import { lightUniforms, MAX_LIGHTS } from './lights';
 
 /**
- * Retro (late-90s console) material.
- *  - Per-vertex hemisphere + sun lighting (Gouraud), optional cel banding
- *  - Vertex snapping to the low-res pixel grid (PS1 wobble)
- *  - Blend between perspective-correct and affine texture mapping (uv*w trick;
- *    WebGL2 has no `noperspective`)
- *  - Nearest-filtered textures, vertex colours, instancing, sky-tinted fog
- *  - Up to MAX_LIGHTS dynamic point lights (src/render/lights.ts), evaluated per
- *    pixel at the low internal resolution and banded like the cel shading
- *  - Night eyes: on instance-flash meshes (enemies) pure-white vertex colours glow
+ * Shared linear-light material. Authored colours stay sRGB, including instance
+ * and vertex paint. Only the final composite applies the display transform.
+ * Optional PS1 vertex snapping and affine UVs reuse the same light model.
  *
  * Global look settings live in `retroGlobals`; every retro material shares
  * those uniform objects, so changing a value updates the whole scene.
  */
 export const retroGlobals = {
+  uRetro: { value: false },
   uSnapRes: { value: new THREE.Vector2(480, 270) },
-  uSnapPx: { value: 0.5 }, // snap grid size in internal pixels, 0 = off
-  uAffine: { value: 0.5 }, // 0 = perspective correct, 1 = full affine
+  uSnapPx: { value: 0 }, // snap grid size in internal pixels, 0 = off
+  uAffine: { value: 0 }, // 0 = perspective correct, 1 = full affine
   uSunDir: { value: new THREE.Vector3(0.45, 0.8, 0.4).normalize() },
   uSunColor: { value: new THREE.Color(0.72, 0.66, 0.52) },
   uSkyColor: { value: new THREE.Color(0.5, 0.56, 0.78) },
@@ -38,6 +33,7 @@ export const retroGlobals = {
   uTime: { value: 0 },
   /** 0..1 night: enemy eyes (white vertex colours on instance-flash meshes) glow, faint self-glow dims. */
   uNight: { value: 0 },
+  uMagma: { value: 0 },
   uEyeColor: { value: new THREE.Color('#fff2a8') },
   /** Night readability (instance-flash meshes: enemies, barrels): moonlit rim strength, rim colour, and a floor on how dark lit colours get. */
   uNightRim: { value: 0.55 },
@@ -59,17 +55,19 @@ uniform float uSnapPx;
 in float partIndex;
 uniform mat4 uParts[RETRO_RIG_PARTS];
 #endif
-uniform vec3 uSunDir;
 uniform vec3 uSkyColor;
 uniform vec3 uGroundColor;
 uniform float uFogNear;
 uniform float uFogFar;
 uniform float uTime;
 uniform vec2 uUvScroll;
+uniform vec4 uV3Options;
+in float ao;
+in float wind;
+out float vOcclusion;
 
 out vec3 vColor;
 out vec3 vAmbient;
-out float vDiffuse;
 out float vFog;
 out vec2 vUvP;
 out vec3 vUvW; // uv * w, w  -> dividing per-fragment yields affine (screen-linear) UVs
@@ -94,12 +92,20 @@ void main() {
   #endif
 
   vec4 wp = m * vec4(position, 1.0);
-  vec3 n = normalize(mat3(m) * normal);
+  // Phase follows the world, so adjacent plants bend in the same gust.
+  if (uV3Options.x != 0.0) {
+    float phase = dot(wp.xz, vec2(0.55, 0.31)) + uTime * 2.3;
+    float gust = sin(phase) + 0.36 * sin(phase * 2.4 - uTime);
+    wp.xz += vec2(0.19, 0.085) * gust * wind * uV3Options.x;
+  }
+  vOcclusion = mix(1.0, clamp(ao, 0.0, 1.0), uV3Options.z);
+  // Inverse transpose for scaled (including instanced) rigid meshes.
+  vec3 scale2 = vec3(dot(m[0].xyz,m[0].xyz), dot(m[1].xyz,m[1].xyz), dot(m[2].xyz,m[2].xyz));
+  vec3 n = normalize(mat3(m) * (normal / max(scale2, vec3(0.00001))));
   vWorld = wp.xyz;
   vNormal = n;
 
   vAmbient = mix(uGroundColor, uSkyColor, n.y * 0.5 + 0.5);
-  vDiffuse = max(dot(n, uSunDir), 0.0);
 
   vColor = vec3(1.0);
   #ifdef USE_COLOR
@@ -113,7 +119,9 @@ void main() {
   vUvP = tuv;
 
   vec4 mv = viewMatrix * wp;
-  vFog = smoothstep(uFogNear, uFogFar, -mv.z);
+  // Normal weather uses a long aerial falloff. Preserve the event's close fog bank.
+  float endFog = uFogFar - 23.0 * smoothstep(33.0,70.0,uFogFar);
+  vFog = smoothstep(uFogNear, endFog, -mv.z);
 
   vec4 clip = projectionMatrix * mv;
   if (uSnapPx > 0.0 && clip.w > 0.0) {
@@ -129,6 +137,18 @@ const fragmentShader = /* glsl */ `
 ${shadowFragment}
 ${clusterShader}
 uniform vec3 uColor;
+uniform vec4 uV3Surface;
+uniform vec4 uV3Options;
+uniform vec3 uV3Emission;
+uniform vec4 uActorRim;
+uniform float uMagma;
+uniform bool uV3Active;
+in float vOcclusion;
+
+// Cubic sRGB EOTF approximation, with a linear toe for dark armour.
+vec3 linearPaint(vec3 rgb) {
+  return max(rgb / 12.92, rgb * (rgb * (rgb * 0.305306 + 0.682171) + 0.012523));
+}
 uniform float uAffine;
 uniform float uAlphaTest;
 uniform vec4 uFlash;
@@ -159,7 +179,6 @@ uniform vec3 uSunDir;
 
 in vec3 vColor;
 in vec3 vAmbient;
-in float vDiffuse;
 in float vFog;
 in vec2 vUvP;
 in vec3 vUvW;
@@ -173,27 +192,61 @@ layout(location = 0) out vec4 outColor;
 void main() {
   vec4 base = vec4(uColor * vColor, 1.0);
   #ifdef RETRO_MAP
+    // Legacy floors bake a nearly white checker into the vertex paint.
+    // Keep coloured accents, let continuous world-space lighting set value.
+    #ifdef USE_COLOR
+      if (!uV3Active && abs(vWorld.y) < 0.005 && vNormal.y > 0.999) {
+        float neutral = smoothstep(0.84, 0.90, min(vColor.r,min(vColor.g,vColor.b)));
+        vec3 ink = mix(vColor,vec3(0.975),neutral * 0.94);
+        float brush = texture(uCloudMap,vWorld.xz * 0.054).r;
+        base.rgb = uColor * ink * mix(vec3(0.78,0.89,1.06),vec3(1.2,1.10,0.90),brush);
+      }
+    #endif
     base *= texture(uMap, mix(vUvP, vUvW.xy / vUvW.z, uAffine));
+    if (base.a < uAlphaTest) discard;
   #endif
-  if (base.a < uAlphaTest) discard;
 
-  float d = vDiffuse;
-  if (uToonSteps > 0.5) {
-    // Soft-edged cel bands: chunky anime shading that still reads as lit.
-    float s = d * uToonSteps;
-    d = (floor(s) + smoothstep(0.5 - uCelSoft, 0.5 + uCelSoft, fract(s))) / uToonSteps;
+  base.rgb = linearPaint(base.rgb);
+  vec3 nrm = normalize(vNormal);
+  vec3 eyeDir = normalize(cameraPosition - vWorld);
+  float steps = uV3Options.y < 0.0 ? uToonSteps : uV3Options.y;
+  float d = max(0.0, dot(nrm, uSunDir));
+  if (steps > 0.5) {
+    float s = d * steps;
+    float band = (floor(s) + smoothstep(0.5 - uCelSoft, 0.5 + uCelSoft, fract(s))) / steps;
+    d = mix(d, band, uCelSoft < 0.08 ? 1.0 : 0.58);
   }
+  float sun = 1.0;
   if (uCloud.w > 0.0 && uUnlit < 0.99) {
     // Cloud shadows: the sun's light through a drifting noise layer projected from uCloudCut.z metres up.
     vec2 cp = vWorld.xz + (uCloudCut.z - vWorld.y) * uSunDir.xz / max(uSunDir.y, 0.25);
     float cn = texture(uCloudMap, cp * uCloud.z + uCloud.xy).r;
-    d *= 1.0 - uCloud.w * smoothstep(uCloudCut.x, uCloudCut.x + uCloudCut.y, cn);
+    // Dapple the penumbra with finer detail carried by the same wind.
+    float lace = texture(uCloudMap, (cp * uCloud.z + uCloud.xy) * 3.18).r;
+    float cover = mix(cn, lace, 0.37);
+    sun *= 1.0 - min(0.86, uCloud.w * 1.28) * smoothstep(uCloudCut.x - 0.10, uCloudCut.x + uCloudCut.y * 0.6, cover);
   }
-  d *= gfxSunShadow(vWorld, normalize(vNormal));
-  vec3 lit = base.rgb * (vAmbient + uSunColor * d);
+  if (uUnlit < 0.99) sun *= gfxSunShadow(vWorld, nrm);
+  // Warm key, cool skylight, a small wrapped bounce and a broad lacquer highlight.
+  float rough = uV3Surface.x;
+  float metal = uV3Surface.y;
+  vec3 key = uSunColor * vec3(1.92, 1.62, 1.36) * sun;
+  vec3 ambient = vAmbient * vec3(0.52, 0.62, 0.82);
+  vec3 lit = base.rgb * (ambient + key * d) * (1.0 - 0.46 * metal);
+  float ndh = max(dot(nrm, normalize(uSunDir + eyeDir)), 0.0);
+  float gloss = 1.0 - rough;
+  float spec = pow(ndh, 8.0 + gloss * gloss * 150.0) * smoothstep(0.0, 0.23, d);
+  vec3 f0 = mix(vec3(0.028), base.rgb, metal);
+  lit += key * f0 * (0.62 + gloss * 4.7) * spec;
+  float facing = max(0.0, dot(nrm, eyeDir));
+  float rim = 1.0 - smoothstep(0.04, 0.62, facing);
+  vec3 back = mix(vec3(1.0,0.76,0.45),vec3(0.30,0.66,1.0),uNight);
+  lit += rim * uV3Surface.z * (back * (0.24 + 0.8 * d) + f0 * metal);
+  // Explicit ink is also available to ordinary props without a hull draw.
+  lit *= 1.0 - uV3Options.w * 0.82 * (1.0 - smoothstep(0.07,0.19,facing));
+  lit *= vOcclusion;
   // Dynamic point lights: smooth falloff, half-wrapped Lambert, banded with the cel steps.
   if ((uLightCount > 0 || uCluster.w > 0.0) && uUnlit < 0.99) {
-    vec3 nrm = normalize(vNormal);
     vec3 dyn = vec3(0.0);
     vec4 ids = vec4(0.0);
     if (uCluster.w > 0.0) ids = clusterIds(vWorld.xz);
@@ -220,32 +273,54 @@ void main() {
       a *= a;
       float ndl = dot(nrm, dv) * inversesqrt(max(dd, 1e-4));
       a *= 0.4 + 0.6 * max(ndl, 0.0);
-      if (uToonSteps > 0.5) a = (floor(a * 4.0) + smoothstep(0.3, 0.7, fract(a * 4.0))) * 0.25;
+      a *= 0.55 + 0.45 * vOcclusion;
       dyn += rgb * a;
     }
     // Many overlapping lights saturate instead of blowing out to white (keeps the hue).
     float peak = max(dyn.r, max(dyn.g, dyn.b));
     dyn *= min(1.0, uLightMax / max(peak, 1e-4));
     // Mostly albedo-tinted, plus a little straight light so dark ground (ash, obsidian) still shows the pool.
-    lit += dyn * (base.rgb * 0.85 + 0.12);
+    #ifdef RETRO_INSTANCE_FLASH
+      // Keep the albedo of small enemies legible in a bright lantern pool.
+      // In particular their wings still need contrast against snow on LOW.
+      lit += dyn * (base.rgb * 0.79 + 0.048);
+    #else
+      lit += dyn * (base.rgb * 1.33 + 0.14);
+    #endif
   }
   // At night faint self-glow (water, ice, belts) dims; real glow (>= 0.5: lava, bullets, sparks) stays.
   float unlit = uUnlit < 0.5 ? uUnlit * (1.0 - 0.75 * uNight) : uUnlit;
-  vec3 col = mix(lit, base.rgb, unlit);
+  vec3 col = mix(lit, base.rgb * (1.0 + 1.05 * smoothstep(0.45,1.0,unlit)), unlit);
+  col += uV3Emission;
+  float ember = 0.0;
+  #ifdef RETRO_MAP
+    #ifdef USE_COLOR
+      // The original volcanic rock atlas paints orange fissures into dark ash.
+      if (!uV3Active && uMagma > 0.0 && abs(vWorld.y) < 0.005) {
+        ember = smoothstep(0.12,0.48,base.r - base.b);
+        col += vec3(3.6,0.62,0.05) * ember;
+      }
+    #endif
+  #endif
   #ifdef RETRO_INSTANCE_FLASH
     // Night: enemies keep a floor of their own colour and a hard moonlit rim, so dark
     // (veteran) bodies still read against dark ground.
     if (uNight > 0.0 && uUnlit < 0.5) {
       col = max(col, base.rgb * (uNightLift * uNight));
-      float rim = 1.0 - max(dot(normalize(vNormal), normalize(cameraPosition - vWorld)), 0.0);
-      col += uNightRimColor * (step(0.6, rim) * uNightRim * uNight);
+      float moonRim = 1.0 - facing;
+      col += uNightRimColor * (smoothstep(0.52, 0.87, moonRim) * uNightRim * uNight);
     }
   #endif
+  if (uActorRim.w > 0.0 && uUnlit < 0.5) {
+    float grazing = smoothstep(0.31, 0.80, 1.0 - facing);
+    col += base.rgb * (0.55 * facing * uActorRim.w);
+    col += uActorRim.rgb * (grazing * (0.58 + 0.67 * d) * uActorRim.w);
+  }
   col = mix(col, uFlash.rgb, uFlash.a);
   #ifdef RETRO_INSTANCE_FLASH
     col = mix(col, vFlash.rgb, vFlash.a);
   #endif
-  col = mix(col, uFogColor, vFog);
+  col = mix(col, linearPaint(uFogColor), vFog);
   #ifdef RETRO_INSTANCE_FLASH
     // Night: white eyes glow through the dark (and most of the fog).
     if (uNight > 0.0) {
@@ -269,13 +344,22 @@ void main() {
   #ifdef RETRO_EMISSIVE_ALPHA
     // Opaque materials write a glow mask into alpha for the bloom pass: self-lit
     // things (bullets, lava, sparks), hit flashes and night eyes glow; lit surfaces don't.
-    float glow = clamp((uUnlit - 0.45) * 1.8, 0.0, 1.0);
+    float glow = max(uV3Surface.w, max(uFlash.a, clamp((uUnlit - 0.45) * 1.8, 0.0, 1.0)));
+    glow = max(glow, ember);
     #ifdef RETRO_INSTANCE_FLASH
       glow = max(glow, vFlash.a * 0.6);
       glow = max(glow, step(2.9, vColor.r + vColor.g + vColor.b) * uNight);
     #endif
     outColor = vec4(col, glow * (1.0 - vFog));
   #else
+    #ifdef RETRO_MAP
+      // Soft decals were painted for display-space alpha. Compensate their
+      // translucent edge energy when compositing over a linear dark floor.
+      // Fully opaque sprites and explicit v3 radiance keep their full output.
+      if (!uV3Active && uUnlit > 0.95 && abs(nrm.y) > 0.98) {
+        col *= 0.12 + 0.88 * base.a * base.a;
+      }
+    #endif
     outColor = vec4(col, base.a);
   #endif
 }
@@ -300,6 +384,65 @@ export type RetroMaterial = THREE.ShaderMaterial & {
   uniforms: { uFlash: { value: THREE.Vector4 }; uColor: { value: THREE.Color } };
 };
 
+export interface V3Hints {
+  roughness?: number;
+  metal?: number;
+  emissive?: string;
+  emissiveIntensity?: number;
+  rim?: number;
+  outline?: boolean;
+  ao?: boolean;
+  wind?: number;
+  toon?: number;
+}
+
+// Only adapt legacy nearest-filtered canvas maps. Other lanes' authored
+// samplers, data textures and render targets retain their filter policy.
+const filtered = new WeakSet<THREE.Texture>();
+export function filterPaint(map: THREE.Texture, retro: boolean): void {
+  if (!(map as THREE.CanvasTexture).isCanvasTexture) return;
+  if (retro ? !filtered.has(map) : filtered.has(map)) return;
+  if (retro) {
+    filtered.delete(map);
+    map.minFilter = map.magFilter = THREE.NearestFilter;
+    map.generateMipmaps = false;
+  } else {
+    if (map.minFilter !== THREE.NearestFilter || map.magFilter !== THREE.NearestFilter || map.generateMipmaps) return;
+    filtered.add(map);
+    map.magFilter = THREE.LinearFilter;
+    map.minFilter = THREE.LinearMipmapLinearFilter;
+    map.generateMipmaps = true;
+  }
+  map.needsUpdate = true;
+}
+
+const limit = (v: number | undefined, fallback: number, max = 1) =>
+  Number.isFinite(v) ? Math.max(0, Math.min(max, v!)) : fallback;
+
+/** Read hints at submission time. Lanes attach them after factory creation and
+ * can animate intensity or change skins without invalidating a shader program. */
+export function syncV3Hints(this: THREE.ShaderMaterial): void {
+  const h = this.userData.v3 as V3Hints | undefined;
+  const u = this.uniforms;
+  if (u.uMap?.value) filterPaint(u.uMap.value, retroGlobals.uRetro.value);
+  if (!h && !u.uV3Active.value) return;
+  u.uV3Active.value = !!h;
+  const emission = u.uV3Emission.value as THREE.Color;
+  const intensity = h?.emissive ? limit(h.emissiveIntensity, 1, 16) : 0;
+  // Cache the decoded colour independently of intensity for pulsing lights.
+  const stored = u.uV3Paint;
+  if (intensity && h?.emissive) {
+    if (stored.value !== h.emissive) {
+      stored.value = h.emissive;
+      u.uV3Linear.value.set(h.emissive);
+      if (!THREE.ColorManagement.enabled) u.uV3Linear.value.convertSRGBToLinear();
+    }
+    emission.copy(u.uV3Linear.value).multiplyScalar(intensity);
+  } else emission.setRGB(0, 0, 0);
+  u.uV3Surface.value.set(limit(h?.roughness, 0.57), limit(h?.metal, 0), limit(h?.rim, 0.14, 3), Math.min(1, intensity));
+  u.uV3Options.value.set(limit(h?.wind, 0, 8), limit(h?.toon, -1, 16), h?.ao ? 1 : 0, h?.outline ? 1 : 0);
+}
+
 export function createRetroMaterial(opts: RetroMaterialOptions = {}): RetroMaterial {
   const mat = new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3,
@@ -316,6 +459,13 @@ export function createRetroMaterial(opts: RetroMaterialOptions = {}): RetroMater
     },
     uniforms: {
       ...retroGlobals,
+      uV3Active: { value: false },
+      uV3Paint: { value: '' },
+      uV3Linear: { value: new THREE.Color() },
+      uActorRim: { value: new THREE.Vector4(0, 0, 0, 0) },
+      uV3Surface: { value: new THREE.Vector4(0.57, 0, 0.14, 0) },
+      uV3Options: { value: new THREE.Vector4(0, -1, 0, 0) },
+      uV3Emission: { value: new THREE.Color(0, 0, 0) },
       uColor: { value: new THREE.Color(opts.color ?? 0xffffff) },
       uMap: { value: opts.map ?? null },
       uAlphaTest: { value: opts.alphaTest ?? 0 },
@@ -324,6 +474,8 @@ export function createRetroMaterial(opts: RetroMaterialOptions = {}): RetroMater
       uUvScroll: { value: new THREE.Vector2(...(opts.uvScroll ?? [0, 0])) },
     },
   });
+  Object.assign(mat.defaultAttributeValues, { ao: [1], wind: [0] });
+  mat.onBeforeRender = syncV3Hints;
   return mat as RetroMaterial;
 }
 
@@ -333,7 +485,7 @@ export function plainRigMaterial(m: THREE.Material): m is RetroMaterial {
   const hasMap = !!s.uniforms?.uMap?.value;
   const expectedDefines = hasMap ? 3 : 2;
   const scroll = s.uniforms?.uUvScroll?.value;
-  return s.vertexShader === vertexShader && s.fragmentShader === fragmentShader &&
+  return !s.userData.v3 && s.vertexShader === vertexShader && s.fragmentShader === fragmentShader &&
     !s.transparent && !s.vertexColors && s.side === THREE.FrontSide &&
     (!hasMap || (s.defines.RETRO_MAP !== undefined && (s.uniforms.uAlphaTest?.value ?? 0) === 0 && (!scroll || (scroll.x === 0 && scroll.y === 0)))) &&
     s.defines.RETRO_EMISSIVE_ALPHA !== undefined && Object.keys(s.defines).length === expectedDefines;

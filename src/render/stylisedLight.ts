@@ -3,12 +3,16 @@ import { fullscreenVert } from './postfx';
 import { renderQuality } from './quality';
 import { retroGlobals } from './retroMaterial';
 
+// The primary renderer folds contact shading into its light buffer and adds
+// distance haze at the material. Standalone renderers still use the opaque pass.
+export const integratedLighting = new WeakSet<THREE.RenderTarget>();
+
 // The clear radius is measured on the playfield, so zoom and screen aspect do
 // not move a bank of mist across the hero. Night and rain bring the bank closer.
 export const lightTuning = {
   contact: 0.21,
   rim: 0.18,
-  actorRim: 0.43,
+  actorRim: 0.35,
   shafts: 0.12,
   dayClear: 11,
   nightClear: 6.5,
@@ -134,27 +138,7 @@ export class StylisedLight {
   private rimMaterial(material: THREE.ShaderMaterial): void {
     if (this.materials.has(material)) return;
     this.materials.add(material);
-    const previous = material.onBeforeCompile;
-    material.onBeforeCompile = (shader, renderer) => {
-      previous.call(material, shader, renderer);
-      shader.uniforms.uActorRim = this.rim;
-      const flash = 'col = mix(col, uFlash.rgb, uFlash.a);';
-      shader.fragmentShader =
-        'uniform vec4 uActorRim;\n' +
-        shader.fragmentShader.replace(
-          flash,
-          `
-        if (uActorRim.w > 0. && uUnlit < .5) {
-          vec3 n = normalize(vNormal);
-          float grazing = 1. - max(0., dot(n, normalize(cameraPosition - vWorld)));
-          float side = .45 + .55 * smoothstep(-.45, .55, dot(n, uSunDir));
-          col += (1. - clamp(col, 0., 1.)) * uActorRim.rgb *
-                 (smoothstep(.26, .80, grazing) * side * uActorRim.w);
-        }
-        ${flash}`,
-        );
-    };
-    material.needsUpdate = true;
+    material.uniforms.uActorRim = this.rim;
   }
 
   constructor(scene: THREE.Scene) {
@@ -175,7 +159,7 @@ export class StylisedLight {
         renderer.isWebGLRenderer === true &&
         (camera as THREE.PerspectiveCamera).isPerspectiveCamera &&
         renderQuality.level >= 3 &&
-        !!renderer.getRenderTarget()?.depthTexture;
+        !!renderer.getRenderTarget()?.depthTexture && !integratedLighting.has(renderer.getRenderTarget()!);
       const night = retroGlobals.uNight.value;
       const p = air[this.biome] ?? air.meadow;
       this.tint.setHex(p.rim).lerp(retroGlobals.uNightRimColor.value, night);

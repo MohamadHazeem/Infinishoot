@@ -23,6 +23,7 @@ import type {
   ShaderMaterial,
   Vector4,
 } from 'three';
+import { syncV3Hints } from './retroMaterial';
 import { translateMaterial } from './rendererNodes';
 
 /** Keep the public ShaderMaterial and its shared uniform objects on the mesh.
@@ -150,7 +151,7 @@ export async function createGPU(
   renderer.setRenderObjectFunction(
     (object, scene, camera, geometry, original, group, lights, clipping, pass) => {
       if (renderingSun) {
-        if (object.castShadow)
+        if (object.castShadow && !(original as ShaderMaterial).uniforms?.uOutlinePx)
           renderer.renderObject(
             object,
             scene,
@@ -167,6 +168,7 @@ export async function createGPU(
       const shader = original as ShaderMaterial;
       let material = original;
       if (shader.isShaderMaterial) {
+        if (shader.uniforms.uV3Surface) syncV3Hints.call(shader);
         let objects = cache.get(original);
         if (!objects) cache.set(original, (objects = new WeakMap()));
         let entry = objects.get(object);

@@ -1,0 +1,218 @@
+import * as THREE from 'three';
+import { currentBiome, daylight } from './biomeLook';
+import { retroGlobals } from './retroMaterial';
+import { renderQuality } from './quality';
+
+/** The narrow gameplay lens never intersects the astronomical horizon. Project
+ * the distant sky onto the receding floor, like a curved diorama backdrop.
+ * Its depth rises from just above the ground to the tips of distant grass.
+ * Actors, props and shots occlude it, and later transparent warnings still
+ * see the original depth. Neither the aim ray nor world coordinates bend. */
+export const horizonTuning = { fraction: 0.08, haze: 0.22, elevation: 0.085 };
+
+const vertex = /* glsl */ `
+uniform vec4 uLens;
+out vec2 vScreen;
+void main() {
+  float y = 1.0 - (1.0 - position.y) * uLens.w;
+  float lift = 0.56 * smoothstep(0.69,0.88,y);
+  float z = (uLens.x - lift) / max(0.001, uLens.y - y * uLens.z);
+  vec4 clip = projectionMatrix * vec4(0.0, 0.0, -z, 1.0);
+  vScreen = vec2(position.x, y) * 0.5 + 0.5;
+  gl_Position = vec4(position.x, y, clip.z / clip.w, 1.0);
+}
+`;
+
+const fragment = /* glsl */ `
+uniform vec3 uZenith;
+uniform vec3 uHorizon;
+uniform vec3 uDistant;
+uniform vec4 uVista;
+uniform vec4 uWeather; // dusk, skyline (-1 alpine / 1 neon), mist width, coast offset
+uniform sampler2D uCloudMap;
+uniform float uTime;
+uniform float uNight;
+in vec2 vScreen;
+layout(location = 0) out vec4 outColor;
+
+float cloud(vec2 p) { return texture(uCloudMap, p).r; }
+float hash(vec2 p) { return fract(sin(dot(p, vec2(37.7,113.1))) * 4753.52); }
+
+void main() {
+  float x = (vScreen.x - 0.5) * uVista.x;
+  float y = (vScreen.y - 1.0 + uVista.y) + 0.025 * x * x;
+  float k = uWeather.x;
+  float city = uWeather.y;
+  float t = uTime * 0.004;
+  float drift = uVista.z * 0.002;
+  float bank = cloud(vec2(x * 0.82 + drift + t, 0.31 + y * 3.2 + uVista.w * 0.003));
+  vec3 col = mix(uHorizon, uZenith, smoothstep(-0.012, 0.069, y));
+  float wisps = cloud(vec2(x * 0.46 + t, y * 4.7));
+  float clouds = smoothstep(0.60, 0.78, bank + 0.29 * (wisps - 0.5));
+  col = mix(col, uHorizon * 1.32, clouds * 0.55);
+
+  // Art-directed solar disc, with a soft aureole in the haze. The second
+  // light is cool and falls on the opposite flank during night stages.
+  float sunX = mix(0.39, -0.40, uNight);
+  vec2 ray = vec2(x - sunX, y - mix(0.038 - 0.012 * k, 0.048, uNight));
+  float rad = length(ray);
+  vec3 sun = mix(vec3(1.0,0.76,0.42), vec3(0.43,0.78,1.0), uNight);
+  col += sun * (exp(-rad * 14.0) * 0.82 + 5.0 * (1.0 - smoothstep(0.018,0.020,rad)));
+  if (uNight > 0.0) {
+    vec2 star = vec2(x + drift, y) * 116.0;
+    float spark = max(0.0, 1.0 - 7.0 * length(fract(star) - 0.5));
+    col += vec3(spark * step(0.93,hash(floor(star))) * uNight);
+  }
+
+  // Two parallax ranges, with vertical towers and window lights in Neon.
+  float u = x + drift * 2.4 + uWeather.w;
+  float hills = cloud(vec2(u * 0.53 + 0.23, 0.7));
+  float ridge = (cloud(vec2(u * 0.76, 0.16)) - 0.40) * 0.084 + 0.011;
+  float coast = (hills - 0.56) * 0.118;
+  float peaks = 1.0 - abs(fract(u * 7.2) * 2.0 - 1.0);
+  ridge += 0.019 * peaks + (cloud(vec2(u * 3.1,0.8)) - 0.65) * 0.032;
+  coast += (cloud(vec2(u * 2.5,0.23)) - 0.45) * 0.037;
+  // Open up the valley against the disc. Snow catches the light near
+  // the jagged upper faces of the alpine range.
+  float alpine = max(-uWeather.y, 0.0);
+  ridge += alpine * (peaks - 0.46) * 0.046;
+  float valley = smoothstep(0.015,0.21,abs(x - sunX));
+  ridge = mix(0.004, ridge, valley);
+  coast = mix(-0.008, coast, valley);
+  float building = floor(u * 68.0);
+  if (city > 0.5) {
+    ridge = 0.015 + 0.035 * hash(vec2(floor(u * 104.0),3.0));
+    coast = 0.002 + 0.057 * hash(vec2(building,7.0));
+    ridge *= mix(0.48,1.0,valley);
+    coast *= mix(0.42,1.0,valley);
+  }
+  float edge = 0.0013;
+  float a = smoothstep(y - edge, y + edge, ridge);
+  float b = smoothstep(y - edge, y + edge, coast);
+  float snow = alpine * smoothstep(0.022,0.044,y + 0.026 * (wisps - 0.54));
+  vec3 face = mix(uHorizon,uDistant,0.66 + 0.1 * peaks);
+  face = mix(face,vec3(0.52,0.79,1.0),snow);
+  col = mix(col, face, a);
+  vec3 land = uDistant * (0.68 + 0.54 * hills + 0.19 * peaks);
+  land += 0.05 * sun * smoothstep(coast - 0.008,coast,y);
+  if (city > 0.5) {
+    vec2 cells = vec2(u * 340.0, y * 165.0);
+    float lamp = step(0.76, hash(floor(cells))) * step(0.42,fract(cells.x)) * step(0.54,fract(cells.y));
+    land += mix(vec3(1.1,0.07,0.44),vec3(0.03,0.88,1.1),hash(vec2(building,2.0))) * lamp;
+  }
+  col = mix(col, land, b);
+  float sea = 1.0 - smoothstep(-0.003,0.002,y);
+  float ripples = cloud(vec2(u * 1.3, y * 18.0 - t));
+  float path = exp(-abs(x - sunX) * 10.0) * smoothstep(0.42,0.72,ripples);
+  float glitter = smoothstep(0.62,0.71,cloud(vec2(u * 2.9, y * 23.0 + t)));
+  vec3 water = mix(uDistant, uHorizon, 0.12 + 0.37 * ripples) + sun * (path + 0.22 * glitter);
+  col = mix(col, water, sea);
+  // A broken low cloud bank softens the transition into the playable island.
+  float mist = smoothstep(0.0,0.05, -y + 0.038 * (bank - 0.52));
+  col = mix(col, uHorizon, mist * 0.85);
+  float coverage = smoothstep(-uWeather.z, -0.006, y + 0.058 * (bank - 0.52));
+  coverage *= smoothstep(0.78, 0.84, vScreen.y);
+  outColor = vec4(col, coverage);
+}
+`;
+
+// sRGB at rest, decoded once as uniforms. Day, dusk and night share phase
+// with the directional light and grade, including forced time-of-day links.
+const palettes: Record<string, readonly [number, number, number]> = {
+  meadow: [0x0761d6, 0xb7edff, 0x20668a],
+  dunes: [0x60acfc, 0xffdfac, 0xbb7865],
+  peaks: [0x123dc4, 0xe8fbff, 0x4261b5],
+  magma: [0x72245b, 0xff9c52, 0x732245],
+  neon: [0x5813ac, 0xf0529c, 0x191b57],
+  sky: [0x073bcc, 0xfff5d9, 0x2262b5],
+  factory: [0x7756cf, 0xffe29e, 0x7851a0],
+  candy: [0x8f58da, 0xffcee0, 0xc56fb3],
+  ruins: [0x0c919e, 0xa6ffff, 0x246382],
+};
+
+export class Horizon {
+  private readonly u = {
+    uLens: { value: new THREE.Vector4() },
+    uVista: { value: new THREE.Vector4() },
+    uWeather: { value: new THREE.Vector4() },
+    uZenith: { value: new THREE.Color() },
+    uHorizon: { value: new THREE.Color() },
+    uDistant: { value: new THREE.Color() },
+    uTime: retroGlobals.uTime,
+    uNight: retroGlobals.uNight,
+    uCloudMap: retroGlobals.uCloudMap,
+  };
+  private readonly tint = new THREE.Color();
+  private readonly mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(2, 2, 1, 8),
+    new THREE.ShaderMaterial({
+      vertexShader: vertex,
+      fragmentShader: fragment,
+      glslVersion: THREE.GLSL3,
+      uniforms: this.u,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.CustomBlending,
+      blendSrc: THREE.SrcAlphaFactor,
+      blendDst: THREE.OneMinusSrcAlphaFactor,
+      blendSrcAlpha: THREE.ZeroFactor,
+      blendDstAlpha: THREE.OneFactor,
+    }),
+  );
+
+  constructor() {
+    this.mesh.name = 'Distant islands';
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = -9;
+    this.mesh.raycast = () => {};
+  }
+
+  update(scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
+    const pitch = camera.userData.followPitch;
+    const t = horizonTuning;
+    // Cinematic, photo and non-follow cameras have their own composition.
+    this.mesh.visible =
+      !!pitch &&
+      renderQuality.level > 0 &&
+      camera.position.y > 2 &&
+      Math.abs(camera.rotation.x + pitch) < 0.001 &&
+      Math.abs(camera.rotation.y) < 0.001 &&
+      camera.fov < 75 &&
+      !!retroGlobals.uCloudMap.value;
+    if (!this.mesh.visible) return;
+    if (this.mesh.parent !== scene) scene.add(this.mesh);
+    const u = this.u;
+    const biome = currentBiome()?.id ?? 'meadow';
+    const paint = palettes[biome] ?? palettes.meadow;
+    const night = u.uNight.value;
+    const dusk = daylight.dusk;
+    const neon = biome === 'neon';
+    const tint = this.tint;
+    const n = neon ? night * 0.38 : night;
+    u.uZenith.value
+      .setHex(paint[0])
+      .lerp(tint.setHex(0x89378a), dusk)
+      .lerp(tint.setHex(0x10124e), n)
+      .convertSRGBToLinear();
+    u.uHorizon.value
+      .setHex(paint[1])
+      .lerp(tint.setHex(0xff9761), dusk)
+      .lerp(tint.setHex(biome === 'peaks' ? 0x61aecf : 0x5650ad), n)
+      .convertSRGBToLinear();
+    u.uDistant.value
+      .setHex(paint[2])
+      .lerp(tint.setHex(0x753453), dusk)
+      .lerp(tint.setHex(0x192352), n)
+      .convertSRGBToLinear();
+    u.uLens.value.set(
+      camera.position.y - t.elevation,
+      Math.sin(pitch),
+      Math.cos(pitch) / camera.projectionMatrix.elements[5],
+      t.haze,
+    );
+    u.uVista.value.set(camera.aspect, t.fraction, camera.position.x, camera.position.z);
+    const offset =
+      biome === 'peaks' ? 0.37 : biome === 'magma' ? 0.75 : biome === 'sky' ? -0.49 : 0;
+    u.uWeather.value.set(dusk, neon ? 1 : biome === 'peaks' ? -1 : 0, t.haze - t.fraction, offset);
+  }
+}

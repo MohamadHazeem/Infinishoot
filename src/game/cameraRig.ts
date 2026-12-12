@@ -9,15 +9,16 @@ import { cinePose, easeCine } from './cineCam';
  * where the player is aiming. On top of the mouse-wheel zoom it zooms itself
  * (out as the swarm grows or crowds the screen edge, slightly in when calm),
  * frames co-op teammates, and plays a kill-cam on boss kills. The inputs come
- * from Game.cameraDirector (src/game/systems/camera.ts) every frame.
+ * from Game.cameraDirector (src/game/systems/anim.ts) every frame.
  */
 export const cameraTuning = {
-  pitchDeg: 58,
-  distance: 25,
-  fov: 34,
-  follow: 7, // follow smoothing (higher = tighter)
-  lookAhead: 0.22, // fraction of cursor offset to lead by (mouse)
-  lookAheadMax: 4,
+  pitchDeg: 49,
+  distance: 27.5,
+  fov: 30,
+  follow: 8.5, // follow smoothing (higher = tighter)
+  lookAhead: 0.19, // fraction of cursor offset to lead by (mouse)
+  lookAheadMax: 3.25,
+  leadRate: 5.5,
   padLookAhead: 3, // units to lead along stick aim (gamepad)
   zoomMax: 2.2, // mouse wheel zooms out up to this many times the distance
   zoomStep: 0.12, // per wheel notch
@@ -26,6 +27,7 @@ export const cameraTuning = {
 export class CameraRig {
   readonly camera: THREE.PerspectiveCamera;
   private focus = new THREE.Vector3();
+  private lead = new THREE.Vector3();
   private desired = new THREE.Vector3();
   private initialized = false;
   /** Wheel zoom target (1 = default distance) and the smoothed value in use. */
@@ -132,7 +134,10 @@ export class CameraRig {
       if (this.killT >= camDirTuning.killCamTime || !this.dynamic) this.killT = -1;
       else w = killCamWeight(this.killT, camDirTuning.killCamTime);
     }
-    this.desired.copy(target).add(lead);
+    // Filter aim separately so fast stick reversals don't drag the player around.
+    if (!this.initialized) this.lead.copy(lead);
+    else this.lead.lerp(lead, 1 - Math.exp(-t.leadRate * dt));
+    this.desired.copy(target).add(this.lead);
     this.desired.x += this.teamX;
     this.desired.z += this.teamZ;
     if (w > 0) {
@@ -155,7 +160,7 @@ export class CameraRig {
       retroGlobals.uFogFar.value = this.fogFar * fz;
     }
     this.cineShown = easeCine(this.cineShown, this.dynamic ? this.cine * (1 - w) : 0, dt);
-    const cine = cinePose(t.pitchDeg, this.cineShown);
+    const cine = cinePose(t.pitchDeg, this.cineShown * 0.36);
     const pitch = THREE.MathUtils.degToRad(cine.pitch);
     const dist = t.distance * this.zoomShown * cine.dist;
     this.camera.position.set(
@@ -164,7 +169,10 @@ export class CameraRig {
       this.focus.z + Math.cos(pitch) * dist,
     );
     this.camera.lookAt(this.focus);
+    this.camera.userData.followPitch = pitch;
+    this.camera.userData.followDistance = dist;
     this.camera.position.x += shake.x;
     this.camera.position.z += shake.z;
+    this.camera.updateMatrixWorld();
   }
 }
