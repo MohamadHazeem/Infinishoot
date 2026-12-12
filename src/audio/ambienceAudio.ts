@@ -3,28 +3,22 @@ import { samples } from './samples';
 import { soundTuning } from './mix';
 
 export const ambienceSettings = { volume: 0.45 };
-export const roomTuning: Readonly<
-  Record<string, { seconds: number; decay: number; wet: number; dark: number }>
-> = {
-  raid: { seconds: 1.8, decay: 2.4, wet: 0.15, dark: 0.7 },
-  meadow: { seconds: 0.22, decay: 4, wet: 0.07, dark: 0.3 },
-  dunes: { seconds: 0.12, decay: 5, wet: 0.025, dark: 0.5 },
-  peaks: { seconds: 1.5, decay: 2.5, wet: 0.13, dark: 0.2 },
-  magma: { seconds: 0.85, decay: 3, wet: 0.11, dark: 0.85 },
-  neon: { seconds: 1.1, decay: 2.6, wet: 0.12, dark: 0.45 },
-  sky: { seconds: 0.4, decay: 3.5, wet: 0.04, dark: 0.15 },
-};
-const LOOP_IDS = ['amb_raid', 'amb_halloween', 'amb_meadow', 'amb_dunes', 'amb_peaks', 'amb_magma', 'amb_neon', 'amb_sky', 'amb_rain'];
+export { roomTuning } from './space';
+import { bedChannel, impulseChannel, roomFor, roomTuning } from './space';
 interface Loop {
   source: AudioBufferSourceNode;
   gain: GainNode;
   target: number;
 }
 class AmbienceAudio {
+  areaMusic = '';
   private rain = 0;
   private loops = new Map<string, Loop>();
+  private ids: string[] = [];
   private room = '';
   private areaId = 'amb_meadow';
+  private textureId = '';
+  private textures = new Map<string, AudioBuffer>();
   private impulses = new Map<string, AudioBuffer>();
   private ctx: AudioContext | null = null;
   private node: AudioNode | null = null;
@@ -33,7 +27,7 @@ class AmbienceAudio {
     this.rain = Number.isFinite(amount) ? Math.max(0, Math.min(1, amount)) : 0;
   }
 
-  update(biome: string, active: boolean, quiet: boolean): void {
+  update(bed: string, active: boolean, quiet: boolean): void {
     if (!this.ctx) {
       const output = sfx.output('ambience');
       if (!output) return;
@@ -42,34 +36,42 @@ class AmbienceAudio {
     }
     const ctx = this.ctx;
     if (ctx.state !== 'running') return;
+    const biome = roomFor(bed, this.areaMusic);
     if (this.room !== biome) {
       const tuning = roomTuning[biome] ?? roomTuning.meadow;
       let impulse = this.impulses.get(biome);
       if (!impulse) {
         impulse = ctx.createBuffer(2, Math.ceil(ctx.sampleRate * tuning.seconds), ctx.sampleRate);
         for (let channel = 0; channel < 2; channel++) {
-          const data = impulse.getChannelData(channel);
-          let low = 0;
-          for (let i = 0; i < data.length; i++) {
-            low = low * tuning.dark + (Math.random() * 2 - 1) * (1 - tuning.dark);
-            data[i] = low * (1 - i / data.length) ** tuning.decay;
-          }
+          impulseChannel(impulse.getChannelData(channel), ctx.sampleRate, tuning, channel);
         }
         this.impulses.set(biome, impulse);
       }
       sfx.setReverb(impulse, tuning.wet);
       this.room = biome;
-      this.areaId = 'amb_' + biome;
+      this.areaId = 'amb_' + bed;
+      this.textureId = 'air:' + biome;
     }
-    const volume = active ? ambienceSettings.volume * (quiet ? 0.3 : 1) * 0.3 : 0;
+    const volume = active ? ambienceSettings.volume * (quiet ? 0.3 : 1) * 0.57 : 0;
     const areaId = this.areaId;
-    if (volume > 0) this.start(areaId);
+    if (volume > 0) {
+      this.start(areaId);
+      if (!this.loops.has(this.textureId)) {
+        let texture = this.textures.get(biome);
+        if (!texture) {
+          texture = ctx.createBuffer(2, 93216, 12000);
+          for (let ch = 0; ch < 2; ch++) bedChannel(texture.getChannelData(ch), 12000, biome, ch);
+          this.textures.set(biome, texture);
+        }
+        this.start(this.textureId, texture);
+      }
+    }
     if (volume * this.rain > 0) this.start('amb_rain');
-    for (let i = 0; i < LOOP_IDS.length; i++) {
-      const id = LOOP_IDS[i];
+    for (let i = this.ids.length - 1; i >= 0; i--) {
+      const id = this.ids[i];
       const loop = this.loops.get(id);
       if (!loop) continue;
-      const target = id === areaId ? volume : id === 'amb_rain' ? volume * this.rain : 0;
+      const target = id === areaId || id === this.textureId ? volume : id === 'amb_rain' ? volume * this.rain : 0;
       if (target !== loop.target) {
         const gain = loop.gain.gain;
         gain.cancelScheduledValues(ctx.currentTime);
@@ -82,13 +84,14 @@ class AmbienceAudio {
         loop.source.disconnect();
         loop.gain.disconnect();
         this.loops.delete(id);
+        this.ids.splice(i, 1);
       }
     }
   }
 
-  private start(id: string): void {
+  private start(id: string, generated?: AudioBuffer): void {
     if (this.loops.has(id)) return;
-    const buffer = samples.buffer(id);
+    const buffer = generated ?? samples.buffer(id);
     if (!buffer) return;
     const source = this.ctx!.createBufferSource();
     const gain = this.ctx!.createGain();
@@ -97,6 +100,7 @@ class AmbienceAudio {
     gain.gain.value = 0;
     source.connect(gain).connect(this.node!);
     source.start();
+    this.ids.push(id);
     this.loops.set(id, { source, gain, target: -1 });
   }
 }

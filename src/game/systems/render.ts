@@ -24,6 +24,7 @@ import { netInterpAlpha, renderNetcode } from './netcode';
  * installed on the class as fields, e.g. `eliteTrails = Render.eliteTrails;`.
  */
 import type { Game } from '../game';
+import { ambience as soundscape } from '../../audio/ambienceAudio';
 import { updateSound } from './sound';
 import { updateAudioMix } from './audiomix';
 import { updateVoiceLines } from './voiceLines';
@@ -214,6 +215,7 @@ export function render(this: Game, alpha: number, frameDt: number): void {
   const held = tickOnlineStop(this, frameDt);
   const rdt = frozen || held ? 0 : frameDt * (this.slowMoT > 0 ? 0.35 : 1);
   this.localAudio(frameDt, frozen);
+  soundscape.areaMusic = biomeForStage(this.arenaStage).music;
   updateSound.call(this, frameDt, frozen);
   updateVoiceLines.call(this, frozen); // voice channel + local hero barks
   this.input.rumbleOn = settings.rumble;

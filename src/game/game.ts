@@ -85,6 +85,7 @@ import { PickupType, type Collector } from './pickups';
 import { Portal } from './portal';
 import { markSeen, save, unlockedWeapons } from './save';
 import { access, settings, saveSettings } from './settings';
+import { sfx } from '../audio/sfx';
 import { Vfx } from './vfx';
 import { type WeaponCtx } from './weapons';
 import { Ambience } from './ambience';
@@ -1187,7 +1188,10 @@ export class Game implements HeroWorld {
         if (!this.online && !this.race && !this.pvp && settings.slowMo !== false && !access.reduceFlash) this.slowMoT = Math.max(this.slowMoT, seconds);
       },
       hurtBeat: (x, z, amount) => hurtBeat(this, x, z, amount),
-      corpse: (id, x, y, z, s, f, dx, dz) => this.onCorpse(id, x, y, z, s, f, dx, dz),
+      corpse: (id, x, y, z, s, f, dx, dz) => {
+        this.onCorpse(id, x, y, z, s, f, dx, dz);
+        sfx.corpse(ENEMIES[id], x, z, s);
+      },
       enemyHit: (uid, angle) => AnimSys.onEnemyHit.call(this, uid, angle),
       heroHit: (hi, dx, dz, str) => AnimSys.onHeroHit.call(this, hi, dx, dz, str),
       finisher: (id, hi, x, z) => this.onFinisher(id, hi, x, z),

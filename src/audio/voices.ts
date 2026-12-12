@@ -6,7 +6,7 @@
  *   lines. The host sends them on the effects bus as 'v:...' sounds (see `bossVoiceCue`).
  * - Hero barks: short lines for the local hero (src/game/systems/voiceLines.ts decides when).
  * - Material impacts: 'm:<material>' / 'm:<material>:c' (crit) sounds pick the material sample.
- * Everything falls back to silence (voices) or the existing synth (impacts) without samples.
+ * Impacts always have a synthesized material layer. Recorded dialogue is optional.
  */
 import { samples, type SampleOptions } from './samples';
 import { sfx } from './sfx';
@@ -472,13 +472,11 @@ function playImpact(material: Material, crit: boolean, pitch: number, pan: numbe
     const bright = samples.play('crit', { pan, distance: gain, priority: 4, cooldown: 0.04 });
     samples.play(id, { pan, distance: gain, priority: 3, gain: voiceTuning.impactGain * voiceTuning.critLayer, pitch: voiceTuning.critPitch, cooldown: 0.03, limit: 2 });
     if (!bright) sfx.crit();
+    sfx.material(material, voiceTuning.critPitch, bright ? 0.49 : 0.87);
     return;
   }
   const v = samples.play(id, { pan, distance: gain, priority: 0, gain: voiceTuning.impactGain, pitch: p, cooldown: 0.03, limit: 2 });
-  if (!v) {
-    if (material === 'metal' || material === 'shield' || material === 'stone') sfx.hitMetal();
-    else sfx.hit(p);
-  }
+  sfx.material(material, p, v ? 0.44 : 1);
 }
 
 /**

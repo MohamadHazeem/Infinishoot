@@ -1,4 +1,18 @@
 import type { Patch } from './composition';
+import { makeKit, drumDuration, type Drum } from './drums';
+
+// Amplitude of the fundamental and each overtone. Zero DC throughout.
+const toneColours: Partial<Record<Patch, number[]>> = {
+  wide: [0, 1, 0.34, 0.29, 0.13, 0.12, 0.08, 0.045, 0.05, 0.03, 0.014],
+  pluck: [0, 1, 0.62, 0.21, 0.4, 0.22, 0.12, 0.06, 0.14, 0.09, 0.04, 0.025],
+  organ: [0, 1, 0.55, 0.34, 0.26, 0, 0.12, 0, 0.09],
+  square: [0, 1, 0.06, 0.39, 0.04, 0.18, 0, 0.085, 0, 0.045],
+  sawtooth: [0, 1, 0.52, 0.33, 0.25, 0.18, 0.15, 0.12, 0.1, 0.09, 0.075, 0.06],
+  brass: [0, 1, 0.76, 0.59, 0.44, 0.29, 0.17, 0.15, 0.09, 0.04, 0.02],
+  reed: [0, 1, 0.18, 0.53, 0.14, 0.22, 0.22, 0.09, 0.06, 0.035],
+  finger: [0, 1, 0.39, 0.22, 0.045, 0.11, 0.06, 0.015],
+  growl: [0, 1, 0.55, 0.61, 0.37, 0.21, 0.14, 0.17, 0.12, 0.08, 0.04],
+};
 
 export const musicTuning = {
   lookahead: 0.15,
@@ -15,13 +29,21 @@ interface Voice {
 
 /** Fixed voice bookkeeping, one reusable noise buffer, no timers or per-note closures. */
 export class MusicSynth {
-  private readonly voices: Voice[] = Array.from({ length: musicTuning.maxVoices }, () => ({ until: 0, nodes: [] }));
+  private readonly voices: Voice[] = Array.from({ length: musicTuning.maxVoices }, () => ({
+    until: 0,
+    nodes: [],
+  }));
   private readonly noise: AudioBuffer;
+  private readonly kit: Record<Drum, AudioBuffer>;
   readonly output: DynamicsCompressorNode;
   peakVoices = 0;
   droppedVoices = 0;
 
-  constructor(readonly ctx: AudioContext, dest: AudioNode) {
+  constructor(
+    readonly ctx: AudioContext,
+    dest: AudioNode,
+  ) {
+    this.kit = makeKit(ctx);
     this.output = ctx.createDynamicsCompressor();
     this.output.threshold.value = -9;
     this.output.knee.value = 6;
@@ -55,75 +77,136 @@ export class MusicSynth {
       if (voice.until > 0) count++;
       else if (!free) free = voice;
     }
-    if (!free) { this.droppedVoices++; return null; }
+    if (!free) {
+      this.droppedVoices++;
+      return null;
+    }
     free.until = end + 0.03;
     this.peakVoices = Math.max(this.peakVoices, count + 1);
     return free;
   }
 
+  private readonly waves = new Map<Patch, PeriodicWave>();
+
+  /** Tables encode instrument spectra, not rendered notes. WebAudio supplies the
+   * band-limited octaves. Dynamics, brightness, articulation and pitch stay live. */
+  private carrier(osc: OscillatorNode, patch: Patch): void {
+    const partials = toneColours[patch];
+    if (!partials || !this.ctx.createPeriodicWave) {
+      osc.type =
+        patch === 'triangle' || patch === 'sawtooth' || patch === 'square' ? patch : 'sine';
+      return;
+    }
+    let wave = this.waves.get(patch);
+    if (!wave) {
+      wave = this.ctx.createPeriodicWave(
+        new Float32Array(partials.length),
+        new Float32Array(partials),
+      );
+      this.waves.set(patch, wave);
+    }
+    osc.setPeriodicWave(wave);
+  }
+
   note(dest: AudioNode, patch: Patch, midi: number, t: number, dur: number, vol: number): void {
-    const voice = this.reserve(t + dur);
+    const pad = patch === 'wide';
+    const bass = patch === 'finger' || patch === 'growl';
+    const struck = patch === 'bell' || patch === 'pluck' || patch === 'mallet';
+    const end = t + dur + (pad ? 0.23 : struck ? 0.11 : 0.028);
+    const voice = this.reserve(end);
     if (!voice) return;
     const ctx = this.ctx;
-    const osc = ctx.createOscillator();
-    const env = ctx.createGain();
+    const osc = ctx.createOscillator(),
+      env = ctx.createGain();
     const hz = midiHz(midi);
-    osc.type = patch === 'bell' || patch === 'organ' ? 'sine' : patch === 'wide' || patch === 'pluck' ? 'sawtooth' : patch;
+    const attack = Math.min(dur / 4, pad ? 0.105 : struck || bass ? 0.003 : 0.014);
+    const peak = vol * (pad ? 0.56 : 1);
+    this.carrier(osc, patch);
     osc.frequency.value = hz;
-    const attack = Math.min(patch === 'wide' ? 0.025 : 0.008, dur / 4);
-    env.gain.setValueAtTime(0.0001, t);
-    env.gain.exponentialRampToValueAtTime(vol, t + attack);
-    env.gain.exponentialRampToValueAtTime(vol * (patch === 'pluck' || patch === 'bell' ? 0.15 : 0.65), t + dur * 0.55);
-    env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    env.gain.setValueAtTime(0, t);
+    env.gain.linearRampToValueAtTime(peak, t + attack);
+    env.gain.exponentialRampToValueAtTime(
+      peak * (struck ? 0.3 : pad ? 0.84 : 0.73),
+      t + dur * 0.53,
+    );
+    env.gain.exponentialRampToValueAtTime(peak * (struck ? 0.095 : bass ? 0.36 : 0.61), t + dur);
+    env.gain.exponentialRampToValueAtTime(0.00001, end);
     osc.connect(env);
     voice.nodes.push(osc, env);
-    if (patch === 'pluck') {
+    if (bass || patch === 'pluck' || patch === 'brass' || patch === 'reed') {
       const filter = ctx.createBiquadFilter();
       filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(Math.min(11000, hz * 9), t);
-      filter.frequency.exponentialRampToValueAtTime(Math.max(250, hz * 1.2), t + dur);
+      filter.Q.value = bass ? 2.2 : 1.4;
+      filter.frequency.setValueAtTime(Math.min(10500, hz * (bass ? 15 : 8)), t);
+      filter.frequency.exponentialRampToValueAtTime(
+        Math.max(200, hz * (patch === 'brass' ? 3.4 : 1.65)),
+        t + dur * 0.86,
+      );
       env.connect(filter).connect(dest);
       voice.nodes.push(filter);
     } else env.connect(dest);
-    if (patch === 'organ') {
-      // Quiet upper pipes keep a hollow, sustained organ tone without doubling gain.
-      for (const [multiple, level] of [[2, 0.22], [3, 0.12], [4, 0.06]]) {
-        const pipe = ctx.createOscillator(), gain = ctx.createGain();
-        pipe.type = 'sine'; pipe.frequency.value = hz * multiple; gain.gain.value = level;
-        pipe.connect(gain).connect(env); pipe.start(t); pipe.stop(t + dur);
-        voice.nodes.push(pipe, gain);
-      }
-    }
-    if (patch === 'wide' || patch === 'bell') {
+    if (pad || patch === 'bell' || patch === 'mallet') {
       const second = ctx.createOscillator();
-      second.type = patch === 'bell' ? 'sine' : 'sawtooth';
-      second.frequency.value = patch === 'bell' ? hz * 2 : hz;
-      if (patch === 'bell') {
+      voice.nodes.push(second);
+      if (pad) {
+        this.carrier(second, patch);
+        second.frequency.value = hz;
+        osc.detune.value = -5;
+        second.detune.setValueAtTime(3, t);
+        second.detune.linearRampToValueAtTime(8, t + dur);
+        second.connect(env);
+      } else {
         const mod = ctx.createGain();
-        mod.gain.setValueAtTime(hz * 1.4, t);
-        mod.gain.exponentialRampToValueAtTime(0.1, t + dur);
+        const bell = patch === 'bell';
+        second.frequency.value = hz * (bell ? 2.008 : 3.996);
+        mod.gain.setValueAtTime(hz * (bell ? 2.9 : 4.1), t);
+        mod.gain.exponentialRampToValueAtTime(hz * 0.024, t + Math.min(bell ? 0.39 : 0.088, dur));
         second.connect(mod).connect(osc.frequency);
         voice.nodes.push(mod);
-      } else {
-        osc.detune.value = -6;
-        second.detune.value = 6;
-        second.connect(env);
-        // Two detuned carriers share a normalised envelope.
-        env.gain.cancelScheduledValues(t);
-        env.gain.setValueAtTime(0.0001, t);
-        env.gain.exponentialRampToValueAtTime(vol * 0.5, t + attack);
-        env.gain.exponentialRampToValueAtTime(vol * 0.32, t + dur * 0.65);
-        env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
       }
       second.start(t);
-      second.stop(t + dur);
-      voice.nodes.push(second);
+      second.stop(end);
+    } else if (patch !== 'organ') {
+      // Tongued attacks approach pitch from below. A delayed vibrato only blooms on held notes.
+      osc.detune.setValueAtTime(bass || struck ? 27 : -38, t);
+      osc.detune.linearRampToValueAtTime(0, t + Math.min(0.044, dur * 0.22));
+      if (!bass && !struck && dur > 0.28) {
+        const lfo = ctx.createOscillator(),
+          depth = ctx.createGain();
+        lfo.frequency.value = 4.9 + (midi % 5) * 0.11;
+        depth.gain.setValueAtTime(0, t + 0.14);
+        depth.gain.linearRampToValueAtTime(patch === 'reed' ? 23 : 12, t + dur * 0.86);
+        lfo.connect(depth).connect(osc.detune);
+        lfo.start(t);
+        lfo.stop(end);
+        voice.nodes.push(lfo, depth);
+      }
     }
     osc.start(t);
-    osc.stop(t + dur);
+    osc.stop(end);
   }
 
-  noiseHit(dest: AudioNode, t: number, dur: number, vol: number, hz: number, highpass = false): void {
+  drum(dest: AudioNode, id: Drum, t: number, accent = 1, rate = 1): void {
+    const buffer = this.kit[id];
+    const voice = this.reserve(t + drumDuration[id] / rate);
+    if (!voice) return;
+    const src = this.ctx.createBufferSource(),
+      gain = this.ctx.createGain();
+    src.buffer = buffer;
+    if (src.playbackRate) src.playbackRate.value = rate;
+    gain.gain.value = accent;
+    src.connect(gain).connect(dest);
+    voice.nodes.push(src, gain);
+    src.start(t);
+  }
+  noiseHit(
+    dest: AudioNode,
+    t: number,
+    dur: number,
+    vol: number,
+    hz: number,
+    highpass = false,
+  ): void {
     const voice = this.reserve(t + dur);
     if (!voice) return;
     const src = this.ctx.createBufferSource();
@@ -141,23 +224,10 @@ export class MusicSynth {
   }
 
   kick(dest: AudioNode, t: number): void {
-    const voice = this.reserve(t + 0.26);
-    if (!voice) return;
-    const osc = this.ctx.createOscillator();
-    const env = this.ctx.createGain();
-    osc.frequency.setValueAtTime(165, t);
-    osc.frequency.exponentialRampToValueAtTime(43, t + 0.11);
-    env.gain.setValueAtTime(0.0001, t);
-    env.gain.exponentialRampToValueAtTime(0.95, t + 0.003);
-    env.gain.exponentialRampToValueAtTime(0.0001, t + 0.26);
-    osc.connect(env).connect(dest);
-    osc.start(t);
-    osc.stop(t + 0.26);
-    voice.nodes.push(osc, env);
+    this.drum(dest, 'kick', t);
   }
 
   snare(dest: AudioNode, t: number, accent = 1): void {
-    this.noiseHit(dest, t, 0.15, 0.48 * accent, 2100);
-    this.note(dest, 'triangle', 50, t, 0.09, 0.32 * accent);
+    this.drum(dest, 'snare', t, accent);
   }
 }
