@@ -52,6 +52,7 @@ import { bossTuning, omegaTuning } from '../enemies';
 import { streaks } from '../streaks';
 import { lap, lapStart } from '../../core/prof';
 import { closeHero, presentCrowd } from '../../render/lod';
+import { showBlinkingHero } from '../../render/rigOverlay';
 import { renderQuality } from '../../render/quality';
 import { setHeroDetail } from '../heroModel';
 import { viewCull } from '../../render/viewCull';
@@ -249,6 +250,7 @@ export function render(this: Game, alpha: number, frameDt: number): void {
     h.player.heights = this.arena.heights;
     h.player.floorY = h.floorY;
     h.player.render((h === local && !spectating(this)) || !client ? a : netA, rdt);
+    if (!rig.root.visible && this.isCombatMode) showBlinkingHero(h.player, access.reduceFlash || !!this.juice.noise?.calm);
   }
   lap('ren.heroes+audio');
   const watch = p.dead && this.heroes.length > 1 ? this.spectateTarget() : null;
@@ -289,7 +291,7 @@ export function render(this: Game, alpha: number, frameDt: number): void {
   this.renderHeroMechs(a, rdt);
   this.renderDirector2();
   this.renderGameplay(a, netA, rdt); // mech bodies, drops, satellites, mutant spikes, HUD (systems/gameplay.ts)
-  this.fx.render(this.cam.camera);
+  this.fx.render(this.cam.camera, this);
   this.portal.render(rdt);
   this.renderMuzzleFlashes();
   lap('ren.pickups+weapons+fx');
@@ -400,6 +402,13 @@ export function render(this: Game, alpha: number, frameDt: number): void {
   lap('ren.worldfx');
   updateGraphics(this, frameDt); // graphics lane: destruction, anime look, water, fog, framing, customisation
   renderReadability.call(this);
+  if (frameBoss) {
+    const f = client ? netA : a, r = subject.radius, camera = this.cam.camera;
+    this.tmp.set(subject.px + (subject.x - subject.px) * f, subject.floorY + subject.hopY + 2.1 * r,
+      subject.pz + (subject.z - subject.pz) * f).applyMatrix4(camera.matrixWorldInverse);
+    const px = -0.5 * innerHeight * camera.projectionMatrix.elements[5] / this.tmp.z;
+    this.hud.protectBoss(innerWidth * 0.5 + px * this.tmp.x, innerHeight * 0.5 - px * this.tmp.y, px * r);
+  } else this.hud.protectBoss();
   lap('ren.graphics');
   renderGfx3(this);
   lap('ren.gfx3');

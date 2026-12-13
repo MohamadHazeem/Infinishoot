@@ -3,6 +3,7 @@ import { Shot, patternTuning, enemyKind } from '../data/patterns';
 import { shotGlyph, ThreatGlyphs } from './enemyBulletView';
 import { readableMaterial, noiseFor, type NoiseGovernor } from '../render/noiseGovernor';
 import * as THREE from 'three';
+import { friendlyTint } from '../render/vfxImpacts';
 import { shotColor } from './heroLooks';
 import { createRetroMaterial } from '../render/retroMaterial';
 import { commit, instanceMatrix } from '../render/instancing';
@@ -144,6 +145,7 @@ export class Bullets {
   private time = 0;
   private q3 = new THREE.Quaternion();
   private readonly hex = new Uint32Array(MAX);
+  private readonly shotTint = new THREE.Color();
   private colors: THREE.Color[] = [];
   private m4 = new THREE.Matrix4();
   private q = new THREE.Quaternion();
@@ -445,7 +447,8 @@ export class Bullets {
       const fade = Math.min(1, this.life[i] / 0.08);
       const look = this.look[i];
       // Weapon skins (graphics lane, src/game/heroLooks.ts) recolour a hero's shots as drawn; the real colour stays for looks and the network.
-      const col = this.team[i] === Team.Player ? shotColor(this.owner[i], this.colors[i], Math.round(Math.atan2(this.vz[i], this.vx[i]) * 3) + 64) : this.colors[i];
+      const skin = shotColor(this.owner[i], this.colors[i], Math.round(Math.atan2(this.vz[i], this.vx[i]) * 3) + 64);
+      const col = friendlyTint(this.shotTint.copy(skin));
       let w = this.width[i] * grow * fade;
       // Enemy shots throb so they read as danger at a glance.
       if (look === BulletLook.Enemy) w *= pulse;

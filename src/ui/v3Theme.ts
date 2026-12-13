@@ -408,8 +408,24 @@ export const V3_HUD_CSS = `
       calc(-1 * var(--p)) 0 0 0 var(--ink),
       var(--p) 0 0 0 var(--ink);
   }
+  #hud #ingame > #combo.on {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    column-gap: calc(3 * var(--p));
+  }
+  #hud #ingame > #combo .mult {
+    font-size: calc(11 * var(--v3-type));
+  }
   #hud #ingame > #combo .num {
-    font-size: calc(4.2 * var(--v3-type));
+    font: calc(6.5 * var(--v3-type))/1.1 var(--font);
+    margin: 0;
+  }
+  #hud #ingame > #combo .cbar {
+    grid-column: 1 / -1;
+    margin: var(--p) 0 0;
+    width: 100%;
+    height: calc(2 * var(--p));
   }
   #hud #ingame #stylemeter .side {
     padding: var(--p) calc(2.5 * var(--p));
@@ -1294,6 +1310,32 @@ body:not(.retro-look) #hud #scr-title::before {
 }
 #hud #scr-levelup .card.land :is(.name, .desc) { animation: none; }
 #hud #scr-levelup .card .name { overflow-wrap: anywhere; }
+@media (min-width: 760px) {
+  #hud #scr-levelup .card .cnums .cn {
+    font: calc(7 * var(--v3-type))/1.08 var(--font);
+    column-gap: var(--p);
+  }
+  #hud #scr-levelup .card .cnums .cn i {
+    font: calc(5.75 * var(--v3-type))/1.1 var(--font);
+    letter-spacing: 0;
+    text-align: start;
+    overflow-wrap: anywhere;
+    color: var(--cyan);
+  }
+  #hud #scr-levelup .card :is(.tag-chip, .offer-context, .offer-context .set-chip, .offer-context .armour-hint) {
+    font: calc(5.75 * var(--v3-type))/1.18 var(--font);
+    letter-spacing: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
+  #hud #scr-levelup .card .offer-context.recipe { padding-block: var(--p); }
+  #hud #scr-levelup .card .chips { gap: calc(1.5 * var(--p)); }
+  [lang=ar] #hud #scr-levelup .card :is(.tag-chip, .offer-context, .offer-context .set-chip, .offer-context .armour-hint, .cnums .cn i) {
+    font-size: calc(5 * var(--v3-type));
+    line-height: 1.5;
+  }
+}
 @media (min-width: 901px) {
   #hud #scr-levelup > * { zoom: min(var(--ui), 1.1); }
   /* These side panels use viewport coordinates. Keep the gutters stable
@@ -1375,6 +1417,7 @@ body:not(.retro-look) #hud #scr-title::before {
   #hud #scr-levelup .cards {
     gap: calc(7 * var(--p));
   }
+  #hud #scr-levelup button.card { gap: calc(1.75 * var(--p)); }
   #hud #scr-levelup .card > .desc {
     font-size: calc(5.4 * var(--v3-type));
     -webkit-line-clamp: 4;

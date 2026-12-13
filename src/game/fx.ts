@@ -1,3 +1,4 @@
+import type { Game } from './game';
 import { friendlyTint, ImpactView } from '../render/vfxImpacts';
 import { dangerLayer, fadeFriendlyMaterial, noiseFor, type NoiseGovernor } from '../render/noiseGovernor';
 import * as THREE from 'three';
@@ -51,7 +52,26 @@ function makePool(scene: THREE.Scene, geo: THREE.BufferGeometry, warning = false
   const mesh = new THREE.InstancedMesh(geo, mat, MAX);
   mesh.frustumCulled = false;
   mesh.renderOrder = 2;
-  if (warning) { mat.blending = THREE.NormalBlending; dangerLayer(mesh); }
+  if (warning) {
+    // Friendly meteors and safe gaps also shrink. Preserve their colours
+    // while converting legacy magenta count-ins to carmine at draw time.
+    mat.forceSinglePass = true;
+    mat.onBeforeCompile = shader => {
+      shader.vertexShader = shader.vertexShader.replace('#include <color_vertex>', `
+        #include <color_vertex>
+        #ifdef USE_INSTANCING_COLOR
+          if (vColor.r > 0.95 && vColor.b > 0.85 && vColor.g < 0.29)
+            vColor.rgb = vec3(1.0, 0.09, 0.19);
+        #endif`);
+    };
+    mat.opacity = 0.82;
+    mat.blending = THREE.CustomBlending;
+    mat.blendSrc = THREE.SrcAlphaFactor;
+    mat.blendDst = THREE.OneMinusSrcAlphaFactor;
+    mat.blendSrcAlpha = THREE.ZeroFactor;
+    mat.blendDstAlpha = THREE.OneMinusSrcAlphaFactor;
+    dangerLayer(mesh);
+  }
   const colors: THREE.Color[] = [];
   for (let i = 0; i < MAX; i++) {
     colors.push(new THREE.Color());
@@ -91,9 +111,9 @@ export class Fx {
     sceneFx.set(scene, this);
     this.impact = new ImpactView(scene, this.noise);
     this.beams = makePool(scene, new THREE.CylinderGeometry(0.2, 0.5, 1, 8, 1, true).translate(0, 0.5, 0));
-    this.stars = makePool(scene, starGeometry(8, 0.24));
+    this.stars = makePool(scene, starGeometry(6, 0.29));
     this.rings = makePool(scene, new THREE.RingGeometry(0.463, 0.5, 48).rotateX(-Math.PI / 2));
-    this.warnings = makePool(scene, new THREE.RingGeometry(0.42, 0.5, 24).rotateX(-Math.PI / 2), true);
+    this.warnings = makePool(scene, new THREE.RingGeometry(0.467, 0.5, 24).rotateX(-Math.PI / 2), true);
     this.pools = [this.stars, this.rings, this.warnings, this.beams];
     this.groundPools = [this.rings, this.warnings];
   }
@@ -116,14 +136,19 @@ export class Fx {
 
   /** Camera-facing comic star burst. */
   star(x: number, y: number, z: number, size: number, color: THREE.ColorRepresentation = '#ffffff', life = 0.12) {
-    if (color === '#fff35c' && Math.abs(size - 1.2) < .01 && Math.abs(life - .1) < .01)
-      this.chainHit = true;
-    this.add(this.stars, x, y, z, size, life, color);
+    const zap = color === '#fff35c' && Math.abs(size - 1.2) < .01 && Math.abs(life - .1) < .01;
+    if (zap) this.chainHit = true;
+    const accent = renderQuality.worldEffects && !this.noise.calm && life <= 0.14;
+    this.add(this.stars, x, y, z, accent ? size * 1.22 : size,
+      accent ? life * (zap ? 2.2 : 1.35) : life, zap ? 0x54dcff : color);
   }
 
   /** Expanding ground shockwave from `size` to `size * grow`. */
   ring(x: number, z: number, size: number, grow: number, color: THREE.ColorRepresentation, life = 0.3) {
-    this.add(grow < 1 || color === '#ff3df0' || color === '#ff2d4a' ? this.warnings : this.rings, x, 0.06, z, size, life, color, grow);
+    const protectedRing = grow < 1 || color === '#ff3df0' || color === '#ff2d4a';
+    // King Bopper's shockwave count-in (systems/bossFight.ts).
+    const tint = grow === 0.7 && color === '#ffcd75' ? 0xff2d4a : color;
+    this.add(protectedRing ? this.warnings : this.rings, x, 0.06, z, size, life, tint, grow);
   }
 
   /** A narrow rising reward column; lower quality keeps just the ground cue. */
@@ -164,8 +189,8 @@ export class Fx {
     }
   }
 
-  render(camera: THREE.Camera): void {
-    this.impact.render(camera);
+  render(camera: THREE.Camera, game?: Game): void {
+    this.impact.render(camera, game);
     // Stars: pop to full size fast, then shrink while fading.
     let remaining = this.noise.impactLimit(renderQuality.level);
     for (const p of this.pools) {
@@ -193,7 +218,7 @@ export class Fx {
         const sc = rg.size[i] * (1 + (rg.grow[i] - 1) * e);
         this.m4.makeScale(sc, 1, sc).setPosition(rg.x[i], rg.y[i], rg.z[i]);
         rg.mesh.setMatrixAt(i, this.m4);
-        rg.mesh.setColorAt(i, this.c.copy(rg.colors[i]).multiplyScalar(1 - k));
+        rg.mesh.setColorAt(i, this.c.copy(rg.colors[i]).multiplyScalar(rg === this.warnings ? 1 : 1 - k));
       }
     }
     const bm = this.beams;
@@ -500,7 +525,7 @@ const MUZZLES = {
   spread: { family: 'spread', color: '#ffcd75', width: 1.25, length: 0.75 },
   energy: { family: 'energy', color: '#73eff7', width: 0.45, length: 1.5 },
   explosive: { family: 'explosive', color: '#ef7d57', width: 0.85, length: 0.8 },
-  arc: { family: 'arc', color: '#a7f070', width: 0.75, length: 1.05 },
+  arc: { family: 'arc', color: '#73eff7', width: 1.1, length: 1.05 },
 } as const;
 export function muzzleProfile(id: string, tags: readonly string[]): typeof MUZZLES[MuzzleFamily] {
   if (id === 'scatter' || id === 'shotgun') return MUZZLES.spread;
@@ -514,10 +539,11 @@ const muzzleGeometries = new Map<MuzzleFamily, THREE.BufferGeometry>();
 export function muzzleGeometry(family: MuzzleFamily): THREE.BufferGeometry {
   let g = muzzleGeometries.get(family);
   if (g) return g;
-  if (family === 'energy') g = new THREE.OctahedronGeometry(0.4).scale(0.75, 0.75, 1.4);
-  else if (family === 'arc') g = starGeometry(4, 0.2);
-  else if (family === 'spread') g = starGeometry(7, 0.3).scale(1.1, 0.7, 1);
-  else g = new THREE.ConeGeometry(0.32, 0.8, family === 'explosive' ? 5 : 4).rotateX(Math.PI / 2).translate(0, 0, 0.2);
+  if (family === 'energy') g = new THREE.OctahedronGeometry(0.4).scale(0.8, 0.8, 1.8).translate(0, 0, 0.48);
+  else if (family === 'arc') g = starGeometry(4, 0.26).rotateZ(0.36);
+  else if (family === 'spread') g = starGeometry(7, 0.34).scale(1.35, 0.8, 1);
+  else if (family === 'explosive') g = new THREE.OctahedronGeometry(0.48).translate(0, 0, 0.29);
+  else g = new THREE.ConeGeometry(0.37, 1.05, 4).rotateX(Math.PI / 2).translate(0, 0, 0.4);
   muzzleGeometries.set(family, g);
   return g;
 }

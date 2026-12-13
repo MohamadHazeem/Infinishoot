@@ -361,6 +361,15 @@ export class Hud {
   /** uipolish lane: queued toasts and the corner-panel dock (src/ui/hudLayout.ts). */
   private toasts = new ToastQueue();
   private dock = new HudDock();
+
+  /** The camera has already projected the crown centre and radius. */
+  protectBoss(x = 0, y = 0, r = 0): void {
+    const b = this.dock.boss;
+    b.x = x - r * 1.36;
+    b.y = y - r * 1.48;
+    b.w = r * 2.72;
+    b.h = r * 3.52;
+  }
   /** v3-ui lane: presentation-only calm state for idle panels (src/ui/v3HudState.ts). */
   private calm = new HudCalmController();
   private calmAcc = 0;
@@ -837,8 +846,8 @@ export class Hud {
       this.el('#combo .mult').dataset.tier = String(Math.min(s.multiplier, 8));
       this.lastMult = s.multiplier;
     }
-    const pop = still ? 1 : 1 + Math.max(0, 1 - this.comboPop / 0.18) * 0.22;
-    const shake = still ? 0 : this.comboShake > 0 ? Math.round(Math.sin(this.comboShake * 90) * this.comboShake * 14 * settings.shake) : 0;
+    const pop = still ? 1 : 1 + Math.max(0, 1 - this.comboPop / 0.18) * 0.08;
+    const shake = still ? 0 : this.comboShake > 0 ? Math.round(Math.sin(this.comboShake * 90) * this.comboShake * 6 * settings.shake) : 0;
     combo.style.transform = `translateX(${shake}px) scale(${pop})`;
     this.el('#combo .cbar div').style.transform = `scaleX(${s.combo01})`;
 

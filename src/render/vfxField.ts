@@ -3,6 +3,7 @@ import { biomeForStage } from '../data/biomes';
 import { weatherSettings, fxQuality } from '../game/ambience';
 import { Wake, wakeFor } from '../game/bulletShapes';
 import { BULLET_Y, Team } from '../game/bullets';
+import { streaks } from '../game/streaks';
 import { trails, TrailStyle } from '../game/trails';
 import { friendlyTint } from './vfxImpacts';
 import { SpritePool } from '../game/fx';
@@ -75,14 +76,14 @@ function drawChains(game: Game) {
             u,
             v,
             t,
-            0.16,
-            0.14,
-            w.evolved ? '#69faff' : '#53ccff',
+            0.23,
+            0.18,
+            w.evolved ? 0x53ffef : 0x29bfff,
             life,
             TrailStyle.Glow,
           );
           if (pressure < 0.5)
-            trails.seg(x, y, z, u, v, t, 0.55, 0.47, '#4abaff', life * 0.85, TrailStyle.Soft);
+            trails.seg(x, y, z, u, v, t, 0.76, 0.59, 0x167dff, life * 0.85, TrailStyle.Soft);
         }
       }
     }
@@ -113,7 +114,7 @@ class FieldView {
       for (const w of h.weapons) {
         if (w.def.id !== 'lightning') continue;
         const { x, z } = h.player;
-        const color = w.evolved ? '#79fff3' : '#5cd8ff';
+        const color = w.evolved ? 0x4effec : 0x16baff;
         for (let side = -1; side <= 1; side += 2) {
           const phase = Math.sin(t * 11 + side);
           let px = x + side * 0.59,
@@ -121,10 +122,18 @@ class FieldView {
             pz = z;
           for (let j = 1; j <= 5; j++) {
             const d = j / 5;
-            const u = x + side * (0.59 + d * (0.88 + 0.24 * phase) + (j % 2) * 0.23);
-            const v = 1.68 + d * (1.25 + 0.27 * phase) - (j % 2) * 0.16;
+            const u = x + side * (0.59 + d * (1.12 + 0.2 * phase) + (j % 2) * 0.31);
+            const v = 1.68 + d * (1.18 + 0.42 * phase) - (j % 2) * 0.18;
             const nextZ = z + d * (0.48 * phase - 0.24);
-            trails.seg(px, py, pz, u, v, nextZ, 0.13, 0.094, color, 0.19, TrailStyle.Glow);
+            trails.seg(px, py, pz, u, v, nextZ, 0.17, 0.16 - d * 0.09, color, 0.18, TrailStyle.Glow);
+            if (noise.pressure < 0.2) {
+              trails.seg(px, py, pz, u, v, nextZ, 0.48, 0.31, 0x008dff, 0.21, TrailStyle.Soft);
+              if (j === 3) {
+                const fork = u + side * 0.51;
+                trails.seg(u, v, nextZ, fork, v - 0.17, nextZ, 0.1, 0.066, color, 0.19);
+                trails.seg(fork, v - 0.17, nextZ, fork + side * 0.24, v + 0.01, nextZ, 0.066, 0.01, color, 0.19);
+              }
+            }
             px = u;
             py = v;
             pz = nextZ;
@@ -227,6 +236,17 @@ class FieldView {
         shots.push(x, y, z, w * 1.65, 1, 0.73, 0.31, a, rot, Cell.Meteor, (1.6 * len) / w);
       } else {
         shots.push(x, y, z, w * 1.35, 1, 0.98, 0.79, 0.95 * a, rot, Cell.Needle, len / w);
+      }
+    }
+    if (high && trails.enabled) {
+      const heads = streaks.rockets;
+      for (let i = 0; i < streaks.rocketFloats && count < accentLimit; i += 4, count++) {
+        const x = heads[i], z = heads[i + 1], dx = heads[i + 2], dz = heads[i + 3];
+        const rot = -Math.atan2(dz, dx) - Math.PI / 2;
+        const a = noise.alpha(x, z);
+        // Swept fins at the exhaust and a short, pointed hot cap on the nose.
+        shots.push(x - 0.19 * dx, 1.1, z - 0.19 * dz, 1.06, 1, 0.48, 0.04, a, rot, Cell.Wake, 0.78);
+        shots.push(x + 0.29 * dx, 1.1, z + 0.29 * dz, 0.37, 1, 0.7, 0.18, a, rot, Cell.Needle, 1.5);
       }
     }
     shots.end();

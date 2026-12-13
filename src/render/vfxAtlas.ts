@@ -16,6 +16,7 @@ export const enum Cell {
   Slime,
   Gear,
   Crystal,
+  Pod,
   Fire,
 }
 export const fireFrames = 14;
@@ -116,6 +117,29 @@ export function vfxAtlas(): DataTexture {
             a = clamp((0.9 - ax - ay) * 23);
             red = green = blue = x < 0 ? 1 : 0.65;
             break;
+          case Cell.Pod: {
+            // Enamel nose, inset cooling band, folded stabilizers and a
+            // short pilot flame. Keep a navy contour against ice and smoke.
+            const hull = Math.min(0.403 - ax, 0.89 - y - ax * 1.19, y + 0.49);
+            const wing = Math.min(0.75 - ax, -y - 0.77 * ax + 0.18, y + 0.6);
+            const shell = Math.max(hull, wing);
+            const rim = shell < 0.085 || (wing > 0 && hull < 0.075);
+            const heat = Math.min(0.29 - ax, y + 0.94 - ax * 1.2, -y - 0.38);
+            if (shell < 0 && heat > 0) {
+              a = 1;
+              green = 0.41 + 0.5 * clamp(heat * 7);
+              blue = 0.06;
+            } else {
+              a = clamp(shell * 28);
+              const lit = x < -0.1 ? 1 : x < 0.13 ? 0.89 : 0.62;
+              const band = y < -0.16 && y > -0.29 && hull > 0;
+              const white = hull > 0 && y < 0.21 && y > -0.16;
+              red = rim ? 0.065 : band ? 0.15 : lit;
+              green = rim ? 0.08 : band ? 0.23 : white ? lit : lit * 0.53;
+              blue = rim ? 0.18 : band ? 0.4 : white ? 1 : lit * 0.09;
+            }
+            break;
+          }
           default: {
             // Advect two octaves up through an expanding envelope. First the
             // white core goes hollow, then the scalloped orange rim breaks apart.
