@@ -2,6 +2,12 @@ import type { en } from './en';
 
 /** pt-BR glossary (você, Brasil): partida = run; fase = stage; chefe = boss; elite = elite; esquiva = dash; aparo/aparar = parry; combo = combo; bônus de conjunto = set bonus; relíquia = relic; equipamento = loadout; suprema = ultimate; canhão elétrico = railgun; meca = mech; rebobinar = rewind; último suspiro = last stand; ascensão = ascension; engrenagem = gear; Mod, Buster e Overdrive permanecem em inglês. Ver notes/lanes/g10-polish-es-pt.md. */
 export const ptBR = {
+  "video.look": "ESTILO",
+  "video.modern": "MODERNO",
+  "video.retro": "RETRÔ",
+  "video.lookHelp": "Escolha gráficos suaves em resolução total ou pixels grandes com a mesma iluminação.",
+  "video.tilt": "EFEITO MINIATURA",
+  "video.tiltHelp": "Suaviza as bordas próximas e distantes na qualidade ALTA.",
   "polish.twinTrouble": "Problema em dobro!",
   "polish.twinRevive": "Voltamos!",
   "polish.twinEvolve": "Evolução gêmea!",
@@ -6494,4 +6500,7 @@ export const ptBR = {
   "uxpass.more": "MAIS",
   "menuhud.life": "VIDA",
   "menuhud.details": "APONTE OU SELECIONE PARA DETALHES",
+  "v3ui.titleArt": "Cadete de InfiniShoot saltando sobre uma ilha flutuante ensolarada disparando rajadas de energia contra robôs de corda",
+  "v3ui.heroArt": "Ilustração do herói ⟪name⟫",
+  "v3ui.modeArt": "Arte do modo ⟪name⟫",
 } satisfies Record<keyof typeof en, string>;

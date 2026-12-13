@@ -26,6 +26,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { AABB } from '../world/collision';
 import { TITAN_PARTS } from '../data/bossRemix';
 import { createRetroMaterial, type RetroMaterial } from '../render/retroMaterial';
+import { bevelPlate } from './heroModelParts';
 import { paint } from '../render/geometry';
 
 export const titanTuning = {
@@ -342,15 +343,20 @@ export class TitanView {
     const T = L.torso;
     this.body = new THREE.Mesh(
       build((add) => {
-        add(new THREE.BoxGeometry(T.hx * 2, 6, T.hz * 2), STONE, T.x, 3, T.z);
-        add(new THREE.BoxGeometry(T.hx * 2 - 2, 2.4, T.hz * 2 - 1.5), DARK, T.x, 7.2, T.z - 0.5);
+        add(bevelPlate(T.hx * 2, T.hz * 2, T.hx * 1.97, T.hz * 1.98, 6), STONE, T.x, 3, T.z);
+        add(bevelPlate(T.hx * 2 - 1.7, T.hz * 2 - 1.5, T.hx * 2 - 2, T.hz * 2 - 1.5, 2.4), DARK, T.x, 7.2, T.z - 0.5);
         add(new THREE.BoxGeometry(T.hx * 2 - 4, 0.6, T.hz * 2 - 3), MOSS, T.x, 8.6, T.z - 0.8);
         add(new THREE.BoxGeometry(T.hx * 2 + 0.2, 0.5, 0.5), GOLD, T.x, 5.6, T.z + T.hz + 0.05);
         for (let k = -2; k <= 2; k++) add(new THREE.ConeGeometry(0.9, 3 - Math.abs(k) * 0.4, 4), GLOW, k * 2.6, 9.6 - Math.abs(k) * 0.3, T.z - 1.5);
         for (const sx of [-1, 1]) {
-          add(new THREE.BoxGeometry(4, 4.6, 5), STONE, sx * L.shoulder.x, 4.4, L.shoulder.z);
+          add(bevelPlate(4, 5, 4.2, 5.2, 4.6), STONE, sx * L.shoulder.x, 4.4, L.shoulder.z);
           add(new THREE.BoxGeometry(4.2, 0.6, 5.2), DARK, sx * L.shoulder.x, 6.9, L.shoulder.z);
           add(new THREE.ConeGeometry(0.7, 2.2, 4), GOLD, sx * (L.shoulder.x + 0.8), 8, L.shoulder.z);
+          for (let i = 0; i < 3; i++) {
+            add(bevelPlate(1.849, 3.11, 1.77, 2.96, 0.774).rotateZ(-sx * 0.319),
+              i % 2 ? STONE : DARK, sx * (L.shoulder.x + 1.35), 4.556 + i * 0.917, L.shoulder.z + 0.887);
+            add(new THREE.OctahedronGeometry(0.425).scale(0.824, 1.647, 1), GOLD, sx * (3.1+i*1.09), 7.771, T.z + T.hz - 1.234);
+          }
           // Glowing cracks down the chest.
           add(new THREE.BoxGeometry(0.3, 3.4, 0.2), GLOW, sx * 2.2, 2.6, T.z + T.hz + 0.02);
         }
@@ -361,8 +367,18 @@ export class TitanView {
     const H = L.head;
     this.head = new THREE.Mesh(
       build((add) => {
-        add(new THREE.BoxGeometry(H.hx * 2, 4.2, H.hz * 2), STONE, 0, 2.6, 0);
-        add(new THREE.BoxGeometry(H.hx * 2 + 0.6, 1, H.hz * 2 + 0.4), DARK, 0, 4.9, 0.2);
+        add(bevelPlate(H.hx * 2, H.hz * 2, H.hx * 2.09, H.hz * 2, 4.2), STONE, 0, 2.6, 0);
+        add(bevelPlate(H.hx * 2 + 0.64, H.hz * 2 + 0.4, H.hx * 2 + 0.48, H.hz * 2 + 0.27, 1), DARK, 0, 4.9, 0.2);
+        // Sun-ring eye, carved brows and inlaid crown tiles follow the opening skull.
+        for (const side of [-1, 1]) {
+          add(bevelPlate(2.55, 1.118, 2.461, 0.976, 0.886).rotateZ(side * 0.305), DARK, side * 1.29, 4.459, H.hz);
+          add(bevelPlate(2.066, 0.264, 1.94, 0.227, 0.218).rotateZ(side * 0.305), GOLD, side * 1.369, 4.38, H.hz+0.517);
+          for (let k = -1; k <= 1; k++)
+            add(bevelPlate(1.558, 1.222, 1.467, 1.12, 0.44), STONE, side * 1.633, 5.409, k*1.234);
+        }
+        add(new THREE.TorusGeometry(1.21, 0.181, 8, 24), GOLD, 0, 3.2, H.hz + 0.266);
+        add(new THREE.TorusGeometry(1.014, 0.071, 6, 24), GLOW, 0, 3.2, H.hz + 0.31);
+        add(new THREE.OctahedronGeometry(1.153).scale(0.785, 1.217, 1.396), GLOW, 0, 5.46, 0);
         add(new THREE.BoxGeometry(1.8, 1.8, 0.4), INK, 0, 3.2, H.hz + 0.05); // eye socket
         for (const sx of [-1, 1]) add(new THREE.ConeGeometry(0.6, 2.6, 4).rotateZ(-sx * 0.5), GOLD, sx * (H.hx + 0.2), 5.6, 0);
       }),
@@ -371,8 +387,16 @@ export class TitanView {
     this.head.position.set(H.x, 0, H.z);
     this.jaw = new THREE.Mesh(
       build((add) => {
-        add(new THREE.BoxGeometry(H.hx * 2 - 0.4, 1.2, H.hz * 2 - 0.2), DARK, 0, 0.6, 0);
-        for (let k = -2; k <= 2; k++) add(new THREE.ConeGeometry(0.25, 0.7, 4), '#f4f4f4', k * 1.1, 1.4, H.hz - 0.2);
+        // Forward jaw ledge keeps the limestone fangs clear of the face
+        // when the upper half of the skull shuts over the core.
+        add(bevelPlate(5.08, 3.84, 5.92, 4.34, 1.18, 0.24), DARK, 0, 0.61, 0);
+        add(bevelPlate(5.54, 1.11, 5.33, 1.09, 0.54), INK, 0, 1.362, H.hz - 0.31);
+        for (let k = -2; k <= 2; k++) {
+          const fang = Math.abs(k) === 2;
+          add(new THREE.ConeGeometry(fang ? 0.429 : 0.328, fang ? 1.245 : 0.74, 5).rotateX(0.138),
+            '#ffe7ba', k * 1.047, 1.429, H.hz + 0.342);
+          add(bevelPlate(0.906, 0.57, 0.968, 0.512, 0.653), STONE, k * 1.038, 0.672, H.hz + 0.349);
+        }
       }),
       mat,
     );
@@ -383,10 +407,15 @@ export class TitanView {
       const A = L.arm;
       add(new THREE.BoxGeometry(5.6, 2.2, 2.4).rotateZ(-0.38), STONE, 2.6, 3.0, 0);
       add(new THREE.BoxGeometry(5.8, 0.4, 2.5).rotateZ(-0.38), DARK, 2.7, 4.1, 0);
-      add(new THREE.SphereGeometry(1.3, 6, 4), DARK, 5.6, 1.7, 0);
+      for (let i = 0; i < 3; i++) {
+        add(bevelPlate(1.111, 2.386, 0.972, 2.227, 0.361), DARK, 7.36 + i*1.445, 1.349, 0);
+        add(new THREE.OctahedronGeometry(0.417).scale(1.145, 0.361, 1.523), GOLD, 7.36 + i*1.445, 1.548, 0);
+      }
+      add(new THREE.TorusGeometry(1.15, 0.205, 6, 16).rotateX(Math.PI/2), GOLD, A, 1.638, 0);
+      add(new THREE.SphereGeometry(1.3, 12, 9), DARK, 5.6, 1.7, 0);
       add(new THREE.BoxGeometry(A - 7.5, 1.1, 2.2), STONE, (5.6 + A - 1.6) / 2, 0.75, 0);
       add(new THREE.BoxGeometry(A - 7.5, 0.25, 2.3), MOSS, (5.6 + A - 1.6) / 2, 1.35, 0);
-      add(new THREE.BoxGeometry(3.2, 1.6, 3.2), STONE, A, 0.8, 0);
+      add(bevelPlate(3.2, 3.2, 3.2, 3.2, 1.6), STONE, A, 0.8, 0);
       for (let k = -1; k <= 1; k++) add(new THREE.BoxGeometry(1.4, 0.8, 0.7), DARK, A + 1.9, 0.4, k * 1.05);
       add(new THREE.BoxGeometry(0.9, 0.8, 0.8), DARK, A - 0.6, 0.5, 1.9);
     });
@@ -415,6 +444,7 @@ export class TitanView {
     const stubMat = createRetroMaterial({ vertexColors: true });
     TITAN_PARTS.forEach((p, i) => {
       const m = createRetroMaterial({ color: PART_COLORS[i], unlit: p.kind === 'plate' ? 0.25 : 1 });
+      m.userData.v3 = { emissive: PART_COLORS[i], emissiveIntensity: 0.54, rim: 0.64, outline: true };
       const mesh = new THREE.Mesh(p.kind === 'plate' ? plateGeo : p.kind === 'hand' ? coreGeo : eyeGeo, m);
       const stub = new THREE.Mesh(stubGeo, stubMat);
       stub.visible = false;
@@ -445,6 +475,11 @@ export class TitanView {
     this.core.position.set(L.core.x, 2.6, L.core.z);
     this.core.visible = false;
     this.group.add(this.core);
+    mat.userData.v3 = { rim: 0.56, roughness: 0.74, metal: 0.167, outline: true };
+    this.coreMat.userData.v3 = { emissive: GOLD, emissiveIntensity: 1.48, rim: 0.78, outline: true };
+    this.group.traverse(o => {
+      if (o instanceof THREE.Mesh) o.castShadow = true;
+    });
     // Telegraphs (world space, not part of the body group).
     this.sectorMat = new THREE.MeshBasicMaterial({ color: '#ff2d4a', transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide });
     const secGeo = new THREE.CircleGeometry(1, 28, 0, titanTuning.sweepArc + 0.16).rotateX(-Math.PI / 2);

@@ -204,10 +204,11 @@ import { save } from '../game/save';
 import { settings } from '../game/settings';
 import { levelOf } from '../data/profile';
 import { prompt } from './prompts';
-import { acknowledgeMode, chooseMode, played, playModes, runSummary } from './menuRun';
+import { acknowledgeMode, activeHero, chooseMode, played, playModes, runSummary } from './menuRun';
 import { CollectionMenu, onlineMenu, pauseMenu } from './menuSections';
-import type { ModeId } from '../data/modes';
+import { MODE_BY_ID, MODES, type ModeId } from '../data/modes';
 import { desktop } from '../platform/desktop';
+import { heroArtHtml, modeArtHtml, titleArtHtml } from './keyArt';
 
 /** Cosmetic title earned from the same profile level shown in the online lobby. */
 export function profileTitle(level: number): string {
@@ -237,7 +238,7 @@ export class TitleMenu {
     const masthead = this.title.querySelector('.menu-masthead')!;
     for (const sel of ['.logo', '.tagline']) masthead.append(this.title.querySelector(sel)!);
     this.title.insertAdjacentHTML('beforeend', localizeHtml(`
-      <div class="menu-home-body"><section class="menu-primary"></section><aside class="menu-activity"></aside></div>
+      <div class="menu-home-body"><section class="menu-primary"></section>${titleArtHtml()}<aside class="menu-activity"></aside></div>
       <div class="menu-launch-stash" hidden></div>
       <div class="menu-profile px"></div>
       <footer class="menu-footer"><span>${prompt('confirm')} ${t('menu.select')}</span></footer>`));
@@ -264,10 +265,10 @@ export class TitleMenu {
     this.play.id = 'scr-play';
     this.play.className = 'screen dim menu-hub';
     this.play.innerHTML = localizeHtml(`<h1>${t('menu.play')}</h1>
-      <div class="run-layout"><section class="run-card px"><h2>${t('menus.use')}</h2><p class="run-summary"></p>
+      <div class="run-layout"><section class="run-card px"><h2>${t('menus.use')}</h2><div class="v3-run-hero"><div class="v3-run-hero-slot"></div><p class="run-summary"></p></div>
       <button data-nav data-act="start" class="continue">${t('menus.start')} ▶</button>
       <p class="run-help" hidden>${t('menus.firstKit')}</p><div class="menu menu-launch"></div></section>
-      <section class="run-list px"><h2>${t('menus.mode')}</h2><div class="run-modes"></div></section></div>
+      <section class="run-list px"><h2>${t('menus.mode')}</h2><div class="v3-mode-showcase"></div><div class="run-modes"></div></section></div>
       <div class="menu row"><button data-nav data-menu-back>${prompt('back')} ${t('text.back_1dd26f')}</button></div>`);
     this.launch = this.play.querySelector('.menu-launch')!;
     this.play.addEventListener('click', e => {
@@ -332,6 +333,10 @@ export class TitleMenu {
     const local = this.title.querySelector<HTMLElement>('[data-act=lc-open]');
     if (local) this.root.querySelector('#scr-online .mp-choice')!.append(local);
     if (name === 'play') {
+      const hero = activeHero();
+      const mode = MODE_BY_ID[settings.mode as ModeId] ?? MODES[0];
+      this.play.querySelector('.v3-run-hero-slot')!.innerHTML = localizeHtml(heroArtHtml(hero.id, hero.name));
+      this.play.querySelector('.v3-mode-showcase')!.innerHTML = localizeHtml(modeArtHtml(mode.id, mode.name, 'v3-mode-banner'));
       this.play.querySelector<HTMLElement>('.run-help')!.hidden = played() || settings.mode !== 'standard';
       this.play.querySelector('.run-summary')!.textContent = localize(runSummary());
       this.play.querySelector('.run-modes')!.innerHTML = localizeHtml(playModes(!!this.root.querySelector('#scr-modes .tl-entry')));
@@ -362,6 +367,8 @@ export class TitleMenu {
       }
     }
     this.title.querySelector('.desktop-update')?.setAttribute('inert', '');
+    const titleImg = this.title.querySelector<HTMLImageElement>('.v3-title-art img');
+    if (titleImg) titleImg.alt = t('v3ui.titleArt');
     const level = levelOf(save.profile.xp).level;
     this.profile.innerHTML = localizeHtml(`<span class="menu-profile-star" aria-hidden="true">★</span><span><small>${t('menu.profile', { level })}</small><b>${t(profileTitle(level))}</b></span>`);
   }

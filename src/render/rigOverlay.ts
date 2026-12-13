@@ -13,7 +13,7 @@ import { makeTexture } from './textures';
  *  - X-ray: the same merged geometry drawn twice more with the depth test
  *    inverted (GreaterDepth) right before the hero itself, so it only shows
  *    where something (enemies, cover) stands in front of the hero: a dark rim
- *    pushed out 2 pixels, then the body as a two-tone pixel checker in the
+ *    pushed out 2 pixels, then the body with faceted highlights in the
  *    player colour. Works for every hero on every machine (pure presentation).
  *  - Ground ring: an unlit pixel-art ring in the player colour with a dark
  *    border and a notch toward the aim, readable on every biome and at night.
@@ -27,18 +27,18 @@ export const heroMarkerTuning = {
   xray: true,
   /** X-ray fill push and its dark rim push (internal pixels at 270p, like outlines). */
   xrayPx: 0,
-  xrayRimPx: 2,
+  xrayRimPx: 1.65,
   /** X-ray rim colour (drawn only where the hero is hidden). */
   xrayRim: '#1a1c2c',
   /** How far (m, toward the camera) something must stand in front before the x-ray shows (no flicker on the ground). */
   xrayBias: 0.25,
-  /** Bright checker tone: player colour mixed toward white. */
-  xrayLight: 0.55,
-  /** Dark checker tone: player colour scaled down. */
-  xrayDark: 0.35,
+  /** Bright silhouette tone: player colour mixed toward white. */
+  xrayLight: 0.39,
+  /** Dark silhouette tone: player colour scaled down. */
+  xrayDark: 0.31,
   ring: true,
   /** Ground ring radius (m). */
-  ringRadius: 0.95,
+  ringRadius: 1.08,
   /** 0..1 how much the ring ignores light (1 = always full colour, also at night). */
   ringUnlit: 0.9,
   /** Solo hero marker colour (co-op uses each player's colour). */
@@ -64,6 +64,9 @@ uniform float uNightMix;
 in float partIndex;
 out vec3 vCol;
 out float vFog;
+#ifdef HERO_XRAY
+  out float vLight;
+#endif
 
 void main() {
   mat4 m = uParts[int(partIndex + 0.5)];
@@ -72,6 +75,12 @@ void main() {
   if (nl < 1e-6) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; } // hidden part
   vec4 wp = m * vec4(position, 1.0);
   vec3 n = n0 / nl;
+  #ifdef HERO_XRAY
+    // Back faces show through cover. Turn their normals toward the key
+    // so each occluded limb reads as a solid form, even with no lighting.
+    vec3 vn = mat3(viewMatrix) * (-n);
+    vLight = 0.30 + 0.42 * dot(vn, vec3(-0.36, 0.72, 0.58)) + 0.19 * (1.0 - abs(vn.z));
+  #endif
   vec4 mv = viewMatrix * wp;
   vFog = smoothstep(uFogNear, uFogFar, -mv.z);
   vCol = mix(uOutlineColor, uNightColor, uNight * uNightMix);
@@ -99,15 +108,16 @@ void main() {
 `;
 
 const xrayFrag = /* glsl */ `
+in float vLight;
 uniform vec3 uLight;
 uniform vec3 uDark;
 in vec3 vCol;
 in float vFog;
 layout(location = 0) out vec4 outColor;
 void main() {
-  // Pixel checker in two tones: reads on light and dark backgrounds alike.
-  float c = mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y), 2.0);
-  outColor = vec4(c < 0.5 ? uLight : uDark, 0.25);
+  float ramp = 0.19 + 0.39 * smoothstep(0.28, 0.47, vLight)
+    + 0.42 * smoothstep(0.68, 0.8, vLight);
+  outColor = vec4(mix(uDark, uLight, ramp), 0.25);
 }
 `;
 
@@ -122,10 +132,12 @@ const ringTexture = (() => {
           const dy = y + 0.5 - s / 2;
           const d = Math.hypot(dx, dy);
           // Notch toward the aim: the hero faces +Z, which is the bottom of the canvas.
-          const notch = dy > 9 && Math.abs(dx) < 16.5 - dy && d < 16;
+          const notch = dy > 9 && Math.abs(dx) < 17 - dy && d < 16;
+          // Leave the back open for the chest/face and use a single strong arrow.
+          if (dy < -6 && Math.abs(dx) < 8) continue;
           let v = -1; // -1 = empty
-          if ((d >= 11 && d < 13.5) || (notch && Math.abs(dx) < 15.5 - dy)) v = 255;
-          else if ((d >= 10 && d < 14.5) || notch) v = 34;
+          if ((d >= 11.2 && d < 12.9) || (notch && Math.abs(dx) < 15.5 - dy)) v = 255;
+          else if ((d >= 10.2 && d < 13.9) || notch) v = 34;
           const o = (y * s + x) * 4;
           img.data[o] = img.data[o + 1] = img.data[o + 2] = Math.max(0, v);
           img.data[o + 3] = v < 0 ? 0 : 255;
@@ -249,6 +261,7 @@ export class RigOverlay {
       glslVersion: THREE.GLSL3,
       vertexShader: vert,
       fragmentShader: xrayFrag,
+      defines: { HERO_XRAY: 1 },
       side: THREE.BackSide,
       depthWrite: false,
       depthFunc: THREE.GreaterDepth,
@@ -277,7 +290,12 @@ export class RigOverlay {
       const m = o as THREE.Mesh;
       if (!m.isMesh || m.userData.rigOverlay) return;
       count++;
-      if (solid(m) && this.parts.length < MAX_RIG_PARTS) this.parts.push(m);
+      if (solid(m) && this.parts.length < MAX_RIG_PARTS) {
+        this.parts.push(m);
+        m.castShadow = true;
+        // Includes mechanic gear mounted after the shell was built.
+        (m.material as THREE.Material).userData.v3 ??= { rim: 0.45, outline: true, roughness: 0.47 };
+      }
       m.renderOrder = 51; // after the x-ray
     });
     this.meshCount = count;
@@ -381,6 +399,7 @@ export class RigOverlay {
         const tex = (source.uniforms.uMap?.value as THREE.Texture | null) ?? null;
         const geometry = mergeRigParts(parts.map(p => ({ geometry: p.geometry, index: this.parts.indexOf(p) })), !!tex);
         const mat = createRetroMaterial({ map: tex });
+        mat.userData.v3 = source.userData.v3;
         mat.uniforms = { ...source.uniforms, uParts: { value: this.mats } };
         mat.defines.RETRO_RIG_PARTS = MAX_RIG_PARTS;
         mat.onBeforeCompile = source.onBeforeCompile;

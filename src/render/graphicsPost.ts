@@ -72,11 +72,11 @@ vec3 gfxPost(vec3 col, vec2 uv, vec2 texel, float aspect) {
     for (int k = 0; k < 10; k++) {
       p += stepv;
       vec3 c = texture(tScene, p).rgb;
-      acc += max(max(c.r, max(c.g, c.b)) - 0.5, 0.0) * w;
+      acc += clamp(max(c.r, max(c.g, c.b)) - 0.74, 0.0, 1.0) * w;
       w *= 0.88;
     }
     float fall = 1.0 - smoothstep(0.0, s.w, dist);
-    col += texture(tScene, s.xy).rgb * acc * fall * s.z * 0.12;
+    col += min(texture(tScene, s.xy).rgb, vec3(1.0)) * acc * fall * s.z * 0.08;
   }
   // Ink edges from the depth buffer.
   if (uInk.x > 0.0) {

@@ -1,0 +1,7 @@
+Lane v3-props: designed places. Prop kits per biome and arena dressing.
+Owns: src/world/{biomeProps.ts,setPieces.ts,bossDressing.ts,biome3Arena.ts}, src/render/{mergeStatic.ts,shatter.ts,geometry.ts}, src/game/{chests.ts,barrels.ts} (visuals only), new src/world/props*.ts, tests/v3props.test.ts, notes/lanes/v3-props.md. Keep every collider's position and size as today; decor you add must not collide.
+Build:
+(1) A prop kit per biome with strong silhouettes and stylized detail (bevelled, faceted, vertex-coloured with baked AO in an 'ao' attribute, small emissive accents): meadow (clustered-foliage trees, bushes, mossy ruins, fences, windmills), dunes (sandstone arches, cacti, bones, tents), peaks (pines heavy with snow, ice crystals, frozen ruins), magma (obsidian spires, cooling lava rock, braziers), neon city (signs, vending machines, holo billboards), toy factory (gears, crushers, toy blocks), sky fortress (banners, cannons, airship parts), candy and sunken ruins. Replace the generic boxes (including the grey bunker that appears in every biome) with biome-appropriate pieces that occupy the same collider footprints.
+(2) Composition: arenas look designed (clusters, landmarks, framing, a hero landmark per arena visible on the horizon), not scattered; boss arenas dressed for drama.
+(3) Chests, barrels, crates and breakables get premium looks and satisfying break pieces.
+(4) Static props merged/instanced to stay within <= 250 draw calls for the static world; foliage sets the 'wind' attribute; everything casts and receives shadows per the CONTRACT.

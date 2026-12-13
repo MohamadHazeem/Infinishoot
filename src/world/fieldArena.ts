@@ -7,12 +7,17 @@ import { Rng } from '../core/rng';
 import { createRetroMaterial } from '../render/retroMaterial';
 import { textures } from '../render/textures';
 import { biomeTex, biomeTextures } from '../render/biomeTextures';
-import { paint, tiledBox } from '../render/geometry';
+import { buildCoast } from './terrainCoast';
+import { waterMaterial } from '../render/terrainWater';
+import { terrainColors } from '../render/terrainPaint';
+import { commit } from '../render/instancing';
+import { buildGround, type TerrainGrid } from './terrain';
+import { tiledBox } from '../render/geometry';
 import { mergeStatic } from '../render/mergeStatic';
 import { aabbFromCenter, overlapsAny, type AABB } from './collision';
 import { BIOMES, type BiomeDef } from '../data/biomes';
 import { biomeHazard, crusherTuning, type HazardZone } from '../game/hazards';
-import { buildBlockWall, buildDecor, buildRock, buildToyTree, edgeGeometry, tileTint, type ArenaAnim } from './biomeProps';
+import { buildBlockWall, buildDecor, buildRock, buildToyTree, edgeGeometry, type ArenaAnim } from './biomeProps';
 
 /** Breakable cover: shoot it down. Solid until destroyed; pillars topple and crush what's under them. */
 export interface ArenaProp {
@@ -34,6 +39,7 @@ export interface ArenaProp {
  * same run seed rebuilds the same stage.
  */
 export interface Arena {
+  terrain?: TerrainGrid;
   heights?: HeightField;
   heightCutaway?: (x: number, z: number, y: number) => void;
   group: THREE.Group;
@@ -126,11 +132,7 @@ export function createFieldArena(seed: number, biome: BiomeDef = BIOMES[0], opts
   const chests: Arena['chests'] = [];
   const props: ArenaProp[] = [];
   const tex = {
-    grass: biomeTex(biome.ground),
-    path: biomeTex(biome.path),
-    sand: biomeTex(biome.rim),
     brick: biomeTex(biome.wall),
-    water: biomeTex(biome.sea.tex),
     leaves: biomeTex(biome.leaves),
     edge: biomeTex(biome.edge.tex),
   };
@@ -169,39 +171,12 @@ export function createFieldArena(seed: number, biome: BiomeDef = BIOMES[0], opts
   const gapMask = sky && !L ? skyGaps(rng, n) : null;
   if (gapMask) for (let i = 0; i < n * n; i++) if (gapMask[i] === GAP_BRIDGE) isPath[i] = 1;
 
-  const grassTiles: THREE.BufferGeometry[] = [];
-  const pathTiles: THREE.BufferGeometry[] = [];
-  for (let tz = 0; tz < n; tz++) {
-    for (let tx = 0; tx < n; tx++) {
-      if (gapMask && gapMask[tz * n + tx] === GAP_VOID) continue;
-      const g = new THREE.PlaneGeometry(TILE, TILE);
-      g.rotateX(-Math.PI / 2);
-      g.translate(-HALF + tx * TILE + TILE / 2, 0, -HALF + tz * TILE + TILE / 2);
-      const v = ((tx + tz) % 2 === 0 ? 1 : 0.94) * rng.range(0.96, 1.04);
-      // Play-mat floors pick a colour per tile from a hash (no rng: the seeded layout stays the same).
-      paint(g, biome.tileColors && !isPath[tz * n + tx] ? tileTint(biome.tileColors, tx, tz, v) : new THREE.Color(v, v, v));
-      (isPath[tz * n + tx] ? pathTiles : grassTiles).push(g);
-    }
-  }
-  group.add(
-    new THREE.Mesh(mergeGeometries(grassTiles), createRetroMaterial({ map: tex.grass, vertexColors: true, color: biome.groundTint })),
-    new THREE.Mesh(mergeGeometries(pathTiles), createRetroMaterial({ map: tex.path, vertexColors: true, color: biome.pathTint })),
-  );
+  // The old floor picked one tint per solid cell. Preserve the layout stream
+  // exactly even though terrain paint now uses an independent noise field.
+  for (let i = 0; i < n * n; i++) if (gapMask?.[i] !== GAP_VOID) rng.next();
 
   // --- Island base and sea ---
-  if (gapMask) skyCliffs(group, gapMask, n, tex.sand, tex.path);
-  else {
-    const base = new THREE.Mesh(tiledBox(HALF * 2 + 4, 1.4, HALF * 2 + 4, 2), createRetroMaterial({ map: tex.sand }));
-    base.position.y = -0.72;
-    group.add(base);
-  }
-  const seaGeo = new THREE.PlaneGeometry(400, 400, 20, 20);
-  seaGeo.rotateX(-Math.PI / 2);
-  const seaUv = seaGeo.getAttribute('uv') as THREE.BufferAttribute;
-  for (let i = 0; i < seaUv.count; i++) seaUv.setXY(i, seaUv.getX(i) * 100, seaUv.getY(i) * 100);
-  const sea = new THREE.Mesh(seaGeo, createRetroMaterial({ map: tex.water, uvScroll: biome.sea.scroll, unlit: biome.sea.unlit, color: biome.sea.tint }));
-  sea.position.y = biome.sea.y ?? -0.4;
-  group.add(sea);
+  if (gapMask) skyCliffs(group, gapMask, n, biomeTex(biome.rim), biomeTex(biome.path));
 
   // Invisible boundary walls just inside the hedge line
   const T = 2;
@@ -226,7 +201,21 @@ export function createFieldArena(seed: number, biome: BiomeDef = BIOMES[0], opts
       if (gapMask[tz * n + tx] === GAP_VOID) hedge.splice(i, 1);
     }
   }
-  const bushes = new THREE.InstancedMesh(blockEdge ? new THREE.BoxGeometry(1.5, 1, 1.5) : edgeGeometry(biome.edge.shape === 'ball' ? 'ball' : 'bush'), createRetroMaterial({ map: tex.edge }), hedge.length);
+  const natural = !blockEdge && biome.edge.shape !== 'ball';
+  const edge = blockEdge ? new THREE.BoxGeometry(1.5, 1, 1.5) : edgeGeometry(biome.edge.shape === 'ball' ? 'ball' : 'bush');
+  const edgeRng = new Rng(seed ^ 0xe52a5);
+  const [cool, warm] = terrainColors(biome).map((c) => new THREE.Color(c));
+  if (natural) {
+    const vertices = edge.getAttribute('position');
+    const shade = new Float32Array(vertices.count * 3);
+    for (let i = 0; i < vertices.count; i++) {
+      shade.fill(.78 + vertices.getY(i) * .48, i * 3, i * 3 + 3);
+    }
+    edge.setAttribute('color', new THREE.BufferAttribute(shade, 3));
+  }
+  const bushes = new THREE.InstancedMesh(edge, createRetroMaterial(natural ? { vertexColors: true } : { map: tex.edge }), hedge.length * (natural ? 2 : 1));
+  bushes.receiveShadow = true;
+  bushes.name = 'Island boundary';
   const m4 = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const e = new THREE.Euler();
@@ -240,10 +229,26 @@ export function createFieldArena(seed: number, biome: BiomeDef = BIOMES[0], opts
       const h = sky ? (tall ? 1.5 : 0.8) : tall ? 1.1 : 0.9;
       q.identity();
       m4.compose(new THREE.Vector3(x, h / 2, z), q, new THREE.Vector3(1.08, h, 1.08));
+    } else if (natural) {
+      // The collision fence is continuous. Combine a low bank with groups of
+      // taller leaves or boulders, giving the water gaps to show through.
+      const t = x + z;
+      const height = .48 + .24 * Math.cos(t * .57) + edgeRng.range(.08, .44);
+      const inset = edgeRng.range(.04, .43);
+      const cx = x + (Math.abs(x) === HALF ? Math.sign(x) * inset : 0);
+      const cz = z + (Math.abs(z) === HALF ? Math.sign(z) * inset : 0);
+      const small = edgeRng.range(.4, .79);
+      m4.compose(new THREE.Vector3(cx + (Math.abs(z) === HALF ? .76 : 0), .17, cz + (Math.abs(x) === HALF ? .76 : 0)), q, new THREE.Vector3(small, small * .81, small));
+      bushes.setMatrixAt(i + hedge.length, m4);
+      bushes.setColorAt(i + hedge.length, cool.clone().lerp(warm, edgeRng.range(.38, .96)));
+      m4.compose(new THREE.Vector3(cx, height * .28, cz), q, new THREE.Vector3(s * 1.12, height, s * 1.04));
     } else m4.compose(new THREE.Vector3(x, 0.4 * s, z), q, new THREE.Vector3(s, s * 0.85, s));
     bushes.setMatrixAt(i, m4);
-    bushes.setColorAt(i, rng.pick(greens));
+    const base = rng.pick(greens);
+    bushes.setColorAt(i, natural ? cool.clone().lerp(warm, edgeRng.range(.04, .76)).lerp(base, .24) : base);
   });
+  commit(bushes.instanceMatrix, bushes.count);
+  if (bushes.instanceColor) commit(bushes.instanceColor, bushes.count);
   group.add(bushes);
 
   // --- Sparse cover clusters ---
@@ -532,8 +537,8 @@ export function createFieldArena(seed: number, biome: BiomeDef = BIOMES[0], opts
   };
 
   // Flat decoration pools (lava, frozen ponds): drawn under everything, never solid.
-  if (biome.pools && !L) {
-    const poolMat = createRetroMaterial({ map: biomeTex(biome.pools.tex), unlit: biome.pools.unlit, uvScroll: biome.pools.scroll });
+  const poolMat = biome.pools ? waterMaterial(biome.pools.tex) : null;
+  if (biome.pools && poolMat && !L) {
     for (let i = 0; i < biome.pools.count; i++) {
       const r = rng.range(2.2, 4.2);
       const c = spot(r * 2, r * 2, 1);
@@ -547,8 +552,6 @@ export function createFieldArena(seed: number, biome: BiomeDef = BIOMES[0], opts
         pos.setX(k, pos.getX(k) * f);
         pos.setZ(k, pos.getZ(k) * f);
       }
-      const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
-      for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * r, uv.getY(k) * r);
       const m = new THREE.Mesh(geo, poolMat);
       m.position.set(c[0], 0.03, c[1]);
       group.add(m);
@@ -776,11 +779,17 @@ export function createFieldArena(seed: number, biome: BiomeDef = BIOMES[0], opts
       sign(p[0], 2.3, p[1] + 0.12, 0.8, 1.5, rng.int(0, NEON.length - 1));
       k++;
     }
-    // Helipad on the central plaza: a glowing ring and an H.
-    const padMat = neonMats[2];
-    const ring = new THREE.Mesh(new THREE.RingGeometry(3.7, 4, 24).rotateX(-Math.PI / 2), padMat);
-    ring.position.y = 0.05;
-    group.add(ring);
+    // Segmented landing lights leave a break at each approach. A continuous
+    // bright yellow circle here looked too much like a combat warning.
+    const padMat = createRetroMaterial({ color: '#ffbc66', unlit: .63 });
+    padMat.userData.v3 = { emissive: '#ffad4a', emissiveIntensity: .42, outline: false };
+    for (let i = 0; i < 4; i++) {
+      const turn = i * Math.PI / 2;
+      const arc = new THREE.RingGeometry(3.78, 3.93, 14, 1, turn + .21, Math.PI / 2 - .42);
+      const ring = new THREE.Mesh(arc.rotateX(-Math.PI / 2), padMat);
+      ring.position.y = .05;
+      group.add(ring);
+    }
     for (const [x, z, w, d] of [[-0.9, 0, 0.3, 2.4], [0.9, 0, 0.3, 2.4], [0, 0, 1.8, 0.3]]) {
       const bar = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), padMat);
       bar.position.set(x, 0.05, z);
@@ -821,18 +830,17 @@ export function createFieldArena(seed: number, biome: BiomeDef = BIOMES[0], opts
     const puffs = new THREE.Mesh(puffGeo, createRetroMaterial({ map: biomeTex('cloudPuffs'), color: '#eef6ff', unlit: 0.6, transparent: true, alphaTest: 0.5, uvScroll: [0.03, 0.012] }));
     puffs.position.y = -6.5;
     group.add(puffs);
-    skyIslets(group, rng, HALF, tex.sand, tex.grass, leafMat, trunkMat);
+    skyIslets(group, rng, HALF, biomeTex(biome.rim), biomeTex(biome.ground), leafMat, trunkMat);
     deco.airships = 3;
   }
 
   if (L) {
     // Authored layout (PvP arenas): every piece at a fixed spot; rng only varies looks.
     const disc = (x: number, z: number, r: number, mat: THREE.Material, y = 0.03) => {
-      const m = new THREE.Mesh(wobblyDisc(rng, r, 12, r * 0.8), mat);
+      const m = new THREE.Mesh(wobblyDisc(rng, r, 12, mat === poolMat ? 0 : r * 0.8), mat);
       m.position.set(x, y, z);
       group.add(m);
     };
-    const poolMat = biome.pools ? createRetroMaterial({ map: biomeTex(biome.pools.tex), unlit: biome.pools.unlit, uvScroll: biome.pools.scroll }) : null;
     const sandMat = createRetroMaterial({ map: textures.clay(), color: '#b98a5a', unlit: 0.15, uvScroll: [0.015, 0.025] });
     const rimMat = createRetroMaterial({ color: '#f2d29a' });
     const soilMat = createRetroMaterial({ color: '#6b5a3a' });
@@ -929,11 +937,17 @@ export function createFieldArena(seed: number, biome: BiomeDef = BIOMES[0], opts
 
   // Hundreds of props -> one draw call per material.
   mergeStatic(group);
+  for (const mesh of group.children) {
+    if (mesh instanceof THREE.Mesh && mesh.material === poolMat) mesh.receiveShadow = true;
+  }
   // Animated scenery stays out of the merge (and off the layout rng).
   const anim = biome.decor ? buildDecor(biome.decor, group, new Rng(seed ^ 0xdec0), HALF) : [];
   anim.push(...biome3Kelp(biome.id, seed, group));
-  const heightCutaway = heights && buildHeightRoutes(group, heights, seed);
-  return { heights, heightCutaway, group, colliders, halfSize: HALF, barrels, chests, hazards, conveyors, seed, props, pads, turrets, spots, deco, anim };
+  const heightCutaway = heights && buildHeightRoutes(group, heights, seed, biome);
+  const terrain = { half: HALF, tile: TILE, paths: isPath, gaps: gapMask, heights, seed };
+  group.add(buildGround(terrain, biome));
+  buildCoast(group, seed, HALF, biome, !!gapMask);
+  return { terrain, heights, heightCutaway, group, colliders, halfSize: HALF, barrels, chests, hazards, conveyors, seed, props, pads, turrets, spots, deco, anim };
 }
 
 /** Flat disc with a wobbly edge (hazard patches); uvScale tiles its texture. */

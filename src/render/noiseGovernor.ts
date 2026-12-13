@@ -134,6 +134,26 @@ export function noiseFor(scene: object): NoiseGovernor {
 export function readableMaterial(color: THREE.ColorRepresentation): THREE.ShaderMaterial {
   const m = createRetroMaterial({ color, unlit: 1, transparent: true, side: THREE.DoubleSide });
   m.depthTest = m.depthWrite = false;
+  // No bloom mask in the opaque ink and warning cores. Snapping either
+  // independently can erase the narrow outline on the LOW target.
+  m.uniforms.uSnapPx = { value: 0 };
+  m.blending = THREE.CustomBlending;
+  m.blendSrc = THREE.SrcAlphaFactor;
+  m.blendDst = THREE.OneMinusSrcAlphaFactor;
+  m.blendSrcAlpha = THREE.ZeroFactor;
+  m.blendDstAlpha = THREE.OneMinusSrcAlphaFactor;
+  if (color === '#ff3df0') {
+    // Plain octahedra get a pink lacquer highlight, leaving the silhouette
+    // saturated. Patterned threats supply their own distance-field fragment.
+    m.fragmentShader = `
+      uniform vec3 uColor;
+      in vec3 vNormal;
+      layout(location=0) out vec4 outColor;
+      void main() {
+        float glint = smoothstep(0.55,0.94,dot(normalize(vNormal),vec3(-0.48,0.83,-0.29)));
+        outColor = vec4(mix(uColor,vec3(1.0),glint*0.51),1.0);
+      }`;
+  }
   m.uniforms.uFogNear = { value: 1e6 };
   m.uniforms.uFogFar = { value: 2e6 };
   return m;

@@ -85,6 +85,8 @@ import { PickupType, type Collector } from './pickups';
 import { Portal } from './portal';
 import { markSeen, save, unlockedWeapons } from './save';
 import { access, settings, saveSettings } from './settings';
+import { sfx } from '../audio/sfx';
+import { registerVideoRows } from '../render/v3Video';
 import { Vfx } from './vfx';
 import { type WeaponCtx } from './weapons';
 import { Ambience } from './ambience';
@@ -1187,7 +1189,10 @@ export class Game implements HeroWorld {
         if (!this.online && !this.race && !this.pvp && settings.slowMo !== false && !access.reduceFlash) this.slowMoT = Math.max(this.slowMoT, seconds);
       },
       hurtBeat: (x, z, amount) => hurtBeat(this, x, z, amount),
-      corpse: (id, x, y, z, s, f, dx, dz) => this.onCorpse(id, x, y, z, s, f, dx, dz),
+      corpse: (id, x, y, z, s, f, dx, dz) => {
+        this.onCorpse(id, x, y, z, s, f, dx, dz);
+        sfx.corpse(ENEMIES[id], x, z, s);
+      },
       enemyHit: (uid, angle) => AnimSys.onEnemyHit.call(this, uid, angle),
       heroHit: (hi, dx, dz, str) => AnimSys.onHeroHit.call(this, hi, dx, dz, str),
       finisher: (id, hi, x, z) => this.onFinisher(id, hi, x, z),
@@ -1195,6 +1200,7 @@ export class Game implements HeroWorld {
       cine: (kind, hero, x, z, data) => this.onCine(kind, hero, x, z, data),
       listener: () => this.heroes[this.local]?.player ?? { x: 0, z: 0 },
     });
+    registerVideoRows();
     this.screens = new Screens(hudRoot, {
       lastModHit: () => this.hero.synergy.lastModHit,
       buildStats: (mods) => {
@@ -1641,7 +1647,9 @@ export class Game implements HeroWorld {
     }
     if (ArchitectSys.architectEndingStep(this, dt)) { this.input.endStep(); this.hostTick(false); return; }
     if (this.storyStep(dt)) { this.input.endStep(); this.hostTick(false); return; }
-    this.onboarding.step(dt);
+    // Keep queued tips at full reading time behind the boss entrance.
+    // Discovery and recap sampling still run. Training owns its own clock.
+    this.onboarding.step(this.bossIntro?.active && !this.onboarding.training ? 0 : dt);
     this.firstten.step(dt);
     if (this.pvp) this.pvpTick();
     this.coopInput();

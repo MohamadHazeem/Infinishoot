@@ -1,10 +1,11 @@
+import { islandThemes, rhythmBass } from './themes';
 import { maestroTempos, maestroTheme } from '../../game/bossesMaestroTheme';
 import { Rng } from '../../core/rng';
 import { biomeForStage } from '../../data/biomes';
 import { BIOME_BOSSES, DJ_BPM } from '../../data/bosses3';
 
 export type TrackId = 'maestro' | 'architect' | 'candy' | 'ruins' | 'cake' | 'kraken' | 'raid' | 'pvp' | 'gauntlet' | 'titleRemix' | 'pumpking' | 'halloween' | 'title' | 'meadow' | 'dunes' | 'frost' | 'magma' | 'neon' | 'factory' | 'sky' | 'boss' | 'rex' | 'queen' | 'omega' | 'shop' | 'victory' | 'gameover' | 'glitch' | 'boxer' | 'gale';
-export type Patch = OscillatorType | 'pluck' | 'bell' | 'wide' | 'organ';
+export type Patch = OscillatorType | 'pluck' | 'bell' | 'wide' | 'organ' | 'mallet' | 'reed' | 'brass' | 'growl' | 'finger';
 export type Section = 'intro' | 'verse' | 'chorus' | 'bridge' | 'final' | 'turnaround';
 
 export interface Style {
@@ -103,17 +104,17 @@ export const AUDIO3_THEMES: Readonly<Record<string, Theme>> = {
 
 export const TRACKS: { id: TrackId; name: string; stage: number; boss?: boolean; bars?: number; theme?: Theme; style: Style }[] = [
   { id: 'title', stage: 0, name: 'Insert Coin', theme: HERO_THEME, style: { name: 'title', bpm: 104, root: 43, scale: MIXO, lead: 'square', arp: 'triangle', bass: 'triangle', padCut: 1400, swing: 0.12, drums: 'half', density: 5 } },
-  { id: 'meadow', stage: 1, name: 'Bright Meadow', style: { name: 'meadow', bpm: 128, root: 48, scale: MAJOR, lead: 'pluck', arp: 'bell', bass: 'square', padCut: 1800, swing: 0, drums: 'four', density: 6 } },
-  { id: 'dunes', stage: 2, name: 'Sunset Dunes', style: { name: 'dunes', bpm: 112, root: 38, scale: PHRYG_DOM, lead: 'pluck', arp: 'triangle', bass: 'triangle', padCut: 1100, swing: 0.18, drums: 'break', density: 5 } },
-  { id: 'frost', stage: 3, name: 'Frosty Peaks', style: { name: 'frost', bpm: 120, root: 40, scale: LYDIAN, lead: 'bell', arp: 'pluck', bass: 'triangle', padCut: 2400, swing: 0, drums: 'half', density: 4 } },
-  { id: 'magma', stage: 4, name: 'Magma Isle', style: { name: 'magma', bpm: 140, root: 33, scale: DORIAN, lead: 'wide', arp: 'pluck', bass: 'sawtooth', padCut: 900, swing: 0, drums: 'gallop', density: 7 } },
+  { id: 'meadow', theme: islandThemes.meadow, stage: 1, name: 'Bright Meadow', style: { name: 'meadow', bpm: 128, root: 48, scale: MAJOR, lead: 'pluck', arp: 'bell', bass: 'square', padCut: 1800, swing: 0, drums: 'four', density: 6 } },
+  { id: 'dunes', theme: islandThemes.dunes, stage: 2, name: 'Sunset Dunes', style: { name: 'dunes', bpm: 112, root: 38, scale: PHRYG_DOM, lead: 'pluck', arp: 'triangle', bass: 'triangle', padCut: 1100, swing: 0.18, drums: 'break', density: 5 } },
+  { id: 'frost', theme: islandThemes.frost, stage: 3, name: 'Frosty Peaks', style: { name: 'frost', bpm: 120, root: 40, scale: LYDIAN, lead: 'bell', arp: 'pluck', bass: 'triangle', padCut: 2400, swing: 0, drums: 'half', density: 4 } },
+  { id: 'magma', theme: islandThemes.magma, stage: 4, name: 'Magma Isle', style: { name: 'magma', bpm: 140, root: 33, scale: DORIAN, lead: 'wide', arp: 'pluck', bass: 'sawtooth', padCut: 900, swing: 0, drums: 'gallop', density: 7 } },
   // Loop-2 biomes: first heard on stages 5, 6 and 7 (src/data/biomes.ts BIOME_ORDER).
-  { id: 'neon', stage: 5, name: 'Neon City', style: { name: 'neon', bpm: 124, root: 37, scale: MINOR, lead: 'square', arp: 'pluck', bass: 'sawtooth', padCut: 1300, swing: 0.1, drums: 'break', density: 6 } },
-  { id: 'factory', stage: 6, name: 'Toy Factory', style: { name: 'factory', bpm: 136, root: 45, scale: MIXO, lead: 'square', arp: 'bell', bass: 'square', padCut: 1600, swing: 0.1, drums: 'four', density: 7 } },
-  { id: 'sky', stage: 7, name: 'Sky Fortress', style: { name: 'sky', bpm: 132, root: 45, scale: MIXO, lead: 'bell', arp: 'triangle', bass: 'square', padCut: 2600, swing: 0, drums: 'four', density: 5 } },
-  { id: 'boss', stage: 1, boss: true, name: 'King Bopper · Crown Bounce', style: { name: 'boss', bpm: 152, root: 35, scale: MIXO, lead: 'square', arp: 'pluck', bass: 'sawtooth', padCut: 1000, swing: 0, drums: 'gallop', density: 8 } },
-  { id: 'rex', stage: 2, boss: true, name: 'Rampage Rex · Redline', style: { name: 'rex', bpm: 160, root: 34, scale: MINOR, lead: 'wide', arp: 'square', bass: 'sawtooth', padCut: 850, swing: 0, drums: 'gallop', density: 7 } },
-  { id: 'queen', stage: 3, boss: true, name: 'Hive Queen · Royal Flight', style: { name: 'queen', bpm: 146, root: 41, scale: HARM_MINOR, lead: 'bell', arp: 'pluck', bass: 'square', padCut: 2200, swing: 0.08, drums: 'break', density: 6 } },
+  { id: 'neon', theme: islandThemes.neon, stage: 5, name: 'Neon City', style: { name: 'neon', bpm: 124, root: 37, scale: MINOR, lead: 'square', arp: 'pluck', bass: 'sawtooth', padCut: 1300, swing: 0.1, drums: 'break', density: 6 } },
+  { id: 'factory', theme: islandThemes.factory, stage: 6, name: 'Toy Factory', style: { name: 'factory', bpm: 136, root: 45, scale: MIXO, lead: 'square', arp: 'bell', bass: 'square', padCut: 1600, swing: 0.1, drums: 'four', density: 7 } },
+  { id: 'sky', theme: islandThemes.sky, stage: 7, name: 'Sky Fortress', style: { name: 'sky', bpm: 132, root: 45, scale: MIXO, lead: 'bell', arp: 'triangle', bass: 'square', padCut: 2600, swing: 0, drums: 'four', density: 5 } },
+  { id: 'boss', theme: islandThemes.boss, stage: 1, boss: true, name: 'King Bopper · Crown Bounce', style: { name: 'boss', bpm: 152, root: 35, scale: MIXO, lead: 'square', arp: 'pluck', bass: 'sawtooth', padCut: 1000, swing: 0, drums: 'gallop', density: 8 } },
+  { id: 'rex', theme: islandThemes.rex, stage: 2, boss: true, name: 'Rampage Rex · Redline', style: { name: 'rex', bpm: 160, root: 34, scale: MINOR, lead: 'wide', arp: 'square', bass: 'sawtooth', padCut: 850, swing: 0, drums: 'gallop', density: 7 } },
+  { id: 'queen', theme: islandThemes.queen, stage: 3, boss: true, name: 'Hive Queen · Royal Flight', style: { name: 'queen', bpm: 146, root: 41, scale: HARM_MINOR, lead: 'bell', arp: 'pluck', bass: 'square', padCut: 2200, swing: 0.08, drums: 'break', density: 6 } },
   { id: 'architect', stage: 12, boss: true, name: 'The Architect · Unwritten Future', theme: OMEGA_THEME, style: { name: 'architect', bpm: 180, root: 36, scale: PHRYG_DOM, lead: 'wide', arp: 'bell', bass: 'sawtooth', padCut: 1800, swing: 0, drums: 'gallop', density: 9 } },
   { id: 'omega', stage: 4, boss: true, name: 'Omega · Last Light', theme: OMEGA_THEME, style: { name: 'omega', bpm: 168, root: 36, scale: PHRYG_DOM, lead: 'wide', arp: 'bell', bass: 'sawtooth', padCut: 1200, swing: 0, drums: 'gallop', density: 8 } },
   // Biome bosses (src/data/bosses3.ts): Glitch DJ plays at DJ_BPM, the tempo its attacks keep.
@@ -129,11 +130,11 @@ export const TRACKS: { id: TrackId; name: string; stage: number; boss?: boolean;
   { id: 'victory', stage: 1, bars: 2, name: 'Stage Clear!', theme: VICTORY_THEME, style: { name: 'victory', bpm: 132, root: 48, scale: MAJOR, lead: 'square', arp: 'bell', bass: 'triangle', padCut: 2400, swing: 0, drums: 'four', density: 6 } },
   { id: 'gameover', stage: 0, bars: 2, name: 'One More Coin', style: { name: 'gameover', bpm: 88, root: 48, scale: MINOR, lead: 'bell', arp: 'triangle', bass: 'triangle', padCut: 900, swing: 0, drums: 'half', density: 4 } },
   { id: 'halloween', theme: AUDIO3_THEMES.halloween, stage: 2, name: 'Midnight Candy Parade', style: { name: 'halloween', bpm: 116, root: 38, scale: HARM_MINOR, lead: 'sine', arp: 'square', bass: 'triangle', padCut: 750, swing: 0.12, drums: 'half', density: 4 } },
-  { id: 'candy', stage: 9, name: 'Candy Kingdom', boss: false, style: { name: 'candy', bpm: 132, root: 48, scale: MAJOR, lead: 'bell', arp: 'bell', bass: 'triangle', padCut: 1600, swing: 0.08, drums: 'break', density: 6 } },
-  { id: 'ruins', stage: 10, name: 'Sunken Ruins', boss: false, style: { name: 'ruins', bpm: 108, root: 40, scale: DORIAN, lead: 'pluck', arp: 'bell', bass: 'triangle', padCut: 1600, swing: 0.08, drums: 'break', density: 6 } },
-  { id: 'cake', stage: 9, name: 'Cake Tyrant · Sugar Rush', boss: true, style: { name: 'cake', bpm: 150, root: 43, scale: MIXO, lead: 'square', arp: 'bell', bass: 'triangle', padCut: 1600, swing: 0.08, drums: 'break', density: 6 } },
+  { id: 'candy', theme: islandThemes.candy, stage: 9, name: 'Candy Kingdom', boss: false, style: { name: 'candy', bpm: 132, root: 48, scale: MAJOR, lead: 'bell', arp: 'bell', bass: 'triangle', padCut: 1600, swing: 0.08, drums: 'break', density: 6 } },
+  { id: 'ruins', theme: islandThemes.ruins, stage: 10, name: 'Sunken Ruins', boss: false, style: { name: 'ruins', bpm: 108, root: 40, scale: DORIAN, lead: 'pluck', arp: 'bell', bass: 'triangle', padCut: 1600, swing: 0.08, drums: 'break', density: 6 } },
+  { id: 'cake', theme: islandThemes.cake, stage: 9, name: 'Cake Tyrant · Sugar Rush', boss: true, style: { name: 'cake', bpm: 150, root: 43, scale: MIXO, lead: 'square', arp: 'bell', bass: 'triangle', padCut: 1600, swing: 0.08, drums: 'break', density: 6 } },
   { id: 'maestro', stage: 2, boss: true, name: 'Maestro · Brass Buttons', theme: maestroTheme, style: { name: 'maestro', bpm: maestroTempos[0], root: 43, scale: MIXO, lead: 'organ', arp: 'bell', bass: 'triangle', padCut: 2100, swing: 0, drums: 'four', density: 6 } },
-  { id: 'kraken', stage: 10, name: 'Kraken King · Deep Current', boss: true, style: { name: 'kraken', bpm: 138, root: 38, scale: HARM_MINOR, lead: 'organ', arp: 'bell', bass: 'triangle', padCut: 1600, swing: 0.08, drums: 'break', density: 6 } },
+  { id: 'kraken', theme: islandThemes.kraken, stage: 10, name: 'Kraken King · Deep Current', boss: true, style: { name: 'kraken', bpm: 138, root: 38, scale: HARM_MINOR, lead: 'organ', arp: 'bell', bass: 'triangle', padCut: 1600, swing: 0.08, drums: 'break', density: 6 } },
 ];
 
 export const TRACK_BY_ID = Object.fromEntries(TRACKS.map((t) => [t.id, t])) as Record<TrackId, (typeof TRACKS)[number]>;
@@ -200,7 +201,7 @@ export function makeSong(style: Style, seed: number, theme?: Theme): Song {
   const rng = new Rng(seed ^ 0x9e3779b9);
   const picked = rng.pick(PROGRESSIONS);
   const chords = theme ? [...theme.chords] : picked;
-  const bass = rng.pick(BASS_PATTERNS);
+  const bass = theme ? rhythmBass(style) : rng.pick(BASS_PATTERNS);
   const drums = drumPattern(style.drums, rng);
   // Melody: a 2-bar motif, repeated with a varied ending (A A' / A B).
   const motif: ({ deg: number; len: number } | null)[] = new Array(32).fill(null);

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Rng } from '../core/rng';
 import { machines, MACHINE_KINDS, SET_PIECES } from '../data/setPieces';
+import { bakeContact, bevelBox } from '../render/geometry';
 import { commit } from '../render/instancing';
 import { createRetroMaterial } from '../render/retroMaterial';
 import { aabbFromCenter, overlapsAny, type AABB } from './collision';
@@ -104,7 +105,10 @@ export function bridgeGap(p: PlacedPiece): AABB {
 }
 
 function batch(group: THREE.Group, geometry: THREE.BufferGeometry, capacity: number) {
-  const mesh = new THREE.InstancedMesh(geometry, createRetroMaterial({ unlit: 0.52 }), capacity);
+  const material = createRetroMaterial({ unlit: 0.31 });
+  material.userData.v3 = { ao: true, metal: 0.27, roughness: 0.55 };
+  const mesh = new THREE.InstancedMesh(bakeContact(geometry), material, capacity);
+  mesh.castShadow = mesh.receiveShadow = true;
   mesh.count = 0;
   mesh.name = 'Island machinery';
   group.add(mesh);
@@ -120,7 +124,7 @@ export class SetPieceView {
   private matrix = new THREE.Matrix4();
   private tint = new THREE.Color();
   constructor(group: THREE.Group) {
-    this.boxes = batch(group, new THREE.BoxGeometry(), 640);
+    this.boxes = batch(group, bevelBox(0.07), 640);
     this.drums = batch(group, new THREE.CylinderGeometry(0.5, 0.5, 1, 8), 200);
     this.tips = batch(group, new THREE.ConeGeometry(0.5, 1, 4), 96);
   }

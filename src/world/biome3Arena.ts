@@ -10,7 +10,8 @@ export function biome3Calm(): boolean {
 }
 import { Rng } from '../core/rng';
 import { createRetroMaterial } from '../render/retroMaterial';
-import { paint } from '../render/geometry';
+import { dressField } from './propsField';
+import { bakeContact, paint } from '../render/geometry';
 import type { Arena } from './fieldArena';
 import type { ArenaAnim } from './biomeProps';
 
@@ -22,6 +23,7 @@ export function addBiome3Arena(
   hazards: Arena['hazards'],
   conveyors: Arena['conveyors'],
 ): void {
+  dressField(id, seed, group);
   if (id !== 'candy' && id !== 'ruins') return;
   const rng = new Rng(seed ^ 0xca7d3);
   const mat = createRetroMaterial({ vertexColors: true });
@@ -98,6 +100,7 @@ export function addBiome3Arena(
 
 /** The existing tree collider surrounds these lollipops / coral branches. */
 export function biome3Tree(id: string, g: THREE.Group, scale: number): boolean {
+  g.userData.sapling = scale;
   if (id !== 'candy' && id !== 'ruins') return false;
   const mat = createRetroMaterial({ vertexColors: true });
   const add = (geo: THREE.BufferGeometry, c: string, x: number, y: number, z = 0) => {
@@ -148,6 +151,9 @@ export function biome3Kelp(id: string, seed: number, group: THREE.Group): ArenaA
     createRetroMaterial({ color: '#38b764' }),
     70,
   );
+  bakeContact(mesh.geometry, 1);
+  (mesh.material as THREE.Material).userData.v3 = { ao: true, wind: 0.14 };
+  mesh.castShadow = mesh.receiveShadow = true;
   mesh.frustumCulled = false;
   group.add(mesh);
   const items = Array.from({ length: 70 }, () => ({

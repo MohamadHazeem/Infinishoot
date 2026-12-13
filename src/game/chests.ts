@@ -1,9 +1,7 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { paint } from '../render/geometry';
+import { Model, PI } from '../world/propsModel';
 import { commit } from '../render/instancing';
 import { createRetroMaterial } from '../render/retroMaterial';
-import { textures } from '../render/textures';
 
 const MAX = 24;
 export const CHEST_OPEN_RANGE = 1.4;
@@ -16,37 +14,78 @@ export interface WorldChest {
   facing: number;
 }
 
+/** Domed casket, reinforced ribs and a jewel clasp. Lid vertices pivot at the back lip. */
+export function chestParts() {
+  const wood = new Model(),
+    lid = new Model(),
+    fittings = new Model(),
+    clasp = new Model();
+  const trim = '#ffc637',
+    dark = '#592638',
+    edge = '#fff397';
+  wood.part('box', dark, 0, 0.25, 0, 1.04, 0.5, 0.68);
+  wood.part('box', '#341832', 0, 0.488, 0, 0.94, 0.035, 0.59);
+  for (const s of [-1, 1]) {
+    for (const y of [0.2, 0.36]) wood.part('bar', '#c55133', 0, y, 0.339 * s, 0.97, 0.133, 0.032);
+    fittings.part('box', trim, 0, s > 0 ? 0.48 : 0.08, 0, 1.12, 0.097, 0.75);
+    fittings.part('bar', trim, s * 0.36, 0.26, 0, 0.133, 0.52, 0.76);
+    fittings.part('gem', edge, s * 0.36, 0.26, 0.39, 0.052, 0.061, 0.036);
+    // Gold bands over a five-plank curved lid.
+    for (let j = -2; j <= 2; j++) {
+      const a = (j * PI) / 5;
+      clasp.part(
+        'bar',
+        trim,
+        s * 0.36,
+        0.356 * Math.cos(a),
+        0.34 + 0.356 * Math.sin(a),
+        0.131,
+        0.069,
+        0.245,
+        0,
+        a,
+      );
+    }
+  }
+  for (let j = -2; j <= 2; j++) {
+    const a = (j * PI) / 5;
+    lid.part(
+      'bar',
+      j % 2 ? '#cd4927' : '#e96a36',
+      0,
+      0.169 * Math.cos(a),
+      0.34 + 0.169 * Math.sin(a),
+      1.05,
+      0.334,
+      0.211,
+      0,
+      a,
+    );
+  }
+  clasp.part('box', trim, 0, 0.036, 0.706, 0.316, 0.321, 0.095, PI / 4);
+  clasp.part('gem', '#42ecda', 0, 0.044, 0.785, 0.127, 0.141, 0.089);
+  clasp.part('gem', edge, 0, 0.354, 0.34, 0.176, 0.08, 0.155);
+  const woodMat = createRetroMaterial({ vertexColors: true, unlit: 0.17 });
+  woodMat.userData.v3 = { ao: true, roughness: 0.72 };
+  const trimMat = createRetroMaterial({ vertexColors: true, unlit: 0.38 });
+  trimMat.userData.v3 = { ao: true, metal: 0.72, roughness: 0.23, emissive: '#e79321', emissiveIntensity: 0.13 };
+  return {
+    baseWood: wood.geometry(),
+    lidWood: lid.geometry(),
+    baseTrim: fittings.geometry(),
+    lidTrim: clasp.geometry(),
+    woodMat,
+    trimMat,
+  };
+}
+
 /**
  * Treasure chests placed around each stage. Walk into one to pop it open:
  * it gives an item on the spot (no menu), then stays open as a marker.
  */
-/** Plank-textured wood and gold trim of a chest; the lid is built hinge-at-origin so it can swing open. Shared with elite chest pickups. */
-export function chestParts() {
-  const trim = '#ffd23f';
-  const dark = '#333c57';
-  return {
-    baseWood: new THREE.BoxGeometry(1.0, 0.5, 0.66).translate(0, 0.25, 0),
-    lidWood: new THREE.BoxGeometry(1.02, 0.26, 0.68).translate(0, 0.13, 0.34),
-    baseTrim: mergeGeometries([
-      paint(new THREE.BoxGeometry(1.04, 0.1, 0.7), trim).translate(0, 0.08, 0),
-      paint(new THREE.BoxGeometry(0.12, 0.52, 0.7), trim).translate(-0.3, 0.26, 0),
-      paint(new THREE.BoxGeometry(0.12, 0.52, 0.7), trim).translate(0.3, 0.26, 0),
-      paint(new THREE.BoxGeometry(1.04, 0.05, 0.7), trim).translate(0, 0.48, 0),
-    ]),
-    lidTrim: mergeGeometries([
-      paint(new THREE.BoxGeometry(0.12, 0.28, 0.7), trim).translate(-0.3, 0.14, 0.34),
-      paint(new THREE.BoxGeometry(0.12, 0.28, 0.7), trim).translate(0.3, 0.14, 0.34),
-      paint(new THREE.BoxGeometry(0.22, 0.22, 0.08), trim).translate(0, 0.02, 0.7),
-      paint(new THREE.BoxGeometry(0.07, 0.09, 0.09), dark).translate(0, 0.0, 0.72), // keyhole
-    ]),
-    woodMat: createRetroMaterial({ map: textures.chestWood() }),
-    trimMat: createRetroMaterial({ vertexColors: true, unlit: 0.2 }),
-  };
-}
-
 export class Chests {
   list: WorldChest[] = [];
-  // Textured wood and vertex-coloured gold trim, as separate instanced meshes sharing matrices.
+  // Planks and gilded trim, as separate instanced meshes sharing matrices.
   private baseWood: THREE.InstancedMesh;
   private baseTrim: THREE.InstancedMesh;
   private lidWood: THREE.InstancedMesh;
@@ -66,6 +105,7 @@ export class Chests {
     this.lidWood = new THREE.InstancedMesh(g.lidWood, g.woodMat, MAX);
     this.lidTrim = new THREE.InstancedMesh(g.lidTrim, g.trimMat, MAX);
     for (const m of [this.baseWood, this.baseTrim, this.lidWood, this.lidTrim]) {
+      m.castShadow = m.receiveShadow = true;
       m.frustumCulled = false;
       m.count = 0;
       scene.add(m);

@@ -1,3 +1,4 @@
+import { ENEMIES } from '../data/enemies';
 import { labelLift, rewardSlow, stackAnchor } from '../data/juice';
 import { WEAPONS } from '../data/weapons';
 import type { DamageOpts } from './weapons';
@@ -155,9 +156,14 @@ export class Vfx {
       }
     }
     if (kind === 'player' && typeof value === 'number') this.t.hurtBeat?.(x, z, value);
-    this.t.dmg.spawn(x, y, z, value, kind, by);
+    this.playNumber(x, y, z, value, kind, by);
     // Older clients ignore the extra element; events without it always show.
     if (this.recording) this.events.push(by === undefined ? ['n', x, y, z, value, kind] : ['n', x, y, z, value, kind, by]);
+  }
+
+  private playNumber(x: number, y: number, z: number, value: string | number, kind: NumKind, by?: number): void {
+    this.t.dmg.spawn(x, y, z, value, kind, by);
+    if (kind === 'crit') this.t.fx?.impact?.add('crit', x, Math.max(0.8, y * 0.48), z, 1.52, '#ffcd75', 0.24);
   }
 
   /** Positional sound: plays if the local player is in earshot. `name` is an sfx method or "w:<weapon sound>". */
@@ -188,8 +194,16 @@ export class Vfx {
   /** A dead enemy's body flies off tumbling along (dirX, dirZ); boss kills also start the kill-cam. */
   corpse(id: string, x: number, y: number, z: number, scale: number, facing: number, dirX: number, dirZ: number): void {
     const r2 = (v: number) => Math.round(v * 100) / 100;
+    this.deathAccent(id, x, y, z, scale);
     this.t.corpse?.(id, x, y, z, scale, facing, dirX, dirZ);
     if (this.recording) this.events.push(['c', r2(x), r2(z), r2(y), id, r2(scale), r2(facing), r2(dirX), r2(dirZ)]);
+  }
+
+  private deathAccent(id: string, x: number, y: number, z: number, scale: number): void {
+    const def = ENEMIES[id];
+    if (!def?.death || def.boss) return;
+    const color = def.death === 'robot' ? '#ffcd75' : def.death === 'shards' ? '#73eff7' : def.bodyColor;
+    this.t.fx?.impact?.add(def.death, x, y + def.radius, z, Math.min(1.65, scale), color, 0.42);
   }
 
   /** Latch exactly the direction a guest will receive, before gameplay knockback decays. */
@@ -255,6 +269,7 @@ export class Vfx {
     if (d > HEAR_RANGE) return;
     // These accents replay from the same positioned sound record, including with audio muted.
     if (name === 'bossPhase' && Number.isFinite(x)) {
+      this.t.fx?.impact?.add('phase', x, 1.4, z, 4.2, '#ffcd75', 0.42);
       // Flank the silhouette. A plume at its centre disappears inside the boss during the roar.
       this.t.particles.burst(x - 1.5, 0.3, z, PHASE_CHIPS);
       this.t.particles.burst(x + 1.5, 0.3, z, PHASE_CHIPS);
@@ -303,7 +318,7 @@ export class Vfx {
         this.t.fx.star(e[1], e[2], e[3], e[4], e[5], e[6]);
         break;
       case 'n':
-        this.t.dmg.spawn(e[1], e[2], e[3], e[4], e[5], e[6]);
+        this.playNumber(e[1], e[2], e[3], e[4], e[5], e[6]);
         break;
       case 'a':
         this.playSound(e[3], e[1], e[2], e[4]);
@@ -318,6 +333,7 @@ export class Vfx {
         this.t.scars.add(e[1], e[2], e[3], e[4], e[5]);
         break;
       case 'c':
+        this.deathAccent(e[4], e[1], e[3], e[2], e[5]);
         this.t.corpse?.(e[4], e[1], e[3], e[2], e[5], e[6], e[7], e[8]);
         break;
       case 'e':

@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { Model, Palette, PI } from './propsModel';
+import { banner, sides } from './propsKits';
+import { bakeContact } from '../render/geometry';
 import { Rng } from '../core/rng';
 import { createRetroMaterial } from '../render/retroMaterial';
 import { mergeStatic } from '../render/mergeStatic';
@@ -66,25 +69,53 @@ export function buildDressing(id: string, cx: number, cz: number, blocked: Block
   if (id === 'king') {
     const carpet = createRetroMaterial({ color: '#b13e53', unlit: 0.15 });
     const gold = createRetroMaterial({ color: '#ffcd75', unlit: 0.2 });
-    const stone = createRetroMaterial({ color: '#f4f4f4' });
-    floor.add(flat(new THREE.RingGeometry(R - 1.6, R, 40), carpet, 0, 0, 0.045));
-    floor.add(flat(new THREE.RingGeometry(R, R + 0.35, 40), gold, 0, 0, 0.046));
-    floor.add(flat(new THREE.RingGeometry(R - 1.95, R - 1.6, 40), gold, 0, 0, 0.046));
+    const velvet = createRetroMaterial({ color: '#642046', unlit: 0.23 });
+    const royal = new Palette('#ffc858');
+    floor.add(flat(new THREE.RingGeometry(R - 2.18, R + 0.56, 80), velvet, 0, 0, 0.043));
+    floor.add(flat(new THREE.RingGeometry(R - 1.6, R, 80), carpet, 0, 0, 0.045));
+    floor.add(flat(new THREE.RingGeometry(R, R + 0.18, 80), gold, 0, 0, 0.046));
+    floor.add(flat(new THREE.RingGeometry(R - 1.78, R - 1.6, 80), gold, 0, 0, 0.046));
     // Crown emblem in the middle: a gold ring with five points.
     floor.add(flat(new THREE.RingGeometry(1.6, 2.1, 24), gold, 0, 0, 0.047));
     for (let k = 0; k < 5; k++) {
       const a = (k / 5) * Math.PI * 2;
       floor.add(flat(new THREE.CircleGeometry(0.55, 3), gold, Math.cos(a) * 2.5, Math.sin(a) * 2.5, 0.047, -a));
     }
-    // Banner posts round the ring (short: decoration, not cover).
-    for (let k = 0; k < 10; k++) {
-      const a = (k / 10) * Math.PI * 2 + 0.15;
-      const x = Math.cos(a) * (R + 1.2);
-      const z = Math.sin(a) * (R + 1.2);
-      if (!clear(x, z, 0.8)) continue;
-      props.add(put(new THREE.CylinderGeometry(0.35, 0.42, 1.6, 8), stone, x, 0.8, z));
-      props.add(put(new THREE.BoxGeometry(0.9, 0.22, 0.9), gold, x, 1.7, z));
-      props.add(put(new THREE.BoxGeometry(0.08, 1.1, 0.7), carpet, x, 2.4, z, 0, -a));
+    // Embroidered double lozenges and a fine gilt chain just inside the runner.
+    for (let i = 0; i < 60; i++) {
+      const a = (i * PI) / 30,
+        x = Math.cos(a),
+        z = Math.sin(a);
+      const rad = R - 0.8,
+        big = i % 3 === 0;
+      floor.add(
+        flat(
+          new THREE.PlaneGeometry(big ? 0.74 : 0.27, big ? 0.74 : 0.27),
+          big ? gold : velvet,
+          x * rad,
+          z * rad,
+          0.053,
+          PI / 4 - a,
+        ),
+      );
+      if (big) floor.add(flat(new THREE.PlaneGeometry(0.38, 0.38), velvet, x * rad, z * rad, 0.057, PI / 4 - a));
+      floor.add(flat(new THREE.PlaneGeometry(0.094, 0.48), gold, x * (R - 1.98), z * (R - 1.98), 0.055, -a));
+    }
+    for (let k = 0; k < 12; k++) {
+      const a = (k * PI) / 6;
+      const x = Math.cos(a) * (R + 0.77),
+        z = Math.sin(a) * (R + 0.77);
+      if (!clear(x, z, 0.82)) continue;
+      const m = new Model();
+      m.shade(2.34, 1.83);
+      m.part('box', '#49234a', 0, 0.18, 0, 1.12, 0.36, 1.08);
+      m.part('taper', '#f9d695', 0, 0.69, 0, 0.41, 0.86, 0.41);
+      m.part('box', '#ef893d', 0, 1.08, 0, 1, 0.2, 0.91);
+      m.part('drum', '#612956', 0, 1.82, 0, 0.1, 1.66, 0.1);
+      banner(m, 0, 2.62, 0.19, k % 2 ? '#9d133b' : '#722667');
+      for (const i of sides) m.part('gem', '#ffbe43', i * 0.31, 2.74, 0, 0.17, 0.25, 0.17, -i * 0.41);
+      m.part('gem', '#ffe067', 0, 2.84, 0, 0.24, 0.34, 0.24, 0, 0, 0, 'light');
+      props.add(m.group(royal, x, z, 1, -0.32 * Math.cos(a)));
     }
   } else if (id === 'rex') {
     const crack = createRetroMaterial({ color: '#333c57' });
@@ -278,8 +309,49 @@ export function buildDressing(id: string, cx: number, cz: number, blocked: Block
       props.add(put(new THREE.TorusGeometry(0.9, 0.14, 4, 12, Math.PI), iron, ax, 0.12, -3.3, -Math.PI / 2, 0, 0));
       props.add(put(new THREE.TorusGeometry(0.3, 0.08, 4, 8), brass, ax, 0.1, -0.35, -Math.PI / 2, 0, 0));
     }
+  } else if (id === 'cake' || id === 'kraken' || id === 'titan') {
+    const cake = id === 'cake',
+      titan = id === 'titan';
+    const trim = titan ? '#ffbc58' : cake ? '#fff4bf' : '#52e6d8';
+    const enamel = titan ? '#536385' : cake ? '#f66192' : '#365694';
+    const mat = createRetroMaterial({ color: trim, unlit: 0.4 });
+    const palette = new Palette(trim);
+    for (let k = 0; k < 16; k++) {
+      const a = (k * PI) / 8;
+      floor.add(flat(new THREE.RingGeometry(R - 0.42, R, 6, 1, 0, 0.31), mat, 0, 0, 0.049, a));
+      const x = Math.sin(a) * R,
+        z = Math.cos(a) * R;
+      if (!clear(x, z, 0.74)) continue;
+      const m = new Model();
+      if (cake) {
+        m.part('taper', enamel, 0, 0.46, 0, 0.68, 0.93, 0.68, PI);
+        m.part('puff', trim, 0, 0.99, 0, 0.76, 0.52, 0.76);
+        m.part('stone', '#ed3e45', 0, 1.58, 0, 0.24, 0.27, 0.24);
+      } else if (titan) {
+        m.part('box', enamel, 0, 0.82, 0, 1.17, 1.66, 1.17);
+        m.part('box', trim, 0, 1.64, 0, 1.21, 0.25, 1.21);
+        m.part('gem', trim, 0, 2.17, 0, 0.32, 0.54, 0.32, 0, 0, 0, 'light');
+      } else {
+        m.part('arc', enamel, 0, 0.36, 0, 0.83, 1.15, 1.9);
+        for (let j = -1; j <= 1; j++)
+          m.part('leaf', trim, j * 0.55, 1.49 - 0.29 * Math.abs(j), 0.26, 0.14, 0.13, 0.13, 0, 0, 0, 'light');
+      }
+      props.add(m.group(palette, x, z, 1, a));
+    }
   } else return null;
 
+  props.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    o.castShadow = o.receiveShadow = true;
+    if (!o.geometry.getAttribute('ao')) {
+      bakeContact(o.geometry);
+      o.material.userData.v3 = { ao: true };
+    }
+  });
+  if (spin)
+    spin.traverse((o) => {
+      o.receiveShadow = true;
+    });
   mergeStatic(floor);
   mergeStatic(props);
   if (spin) floor.add(spin);

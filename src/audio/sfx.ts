@@ -1,19 +1,22 @@
 /** Recorded layers with immediate synthesized attacks and offline fallback. */
-import { limiterCurve, synthMasterGain } from './loudness';
+import { eq, masterChain, mixTuning, RoomSend } from './master';
+import { synthMasterGain } from './loudness';
 import { playBanter } from './teammateVoice';
 import { FEATURE_CUES } from './featureSamples';
 import { healthCutoff } from './lowHealth';
-import { spatialRoute, spatialTuning, updateListener } from './spatial';
+import { listenerState, spatialRoute, spatialTuning, updateListener } from './spatial';
 import type { Rarity } from '../data/rarity';
 import { samples } from './samples';
 import { announcer } from './announcer';
 import { cuePriority, cueSamples, distanceCutoff, soundTuning, swarmGap, weaponSamples } from './mix';
 import { playEvoLayer } from './evoLayers';
-import { playCall, type Family } from './families';
+import { blast, contact, report } from './foley';
+import type { EnemyDef, Material } from '../data/enemies';
+import { callPitch, deathVoice, enemyFamily, playCall, type Family } from './families';
 import { playThreat, threatTuning, type ThreatId } from './threats';
 import { speakSyllables, type Utterance } from './voice';
 import { playUi, type UiCue } from './uiKit';
-import { LANE_CUES, laneHooks, playLaneWeapon } from './featureCues';
+import { LANE_CUES, laneHooks } from './featureCues';
 
 /** `voice` is the hero-voice volume (VOICE setting). */
 export const audioSettings = { volume: 0.5, sfx: 1, music: 0.7, ui: 0.8, voice: 0.8, muted: false, interactiveMusic: true, adaptiveSilence: true, lowHealth: true };
@@ -36,6 +39,14 @@ export interface SynthKit {
   vowel(wave: Wave, f0a: number, f0b: number, dur: number, from: readonly [number, number], to: readonly [number, number], vol: number, delay?: number): void;
 }
 
+// Chromium can insert a zero-valued sample when cancelAndHoldAtTime
+// interrupts a setTargetAtTime release. Anchor the next ramp to the audible value.
+function anchor(param: AudioParam, at: number): void {
+  const level = param.value;
+  param.cancelScheduledValues(at);
+  param.setValueAtTime(level, at);
+}
+
 function busLevel(bus: Bus): number {
   return bus === 'threat' ? audioSettings.sfx : audioSettings[bus];
 }
@@ -54,8 +65,13 @@ class Sfx {
   private silenceStarted = -Infinity;
   private sourceX = NaN;
   private sourceZ = NaN;
-  private reverb: ConvolverNode | null = null;
-  private reverbGain: GainNode | null = null;
+  private room?: RoomSend;
+  private fader?: GainNode;
+  private musicKey?: GainNode;
+  private talkKey?: GainNode;
+  private keyUntil = 0;
+  private keyDepth = 1;
+  limiterReady = Promise.resolve(false);
   private voice: { pending: number; release(): void; nodes: AudioNode[]; sources: AudioScheduledSourceNode[] } | null = null;
   crowd = 0;
   private muffler!: BiquadFilterNode;
@@ -85,14 +101,14 @@ class Sfx {
     } catch {
       return null;
     }
-    const ctx = this.ctx;
+    this.connect(this.ctx);
+    return this.ctx;
+  }
+
+  private connect(ctx: AudioContext): void {
     this.master = ctx.createGain();
-    // Real WebAudio uses a memoryless ceiling. The compressor fallback is for
-    // older embedded audio hosts without WaveShaper support.
-    const limiter = ctx.createWaveShaper ? ctx.createWaveShaper() : ctx.createDynamicsCompressor();
-    if ('curve' in limiter) { limiter.curve = limiterCurve(); limiter.oversample = '4x'; }
-    else { limiter.threshold.value = -1; limiter.knee.value = 0; limiter.ratio.value = 20; limiter.attack.value = 0; limiter.release.value = 0.05; }
-    this.master.connect(limiter).connect(ctx.destination);
+    this.fader = ctx.createGain();
+    this.limiterReady = masterChain(ctx, this.master, this.fader);
     this.muffler = ctx.createBiquadFilter();
     this.muffler.type = 'lowpass';
     this.muffler.frequency.value = 20000;
@@ -103,13 +119,15 @@ class Sfx {
     this.buses = { sfx: ctx.createGain(), music: ctx.createGain(), ui: ctx.createGain(), threat: ctx.createGain(), voice: ctx.createGain() };
     this.duckGain = ctx.createGain();
     this.buses.sfx.connect(this.duckGain).connect(this.muffler);
-    this.buses.voice.connect(this.duckGain);
+    this.buses.voice.connect(eq(ctx, 'highpass', 85, 0)).connect(eq(ctx, 'peaking', 2400, 1.6)).connect(this.duckGain);
     this.musicBed = ctx.createGain();
     this.ambienceBed = ctx.createGain();
-    this.buses.music.connect(this.musicBed).connect(this.muffler);
+    this.musicKey = ctx.createGain();
+    this.talkKey = ctx.createGain();
+    this.buses.music.connect(eq(ctx, 'peaking', 2250, -1.4)).connect(this.musicBed).connect(this.talkKey).connect(this.musicKey).connect(this.muffler);
     this.ambienceBed.connect(this.buses.sfx);
     this.buses.ui.connect(this.master);
-    // Reserved band: telegraphs bypass the duck and the muffle (straight into the limiter).
+    // Telegraphs bypass the duck and the muffle, but still pass through the master.
     this.buses.threat.connect(this.master);
     this.applyVolumes();
     // 1 s of white noise, reused by every noisy sound.
@@ -118,7 +136,6 @@ class Sfx {
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     samples.init(ctx, this.buses, (bus) => !audioSettings.muted && audioSettings.volume > 0 && busLevel(bus) > 0);
     announcer.configure(() => performance.now() / 1000, (seconds) => this.duck(seconds, 0.4, true));
-    return ctx;
   }
 
   /** Push audioSettings into the bus gains. */
@@ -126,9 +143,9 @@ class Sfx {
     if (!this.ctx) return;
     if (!audioSettings.lowHealth) this.setLowHealth(0);
     if (!audioSettings.adaptiveSilence) this.silenceBeds(0);
-    this.master.gain.value = audioSettings.muted ? 0 : audioSettings.volume;
+    (this.fader ?? this.master).gain.value = audioSettings.muted ? 0 : audioSettings.volume;
     this.buses.sfx.gain.value = audioSettings.sfx;
-    this.buses.music.gain.value = audioSettings.music;
+    this.buses.music.gain.value = audioSettings.music * mixTuning.music;
     this.buses.ui.gain.value = audioSettings.ui;
     this.buses.threat.gain.value = audioSettings.sfx * threatTuning.gain;
     this.buses.voice.gain.value = audioSettings.voice;
@@ -144,13 +161,23 @@ class Sfx {
   /** A parallel send: the dry signal is preserved, including in dry desert rooms. */
   setReverb(impulse: AudioBuffer, wet: number): void {
     if (!this.ctx) return;
-    if (!this.reverb) {
-      this.reverb = this.ctx.createConvolver();
-      this.reverbGain = this.ctx.createGain();
-      this.buses.sfx.connect(this.reverb).connect(this.reverbGain).connect(this.duckGain);
-    }
-    this.reverb.buffer = impulse;
-    this.reverbGain!.gain.setTargetAtTime(wet, this.ctx.currentTime, 0.15);
+    this.room ??= new RoomSend(this.ctx, this.buses.sfx, this.musicKey!, this.duckGain);
+    this.room.change(impulse, wet);
+  }
+
+  /** Event-keyed sidechain. Keep separate from the announcer, menu and hit-stop
+   * envelopes so overlapping releases never open the mix early. */
+  private keyMusic(seconds: number, depth: number): void {
+    if (!this.musicKey || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    if (t < this.keyUntil && depth >= this.keyDepth) return;
+    this.keyDepth = depth;
+    this.keyUntil = Math.max(this.keyUntil, t + seconds);
+    const gain = this.musicKey.gain;
+    anchor(gain, t);
+    gain.linearRampToValueAtTime(depth, t + 0.014);
+    gain.setValueAtTime(depth, this.keyUntil);
+    gain.setTargetAtTime(1, this.keyUntil, 0.092);
   }
 
   /** Position the next sound: pan -1 (left) .. 1 (right), gain 0..1 for distance. Reset with at(0, 1). */
@@ -222,8 +249,10 @@ class Sfx {
     nodes.push(g);
     this.route = g;
     this.voice = { pending: 0, release: () => { release(); cleanup(); }, nodes, sources };
-    if (name === 'bomb' || name === 'bossSlam') this.duck(0.25, 0.7);
-    // Some optional weapon cues only have a sample. Release their empty synth lease.
+    if (name === 'bomb' || name === 'bossSlam' || name === 'bossPhase') this.keyMusic(0.29, 0.45);
+    else if (name === 'hurt' || name === 'eliteDie' || name === 'evolve' || name === 'parry' || name === 'w:beam') this.keyMusic(0.14, 0.68);
+    else if ((name === 'explode' || name === 'w:explode') && posGain > 0.7) this.keyMusic(0.08, 0.84);
+    // Sample-only cues can release their empty synth lease.
     const voice = this.voice;
     queueMicrotask(() => { if (voice.pending === 0) voice.release(); });
     return ctx;
@@ -285,6 +314,12 @@ class Sfx {
     const until = now + seconds;
     if (!replace && until < this.duckUntil) return;
     this.duckUntil = until;
+    const score = this.talkKey?.gain;
+    if (score) {
+      anchor(score, now);
+      score.linearRampToValueAtTime(seconds > 0 ? Math.max(0.6, depth) : 1, now + 0.025);
+      if (seconds > 0) score.setTargetAtTime(1, Math.max(until, now + 0.025), 0.12);
+    }
     const gain = this.duckGain.gain;
     gain.cancelScheduledValues(now);
     gain.setValueAtTime(gain.value, now);
@@ -315,7 +350,7 @@ class Sfx {
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuf;
     // Longer than the 1 s buffer (rumbles, drones): loop it.
-    if (dur > 0.9) src.loop = true;
+    if (dur > 0.5) src.loop = true;
     const f = ctx.createBiquadFilter();
     f.type = 'bandpass';
     f.Q.value = q;
@@ -438,6 +473,26 @@ class Sfx {
   /** Enemy family call (robots beep, slimes squelch, frogs croak, bugs buzz, bosses roar). */
   call(family: Family, pitch = 1): void {
     this.play('call:' + family, 0.12, 'sfx', (k) => playCall(k, family, pitch));
+  }
+
+  private lastDeath = -Infinity;
+  corpse(def: EnemyDef | undefined, x: number, z: number, scale: number): void {
+    if (!def || !this.ctx || this.ctx.state !== 'running') return;
+    const listener = listenerState();
+    const dist = Math.hypot(x - listener.x, z - listener.z);
+    if (dist > 32) return;
+    const f = enemyFamily(def);
+    if (f !== 'boss' && this.ctx.currentTime - this.lastDeath < swarmGap(this.crowd)) return;
+    this.at((x - listener.x) / 14, 1 - Math.max(0, dist - 6) * 0.7 / 26, x, z);
+    if (this.begin('die:' + f, 0)) {
+      this.lastDeath = this.ctx.currentTime;
+      deathVoice(this.kit, f, callPitch(def.radius * scale, scale > 1.2));
+    }
+    this.at(0, 1);
+  }
+
+  material(material: Material, pitch: number, level: number): void {
+    if (this.begin('hit:' + material, 0.025)) contact(this.kit, material, pitch, level);
   }
 
   /** Off-screen danger telegraph on the reserved band. */
@@ -605,8 +660,7 @@ class Sfx {
     const ctx = this.begin('shoot', 0.03);
     if (!ctx) return;
     const p = 1 + (Math.random() - 0.5) * 0.12;
-    this.tone(ctx, 'square', 880 * p, 220 * p, 0.08, 0.12);
-    this.noise(ctx, 0.04, 0.15, 3000);
+    report(this.kit, 'shoot', p);
   }
 
   /** `pitch` rises with the combo so long chains sound increasingly frantic. */
@@ -627,9 +681,8 @@ class Sfx {
   enemyDie(pitch = 1): void {
     const ctx = this.begin('die', 0.03, 'sfx', Math.min(1.5, pitch));
     if (!ctx) return;
-    this.tone(ctx, 'square', 300 * pitch, 1200 * pitch, 0.1, 0.15);
-    this.tone(ctx, 'square', 1200 * pitch, 600 * pitch, 0.08, 0.1, 0.08);
-    this.noise(ctx, 0.25, 0.4, 900, 200, 0.8);
+    this.tone(ctx, 'sine', 222 * pitch, 79, 0.145, 0.191);
+    this.noise(ctx, 0.19, 0.34, 1180, 194, 0.83);
   }
 
   /** An elite's shield shatters: glassy crack plus a falling chime. */
@@ -702,16 +755,13 @@ class Sfx {
   explode(): void {
     const ctx = this.begin('explode', 0.05);
     if (!ctx) return;
-    this.noise(ctx, 0.35, 0.5, 500, 80, 0.7);
-    this.tone(ctx, 'sine', 160, 40, 0.3, 0.3);
+    blast(this.kit, false, 0.94 + 0.12 * Math.random());
   }
 
   bomb(): void {
     const ctx = this.begin('bomb', 0.3);
     if (!ctx) return;
-    this.tone(ctx, 'sawtooth', 90, 30, 0.7, 0.35);
-    this.tone(ctx, 'sine', 220, 40, 0.6, 0.4);
-    this.noise(ctx, 0.8, 0.6, 1200, 60, 0.5);
+    blast(this.kit, true, 0.98);
   }
 
   heal(): void {
@@ -842,142 +892,7 @@ class Sfx {
     if (!ctx) return;
     if (bar >= 0) playEvoLayer(this.kit, full.slice(bar + 1), 0.8);
     const p = 1 + (Math.random() - 0.5) * 0.1;
-    switch (name) {
-      case 'scatter':
-      case 'pellets':
-      case 'shoot':
-        this.tone(ctx, 'square', 880 * p, 220 * p, 0.08, 0.1);
-        this.noise(ctx, 0.04, 0.12, 3000);
-        break;
-      case 'laser':
-      case 'sweeper':
-      case 'storm':
-      case 'lightning':
-      case 'aura':
-      case 'zap':
-        this.noise(ctx, 0.12, 0.25, 5000, 2000, 4);
-        this.tone(ctx, 'sawtooth', 1200 * p, 300, 0.08, 0.06);
-        break;
-      case 'drone':
-      case 'bouncer':
-      case 'disc':
-        this.tone(ctx, 'triangle', 300 * p, 900 * p, 0.15, 0.08);
-        break;
-      case 'missile':
-        this.noise(ctx, 0.25, 0.2, 400, 2400, 2);
-        break;
-      // heroes3 lane: sword and bot cues (samples in mix.ts weaponSamples).
-      case 'swordSlash':
-        this.noise(ctx, 0.11, 0.3, 3200 * p, 900, 1.5);
-        this.tone(ctx, 'triangle', 1900 * p, 700 * p, 0.08, 0.08);
-        break;
-      case 'swordCombo':
-        this.noise(ctx, 0.2, 0.42, 2600 * p, 500, 1.2);
-        this.tone(ctx, 'sawtooth', 420 * p, 110, 0.18, 0.14);
-        break;
-      case 'swordDash':
-        this.noise(ctx, 0.28, 0.35, 700 * p, 4200, 2);
-        break;
-      case 'summon':
-        for (let i = 0; i < 4; i++) this.tone(ctx, 'square', (520 + i * 180) * p, (560 + i * 200) * p, 0.06, 0.05, i * 0.05);
-        break;
-      case 'minionZap':
-        this.tone(ctx, 'square', 1500 * p, 2600 * p, 0.05, 0.05);
-        break;
-      // heroes4 lane: the Medic's beam, the Brawler's fists and grab (samples in mix.ts weaponSamples).
-      case 'healBeam':
-        this.tone(ctx, 'triangle', 660 * p, 990 * p, 0.14, 0.035);
-        this.tone(ctx, 'sine', 1320 * p, 1480 * p, 0.12, 0.02, 0.04);
-        break;
-      case 'punch':
-        this.noise(ctx, 0.06, 0.32, 1400 * p, 300, 1.2);
-        this.tone(ctx, 'sine', 180 * p, 70, 0.07, 0.18);
-        break;
-      case 'punchHeavy':
-        this.noise(ctx, 0.14, 0.45, 900 * p, 120, 1);
-        this.tone(ctx, 'sine', 130 * p, 40, 0.18, 0.3);
-        this.tone(ctx, 'square', 300 * p, 90, 0.08, 0.06);
-        break;
-      case 'grab':
-        this.tone(ctx, 'square', 220 * p, 330 * p, 0.08, 0.06);
-        this.noise(ctx, 0.08, 0.15, 600, 1500, 2);
-        break;
-      case 'throw':
-        this.noise(ctx, 0.22, 0.3, 500 * p, 3000, 2);
-        this.tone(ctx, 'triangle', 300 * p, 700 * p, 0.15, 0.06);
-        break;
-      case 'mine':
-        this.tone(ctx, 'square', 200, 160, 0.05, 0.06);
-        break;
-      case 'nova':
-      case 'freeze':
-        this.tone(ctx, 'sine', 1800, 600, 0.35, 0.1);
-        this.noise(ctx, 0.35, 0.2, 6000, 3000, 6);
-        break;
-      case 'explode':
-        this.noise(ctx, 0.35, 0.5, 500, 80, 0.7);
-        this.tone(ctx, 'sine', 160, 40, 0.3, 0.3);
-        break;
-      case 'charge':
-        this.tone(ctx, 'triangle', 500 * p, 900 * p, 0.06, 0.04);
-        break;
-      case 'chargeFull':
-        this.tone(ctx, 'square', 1320, 1320, 0.08, 0.07);
-        this.tone(ctx, 'square', 1760, 1760, 0.12, 0.06, 0.07);
-        break;
-      case 'orb':
-      case 'chargeShot':
-        this.tone(ctx, 'sawtooth', 220 * p, 60, 0.3, 0.16);
-        this.noise(ctx, 0.25, 0.25, 900, 3000, 2);
-        break;
-      case 'flame':
-        this.noise(ctx, 0.22, 0.3, 700, 2200, 1);
-        this.tone(ctx, 'sawtooth', 160 * p, 90, 0.18, 0.08);
-        break;
-      // Right-click weapons: each gets a heavy, distinct report.
-      case 'meteor':
-      case 'lob':
-        this.tone(ctx, 'sine', 190 * p, 80, 0.14, 0.28);
-        this.noise(ctx, 0.1, 0.3, 700, 300, 1);
-        this.tone(ctx, 'square', 900 * p, 600, 0.05, 0.05, 0.05);
-        break;
-      case 'blackhole':
-      case 'vortex':
-        this.noise(ctx, 0.45, 0.3, 250, 2400, 3);
-        this.tone(ctx, 'sine', 140 * p, 50, 0.45, 0.25);
-        this.tone(ctx, 'triangle', 600 * p, 1500, 0.3, 0.05, 0.1);
-        break;
-      case 'shieldUp':
-        this.tone(ctx, 'triangle', 280 * p, 840, 0.16, 0.14);
-        this.tone(ctx, 'square', 560, 560, 0.2, 0.04, 0.12);
-        this.noise(ctx, 0.2, 0.12, 4000, 6000, 5);
-        break;
-      case 'block':
-        this.tone(ctx, 'square', 1400 * p, 900, 0.05, 0.06);
-        break;
-      case 'uplink':
-        this.tone(ctx, 'square', 1320, 1320, 0.05, 0.07);
-        this.tone(ctx, 'square', 1760, 1760, 0.05, 0.07, 0.07);
-        this.tone(ctx, 'sine', 400, 1800, 0.4, 0.06, 0.14);
-        break;
-      case 'beam':
-        this.tone(ctx, 'sawtooth', 110 * p, 30, 0.7, 0.3);
-        this.noise(ctx, 0.7, 0.45, 2600, 150, 0.7);
-        this.tone(ctx, 'sine', 70, 35, 0.6, 0.35);
-        break;
-      case 'rail':
-        this.noise(ctx, 0.06, 0.4, 7000, 3000, 2);
-        this.tone(ctx, 'sawtooth', 2600 * p, 180, 0.18, 0.14);
-        this.tone(ctx, 'sine', 90, 40, 0.25, 0.25);
-        break;
-      case 'ready':
-        this.tone(ctx, 'triangle', 1568, 1568, 0.06, 0.06);
-        this.tone(ctx, 'triangle', 2093, 2093, 0.12, 0.06, 0.05);
-        break;
-      default:
-        // The sound lane's weapon cues (the mech's guns: src/audio/featureCues.ts).
-        playLaneWeapon(this.kit, name, p);
-    }
+    report(this.kit, name, p);
   }
 
   enemyShoot(): void {
