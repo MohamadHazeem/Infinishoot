@@ -19,7 +19,7 @@ const [w, h] = opt('--size', '1920x1080').split('x').map(Number);
 const wait = Number(opt('--wait', '5'));
 const only = opt('--only', '');
 const outDir = args[0] ?? 'shots/v3-int';
-const base = '?test&notips&seed=42&god&quality=high';
+const base = '?test&notips&nolevel&seed=42&god&quality=high'; // nolevel: no level-up menu over the scene
 const scenes = {
   'meadow-crowd': `${base}&stage=1&swarm=60&day`,
   'boss-king': `${base}&stage=1&bossnow&nointro`,
