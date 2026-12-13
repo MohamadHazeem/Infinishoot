@@ -17,7 +17,7 @@ export TEST_JOBS=${TEST_JOBS:-2} SKILLBOT_JOBS=${SKILLBOT_JOBS:-2} UV_THREADPOOL
 L=$1; K=$2; ROOT="$(cd "$(dirname "$0")" && cd "$(dirname "$(git rev-parse --git-common-dir)")" && pwd)"; BASE=${3:-$(git -C "$ROOT" branch --show-current)}
 WT="$ROOT/.agent-logs/wt/$L"
 cd "$ROOT"
-live=0; for f in .agent-logs/*.pid; do [ -f "$f" ] && kill -0 "$(cat "$f")" 2>/dev/null && live=$((live + 1)); done
+live=0; for f in .agent-logs/*.pid; do [ -f "$f" ] && ps -o command= -p "$(cat "$f")" 2>/dev/null | grep -q delegate.sh && live=$((live + 1)); done
 [ "$live" -lt "${MAX_LANES:-2}" ] || { echo "refused: $live lanes already running (MAX_LANES=${MAX_LANES:-2})"; exit 3; }
 [ -d "$WT" ] || { git worktree add -q "$WT" -b "lane/$L" "$BASE"; cp -Rc node_modules "$WT/node_modules"; }
 B=.agent-logs/briefs; [ -f "$B/$L.md" ] || B=docs/parallel-builds/gates  # committed copies on a fresh machine
