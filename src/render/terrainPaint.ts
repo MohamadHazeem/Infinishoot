@@ -109,7 +109,8 @@ export function paintSurface(
     void main() {
       vec3 pigment = uColor;
       vec3 emission = vec3(0.);
-      ${paint}
+      // Own scope: the shared material body declares its own locals (sun, lace, ...).
+      { ${paint} }
       ${body.slice(body.indexOf('{') + 1, body.lastIndexOf('}'))}
       ${
         glow
