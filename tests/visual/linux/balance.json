@@ -1,0 +1,113 @@
+{
+  "tolerance": 0.25,
+  "runs": {
+    "buster,charge,bomb": {
+      "stage": 3,
+      "stages": [
+        {
+          "stage": 1,
+          "level": 18,
+          "kills": 4818,
+          "ranks": 12,
+          "time": 303
+        },
+        {
+          "stage": 2,
+          "level": 27,
+          "kills": 13013,
+          "ranks": 21,
+          "time": 572
+        }
+      ],
+      "level": 27,
+      "kills": 13013,
+      "time": 572,
+      "actualKit": {
+        "primary": "buster",
+        "secondary": "charge",
+        "special": "bomb"
+      }
+    },
+    "laser,well,meteor": {
+      "stage": 3,
+      "stages": [
+        {
+          "stage": 1,
+          "level": 18,
+          "kills": 4797,
+          "ranks": 12,
+          "time": 295
+        },
+        {
+          "stage": 2,
+          "level": 27,
+          "kills": 12540,
+          "ranks": 20,
+          "time": 561
+        }
+      ],
+      "level": 27,
+      "kills": 12540,
+      "time": 561,
+      "actualKit": {
+        "primary": "laser",
+        "secondary": "well",
+        "special": "meteor"
+      }
+    },
+    "scatter,grenade,blizzard": {
+      "stage": 3,
+      "stages": [
+        {
+          "stage": 1,
+          "level": 18,
+          "kills": 4902,
+          "ranks": 12,
+          "time": 289
+        },
+        {
+          "stage": 2,
+          "level": 27,
+          "kills": 12505,
+          "ranks": 21,
+          "time": 543
+        }
+      ],
+      "level": 27,
+      "kills": 12505,
+      "time": 543,
+      "actualKit": {
+        "primary": "scatter",
+        "secondary": "grenade",
+        "special": "blizzard"
+      }
+    },
+    "rail,shield,storm": {
+      "stage": 3,
+      "stages": [
+        {
+          "stage": 1,
+          "level": 18,
+          "kills": 5012,
+          "ranks": 15,
+          "time": 301
+        },
+        {
+          "stage": 2,
+          "level": 27,
+          "kills": 12671,
+          "ranks": 24,
+          "time": 559
+        }
+      ],
+      "level": 27,
+      "kills": 12671,
+      "time": 559,
+      "actualKit": {
+        "primary": "rail",
+        "secondary": "shield",
+        "special": "storm"
+      }
+    }
+  }
+}

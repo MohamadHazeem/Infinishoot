@@ -242,6 +242,13 @@ The first of the 10 gates agreed on 2026-11-20 (the game must feel hard; gamepla
 - [x] Gate 10: launch prep (docs/LAUNCH.md), trailer capture rig and press kit, seven complete languages, subtitles, colour-blind presets, fire remapping, final balance, a leak-free 30-minute soak
 - [ ] Owner-only launch steps (docs/LAUNCH.md), the Worker redeploy after merge, real playtests, a native-speaker pass on Spanish and Brazilian Portuguese, trailer masters re-captured
 
+## v3: the visual and audio leap (rounds 1-2 built, PR #10, 2026-12-13)
+North star, scoring rubric and lane contract in docs/parallel-builds/v3/. Every showcase scene must reach 8+/10 from a reviewer of another model family.
+- [x] Round 1, seven lanes: stylised lighting and post, painted terrain and horizon, props, refreshed characters (x-ray, ground ring), VFX (smoke, impacts, lightning), audio, HUD theme and key art
+- [x] Round 2, two lanes: LOW and AUTO budgets, smoke, lightning, missiles and boss camera; no cinematic bars over the HUD, enemies at their gameplay size, UI SCALE, TEXT SIZE and localized label fits
+- [ ] Round 3 on the lowest criteria (lighting, crowd readability, effects hierarchy, hostile cue weight); scenes measured 4-6/10 after round 2
+- [ ] Mac baselines refreshed for the v3 look; the g11-determinism lane reviewed and merged
+
 ## Proposed folder structure
 ```
 src/
@@ -497,3 +504,9 @@ The actual stage-12 Omega clear now opens a three-phase Architect encounter in S
   - Languages: the first pass was machine translation (calques, wrong terms, English left in); re-translated per language with fixed glossaries and informal address, re-checked by a second model family (5-9% sampled error rate, 64 fixes applied). Names of heroes, bosses, enemies and pets stay English in the Latin-script languages; the strict test takes its allowed names from the game data.
   - Balance: clean parries heal 1 HP (was 4), Lava Slug puddles 8 DPS (was 12). Skilled bot Normal 43/80 (53.75%), Hard 32.5%, Assist 85%. The bot still reaches stage 4 in most runs; many levers did not move that, so the early-stage curve waits for real playtest data.
   - Stability: UI, drones and seven instanced weapons now release GPU buffers and DOM; a 30-minute soak shows no growth. Visual checks in a worktree need a real node_modules copy (`cp -Rc`): Vite's dev server refuses font files through a symlink, which made every UI scene render in a fallback font.
+- 2026-12-13: v3 rounds 1-2 (user: take the look and sound from 2/10 to 11/10, then: stay within 10-20% of the Mac, two or three lanes at a time). Decisions worth keeping:
+  - Resource cap: lanes run at background priority on the efficiency cores (`scripts/agents/lite.sh`, `lane.sh` with `MAX_LANES` 2, two test workers); lanes run only narrow checks and one full test and smoke at the end; the lead runs the heavy checks once after merging. Readings stayed at 2-14% of the Mac.
+  - Screenshots use `scripts/agents/showcase.mjs` (one GPU browser on Metal) instead of `npm run shot` (software rendering, very slow under the cap); `&notips` hides first-time tips in captures.
+  - Merge fixes: the terrain paint snippet runs in its own scope (its `sun`/`lace` names clashed with the lighting body and every scene's shader failed to compile); hero plates batch on LOW again (v3 surface hints are fine, wind sway is not); character crowds keep LOW shadows off even when outlines register first (`presentCrowd` no longer latches a small crowd as a boss).
+  - The balance check keeps a Linux baseline like the visual check, because the bot's numbers differ between Linux and macOS (22 vs 17 ranks on one kit); both baselines come from a run on their own platform.
+  - Scores after round 2 (lane self-scores, absolute scale): 4-6/10 per scene, HUD 7.5-8; lighting is 5 everywhere and is round 3's main target.
