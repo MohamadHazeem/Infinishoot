@@ -1,4 +1,5 @@
 import type { Game } from '../game/game';
+import { titleArtHtml } from './keyArt';
 import { t } from '../i18n';
 import { consent, choose, deleteData, flush } from '../net/telemetryClient';
 import { loadJson } from '../core/storage';
@@ -9,7 +10,9 @@ const prompted = new WeakSet<Document>();
 export function installConsent(g: Game, root: HTMLElement, discard: () => void): void {
   const panel = document.createElement('div');
   panel.id = 'scr-consent'; panel.className = 'screen dim playtest-screen';
-  panel.innerHTML = `<div class="playtest-card"><h1>${t('playtest.share')}</h1><p>${t('playtest.explain')}</p><div class="menu row"><button data-nav data-no>${t('playtest.no')}</button><button data-nav data-yes>${t('playtest.yes')}</button></div></div>`;
+  panel.innerHTML = `<div class="consent-brand">${titleArtHtml()}</div><div class="playtest-card"><h1>${t('playtest.share')}</h1><p>${t('playtest.explain')}</p><div class="menu row"><button data-nav data-no>${t('playtest.no')}</button><button data-nav data-yes>${t('playtest.yes')}</button></div></div>`;
+  const logo = root.querySelector('#scr-title .logo');
+  if (logo) panel.querySelector('.consent-brand')!.prepend(logo.cloneNode(true));
   let fromSettings = false;
   const finish = (yes: boolean) => {
     choose(yes ? 'yes' : 'no');

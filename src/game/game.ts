@@ -1647,7 +1647,9 @@ export class Game implements HeroWorld {
     }
     if (ArchitectSys.architectEndingStep(this, dt)) { this.input.endStep(); this.hostTick(false); return; }
     if (this.storyStep(dt)) { this.input.endStep(); this.hostTick(false); return; }
-    this.onboarding.step(dt);
+    // Keep queued tips at full reading time behind the boss entrance.
+    // Discovery and recap sampling still run. Training owns its own clock.
+    this.onboarding.step(this.bossIntro?.active && !this.onboarding.training ? 0 : dt);
     this.firstten.step(dt);
     if (this.pvp) this.pvpTick();
     this.coopInput();

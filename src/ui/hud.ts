@@ -366,6 +366,9 @@ export class Hud {
   private calmAcc = 0;
   private minimapActive = false;
   private lastLoadoutKey = '';
+  private modKey = '';
+  private teamKey = '';
+  private teammateDown = false;
   private lastCalmGoals: boolean | null = null;
   private lastCalmMap: boolean | null = null;
   private lastCalmGear: boolean | null = null;
@@ -473,7 +476,7 @@ export class Hud {
         .join('');
     const weaponsHtml = html('weapon');
     const passivesHtml = html('passive');
-    this.lastLoadoutKey = `${weaponsHtml}|${passivesHtml}`;
+    this.lastLoadoutKey = items.map(i => `${i.id}:${i.level}:${+!!i.evo}`).join(',');
     this.el('#loadout .weapons').innerHTML = localizeHtml(weaponsHtml);
     this.el('#loadout .passives').innerHTML = localizeHtml(passivesHtml);
   }
@@ -496,6 +499,8 @@ export class Hud {
       .join('');
     if (html !== this.lastTeam) {
       this.lastTeam = html;
+      this.teamKey = team.map(t => `${t.name}:${t.left ? 'left' : t.down ? 'down' : Math.round(t.hp01 * 10)}`).join('|');
+      this.teammateDown = team.some(t => !t.left && t.down);
       this.el('#team').innerHTML = localizeHtml(html);
       this.el('#team').classList.toggle('compact', team.length >= 4); // 5-8 heroes: one-line rows (eightp lane)
     }
@@ -669,6 +674,7 @@ export class Hud {
       .join('');
     if (html === this.lastMods) return;
     this.lastMods = html;
+    this.modKey = mods.map(m => `${m.id}:${+m.cursed}:${m.readout}`).join(',');
     this.el('#mods').innerHTML = localizeHtml(html);
   }
 
@@ -681,6 +687,9 @@ export class Hud {
    */
   private updateSpice(lines: HudState['spice']): void {
     const root = this.el('#spice');
+    // Keep a side challenge in the objective frame. ObjectiveHud replaces
+    // its contents on progress, so reattach the same localized node.
+    if (lines.length && !this.objEl?.isConnected) this.objEl = this.root.querySelector('#objective');
     const lang = getLanguage();
     lines.forEach((l, i) => {
       let d = this.spiceEls[i];
@@ -692,6 +701,8 @@ export class Hud {
         else root.appendChild(el);
         d = this.spiceEls[i] = { el, txt: el.querySelector('span')!, kind: l.kind, text: '' };
       }
+      const parent = this.objEl && !this.objEl.hidden && (l.kind === 'challenge' || l.kind === 'done') ? this.objEl : root;
+      if (d.el.parentElement !== parent) parent.appendChild(d.el);
       if (d.text !== l.text || this.spiceLanguage !== lang) {
         d.text = l.text;
         // The star/checkmark and the live progress are outside the translated challenge sentence.
@@ -875,7 +886,7 @@ export class Hud {
       this.calmAcc = 0;
       if (!this.objEl?.isConnected) this.objEl = this.root.querySelector<HTMLElement>('#objective');
       const objEl = this.objEl;
-      const objKey = objEl && !objEl.hidden ? `${objEl.className}|${objEl.querySelector('.h')?.textContent ?? ''}|${objEl.querySelector('.t')?.textContent ?? ''}` : '';
+      const objKey = objEl && !objEl.hidden ? `${objEl.className}|${objEl.querySelector('.h')?.textContent ?? ''}|${objEl.querySelector('.t')?.textContent ?? ''}|${objEl.querySelector('.s')?.textContent ?? ''}|${objEl.querySelector<HTMLElement>('.hp div')?.style.width ?? ''}` : '';
       let spiceKey = '';
       let hasEvent = false;
       for (let i = 0; i < s.spice.length; i++) {
@@ -883,12 +894,12 @@ export class Hud {
         spiceKey += `${l.kind}:${l.text}|`;
         if (l.kind === 'event') hasEvent = true;
       }
-      const urgentGoal = !!s.boss || hasEvent || (this.lastTeam.length > 0 && this.lastTeam.includes(' down'));
+      const urgentGoal = !!s.boss || hasEvent || this.teammateDown;
       const cf = this.calm.update(calmDt, {
-        goalsKey: objKey || spiceKey ? `${objKey}|${spiceKey}|${this.lastTeam.length}` : '',
+        goalsKey: objKey || spiceKey ? `${objKey}|${spiceKey}|${this.teamKey}` : '',
         urgentGoal,
         minimapActive: this.minimapActive,
-        gearKey: `${this.lastLoadoutKey}|${this.lastMods}`,
+        gearKey: `${this.lastLoadoutKey}|${this.modKey}`,
       });
       if (cf.goalsQuiet !== this.lastCalmGoals) {
         this.lastCalmGoals = cf.goalsQuiet;

@@ -373,6 +373,12 @@ export class HudFit {
     const g = goals >= 0 ? els[goals] : null;
     const folded = !!g && g.hasAttribute('data-hf-fold');
     const opened = folded ? this.goalsOpen(g!, boxes[goals], dt) : false;
+    if (g && !folded && (this.sigs.size || g.hasAttribute('data-hf-open'))) {
+      g.removeAttribute('data-hf-open');
+      for (const card of this.sigs.keys()) card.removeAttribute('data-hf-hot');
+      this.sigs.clear();
+      this.openUntil = this.hoverT = 0;
+    }
     return changed || writes.length > 0 || opened || tipChanged || shown;
   }
 

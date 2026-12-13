@@ -383,6 +383,7 @@ export function applySettings(): void {
   access.reduceFlash = settings.reduceFlash || settings.reduceScreenEffects;
   weatherSettings.enabled = settings.weather;
   document.body.classList.toggle('reduce-flash', access.reduceFlash);
+  document.body.classList.toggle('retro-look', settings.videoLook === 'RETRO');
   applyColorblind(settings.colorblindMode);
   promptState.chargeMode = settings.chargeMode;
   applyTextScale(settings.textScale);

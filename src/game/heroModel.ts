@@ -59,6 +59,8 @@ export interface HeroRig {
   faceStyle: HeroFaceStyle;
   heroId: string;
   close: boolean;
+  /** First draw of a run chooses the shell. AUTO and drop-ins keep it. */
+  detailSeed?: number;
   iris: string;
   root: THREE.Group;
   body: THREE.Group; // bobs / leans / pelvis IK drop
@@ -167,7 +169,7 @@ const silhouettes = new WeakMap<HeroRig, { id: string; parts: THREE.Mesh[] }>();
 const joints = ['body', 'head', 'armL', 'armR', 'legL', 'legR', 'kneeL', 'kneeR'] as const;
 
 /**
- * Refit the shell only on quality/team tier transitions. Preserve animation pivots,
+ * Refit the shell at run setup. Preserve animation pivots,
  * expression, recolours, mechanic gear and wardrobe (including hidden parts).
  * Retiring geometry here also releases its GPU storage on a downgrade.
  */
@@ -440,6 +442,7 @@ function requiredPelvisDrop(
  * flinch with delayed head whip, dash lunge, victory spin-jump and death fall.
  */
 export function animateHero(rig: HeroRig, p: HeroPose): void {
+  rig.root.userData.crowdCentre = !p.dead;
   const t = heroAnimTuning;
   const pt = procAnimTuning;
   const a = rig.anim;

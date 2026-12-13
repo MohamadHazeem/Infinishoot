@@ -16,7 +16,7 @@ const CSS = `
  * World-anchored things (name tags, elite bars, pointers, damage numbers)
  * keep 1:1 screen coordinates, so they are not zoomed. SETTINGS itself stays at
  * 100% so the UI SCALE slider doesn't move under the pointer while dragged. */
-#ingame > #xpbar, #ingame > #hp, #ingame > #runinfo, #ingame > #timer, #ingame > #goals,
+#ingame > #hudface, #ingame > #xpbar, #ingame > #hp, #ingame > #runinfo, #ingame > #timer, #ingame > #goals,
 #ingame > #pausebtn, #ingame > #bossbar, #ingame > #toast, #ingame > #chestreveal,
 #ingame > #score, #ingame > #combo, #ingame > #loadout, #ingame > #mods, #ingame > #minimap,
 #ingame > #petpanel, #ingame > #teammeter,
@@ -389,7 +389,7 @@ export function injectHudCss(): void {
  * same way by height, so level-up cards and their SKIP/BANISH row stay on screen;
  * phones (under `shortFrom`) keep their own media-query layout.
  */
-export const uiScaleTuning = { min: 75, max: 150, fitW: 950, fitH: 600, tinyW: 760, tinyMin: 0.75, shortH: 720, shortFrom: 500 };
+export const uiScaleTuning = { min: 75, max: 150, fitW: 1060, fitH: 600, tinyW: 760, tinyMin: 0.75, shortH: 720, shortFrom: 500 };
 
 /** Zoom factor for a stored UI SCALE (percent) in a w x h window; bad values fall back to 100%. */
 export function uiZoom(pct: number, w = 1920, h = 1080): number {
@@ -542,6 +542,7 @@ export class HudDock {
   private items: DockEl[] = [];
   private boxes: DockBox[] = [];
   private live: HTMLElement[] = [];
+  // Keep local CSS lengths. UI SCALE and HudFit can change zoom between measurements.
   private applied = new Map<HTMLElement, number>();
   private t = 0;
   private scanT = 0;
@@ -608,12 +609,13 @@ export class HudDock {
       if (r.width < 2 || r.height < 2) continue;
       const b = (this.boxes[n] ??= { x: 0, y: 0, w: 0, h: 0, dir: 0, off: 0 });
       b.x = r.left;
-      b.y = r.top - off;
+      const zoom = (el as HTMLElement & { currentCSSZoom?: number }).currentCSSZoom || 1;
+      b.y = r.top - off * zoom;
       b.w = r.width;
       b.h = r.height;
       b.dir = dir;
       b.free = free;
-      this.zooms[n] = (el as HTMLElement & { currentCSSZoom?: number }).currentCSSZoom || 1;
+      this.zooms[n] = zoom;
       this.live[n++] = el;
     }
     resolveDock(this.boxes, n, dockTuning.gap, viewH, centreBox(window.innerWidth, viewH, this.centre));
@@ -622,12 +624,12 @@ export class HudDock {
     this.soon = this.fit.update(this.boxes, this.live, this.zooms, n, window.innerWidth, viewH, dockTuning.gap, dt, ui);
     for (let i = 0; i < n; i++) {
       const el = this.live[i];
-      if (Math.abs((this.applied.get(el) ?? 0) - this.boxes[i].off) >= 1) this.set(el, this.boxes[i].off, this.zooms[i]);
+      if (Math.abs((this.applied.get(el) ?? 0) * this.zooms[i] - this.boxes[i].off) >= 1) this.set(el, this.boxes[i].off, this.zooms[i]);
     }
   }
 
   private set(el: HTMLElement, off: number, z = 1): void {
-    if (off) this.applied.set(el, off);
+    if (off) this.applied.set(el, off / z);
     else this.applied.delete(el);
     // `translate` lengths are zoomed with the element (UI SCALE), so undo that (zoom read in the measure pass).
     el.style.translate = off ? `0 ${Math.round((off / z) * 100) / 100}px` : '';

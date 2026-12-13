@@ -241,7 +241,11 @@ export function render(this: Game, alpha: number, frameDt: number): void {
     h.petView?.render(rdt, h.player.rig.root.position.x, h.player.rig.root.position.z, h.player.rig.root.rotation.y, !h.player.dead && this.mode !== 'transition', reduceMotion());
     h.player.cheer = this.mode === 'cleared';
     h.player.focus = h === local && h.ctx.charging;
-    setHeroDetail(h.player.rig, closeHero(renderQuality.level, this.heroes.length, h === local));
+    const rig = h.player.rig;
+    if (rig.detailSeed !== this.seed) {
+      rig.detailSeed = this.seed;
+      setHeroDetail(rig, closeHero(renderQuality.level, this.heroes.length, h === local));
+    }
     h.player.heights = this.arena.heights;
     h.player.floorY = h.floorY;
     h.player.render((h === local && !spectating(this)) || !client ? a : netA, rdt);
