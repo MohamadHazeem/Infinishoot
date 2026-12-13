@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { fullscreenVert } from './postfx';
 import { renderQuality } from './quality';
+import { shadowUniforms } from './shadows';
 import { retroGlobals } from './retroMaterial';
 
 // The primary renderer folds contact shading into its light buffer and adds
@@ -10,6 +11,10 @@ export const integratedLighting = new WeakSet<THREE.RenderTarget>();
 // The clear radius is measured on the playfield, so zoom and screen aspect do
 // not move a bank of mist across the hero. Night and rain bring the bank closer.
 export const lightTuning = {
+  key: 1.12,
+  skyFill: 0.78,
+  bounce: 0.69,
+  sunShadow: 0.99,
   contact: 0.21,
   rim: 0.18,
   actorRim: 0.35,
@@ -18,6 +23,34 @@ export const lightTuning = {
   nightClear: 6.5,
   rainReach: 1.5,
 };
+
+// Adjust only the colour pass. Restore the weather/time-of-day values even
+// if a render fails, so multiple draws between simulation ticks never compound.
+export class KeyLight {
+  private sun = new THREE.Color();
+  private sky = new THREE.Color();
+  private ground = new THREE.Color();
+  private shadow = 0;
+
+  apply(): void {
+    const g = retroGlobals, t = lightTuning, night = g.uNight.value;
+    this.sun.copy(g.uSunColor.value);
+    this.sky.copy(g.uSkyColor.value);
+    this.ground.copy(g.uGroundColor.value);
+    this.shadow = shadowUniforms.uGfxShadow.value.x;
+    g.uSunColor.value.multiplyScalar(t.key + .19 * night);
+    g.uSkyColor.value.multiplyScalar(t.skyFill - .08 * night);
+    g.uGroundColor.value.multiplyScalar(t.bounce - .12 * night);
+    if (this.shadow > 0 && renderQuality.level === 4) shadowUniforms.uGfxShadow.value.x = t.sunShadow;
+  }
+
+  restore(): void {
+    retroGlobals.uSunColor.value.copy(this.sun);
+    retroGlobals.uSkyColor.value.copy(this.sky);
+    retroGlobals.uGroundColor.value.copy(this.ground);
+    shadowUniforms.uGfxShadow.value.x = this.shadow;
+  }
+}
 
 interface Air {
   rim: number;

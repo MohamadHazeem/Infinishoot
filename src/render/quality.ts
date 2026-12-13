@@ -36,7 +36,7 @@ export interface QualityLevel {
 
 export const QUALITY_LEVELS: readonly QualityLevel[] = [
   { name: 'POTATO', scale: 0.3, resolution: 216, lights: 0, glow: 0, distortion: false, outlines: false, particles: 0.12, ambience: 0, streaks: false, worldEffects: false },
-  { name: 'LOW', scale: 0.6, resolution: 216, lights: 2, glow: 0, distortion: false, outlines: false, particles: 0.3, ambience: 0.2, streaks: false, worldEffects: false },
+  { name: 'LOW', scale: 0.4, resolution: 216, lights: 2, glow: 0, distortion: false, outlines: false, particles: 0.3, ambience: 0.05, streaks: false, worldEffects: false },
   { name: 'LOW+', scale: 0.7, resolution: 240, lights: 6, glow: 1, distortion: true, outlines: true, particles: 0.75, ambience: 0.6, streaks: true, worldEffects: true },
   { name: 'MEDIUM', scale: 0.82, resolution: 270, lights: 10, glow: 2, distortion: true, outlines: true, particles: 1, ambience: 1, streaks: true, worldEffects: true },
   { name: 'HIGH', scale: 1, resolution: 360, lights: 16, glow: 2, distortion: true, outlines: true, particles: 1, ambience: 1, streaks: true, worldEffects: true },
@@ -47,8 +47,18 @@ export const MANUAL_LEVELS = [1, 3, 4];
 export const AUTO = 3;
 /** Appended setting value: existing saves retain their preset. */
 export const POTATO = 4;
-/** Desktop opens at native resolution. Mobile selects POTATO in applySettings. */
-export const AUTO_START = 4;
+/** Avoid native resolution and the shadow pass until the governor sees headroom. */
+export const AUTO_START = MANUAL_LEVELS[1];
+
+export function internalHeight(viewport: number, level: number, scale: number, fixed: number): number {
+  if (fixed > 0) return Math.min(viewport, fixed);
+  const scaled = Math.max(1, Math.round(viewport * scale));
+  return level === MANUAL_LEVELS[0] ? Math.min(360, scaled) : scaled;
+}
+
+export function useFXAA(level: number, retro: boolean): boolean {
+  return !retro && level >= MANUAL_LEVELS[1];
+}
 
 /** Resolve a persisted preset without changing the meaning of old saves. */
 export function qualitySettingLevel(value: number): number {

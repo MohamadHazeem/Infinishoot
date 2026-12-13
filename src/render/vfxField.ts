@@ -3,6 +3,8 @@ import { biomeForStage } from '../data/biomes';
 import { weatherSettings, fxQuality } from '../game/ambience';
 import { Wake, wakeFor } from '../game/bulletShapes';
 import { BULLET_Y, Team } from '../game/bullets';
+import { trails, TrailStyle } from '../game/trails';
+import { friendlyTint } from './vfxImpacts';
 import { SpritePool } from '../game/fx';
 import type { Game } from '../game/game';
 import { shotColor } from '../game/heroLooks';
@@ -18,6 +20,8 @@ export const fieldTuning = {
   light: 0.82,
   radius: 2.65,
   weather: 1,
+  arcLife: 0.72,
+  maxArcSegments: 180,
 };
 
 const views = new WeakMap<THREE.Scene, FieldView>();
@@ -28,9 +32,61 @@ const views = new WeakMap<THREE.Scene, FieldView>();
 export function renderField(game: Game, alpha: number, held: boolean): void {
   let view = views.get(game.scene);
   if (!view) views.set(game.scene, (view = new FieldView(game.scene)));
-  if (!held) view.volleys(game, alpha);
+  if (!held) {
+    view.volleys(game, alpha);
+    if (trails.enabled && renderQuality.streaks && game.heroes?.length) view.charge(game);
+  }
+  if (game.fx.chainHit) {
+    game.fx.chainHit = false;
+    if (trails.enabled && !noiseFor(game.scene).calm) drawChains(game);
+  }
   game.fx.impact.light();
   view.air(game);
+}
+
+// Lightning.render re-rolls brief sparks for 160 ms. Leave a tapering,
+// steady ion trail on the actual transmitted path between those flashes.
+// Only read the weapon packet on a volley, never poll or reroll its RNG.
+function drawChains(game: Game) {
+  const pressure = noiseFor(game.scene).pressure;
+  let left = Math.floor(fieldTuning.maxArcSegments * (1 - pressure * 0.75));
+  for (const hero of game.heroes) {
+    if (hero.left) continue;
+    for (const w of hero.weapons) {
+      if (w.def.id !== 'lightning') continue;
+      const packet = w.net();
+      const life = fieldTuning.arcLife * (1 - 0.5 * pressure);
+      let i = 1;
+      for (let b = 0; b < packet[0]; b++) {
+        const len = packet[i++];
+        const end = i + len;
+        for (; i + 5 < end; i += 6) {
+          if (left-- <= 0) return;
+          const x = packet[i],
+            y = packet[i + 1],
+            z = packet[i + 2];
+          const u = packet[i + 3],
+            v = packet[i + 4],
+            t = packet[i + 5];
+          trails.seg(
+            x,
+            y,
+            z,
+            u,
+            v,
+            t,
+            0.16,
+            0.14,
+            w.evolved ? '#69faff' : '#53ccff',
+            life,
+            TrailStyle.Glow,
+          );
+          if (pressure < 0.5)
+            trails.seg(x, y, z, u, v, t, 0.55, 0.47, '#4abaff', life * 0.85, TrailStyle.Soft);
+        }
+      }
+    }
+  }
 }
 
 function wrap(v: number, half: number): number {
@@ -42,6 +98,41 @@ class FieldView {
   private shots: SpritePool;
   private weather: SpritePool;
   private color = new THREE.Color();
+  private lastCharge = -1;
+
+  // Keep the charged coils visible between volleys, including when the
+  // nearest target is out of range. Never draw a link to an unhit enemy.
+  charge(g: Game): void {
+    const t = trails.clock;
+    if (t >= this.lastCharge && t - this.lastCharge < 0.1) return;
+    this.lastCharge = t;
+    const noise = noiseFor(g.scene);
+    if (noise.calm || noise.pressure > 0.46) return;
+    for (const h of g.heroes) {
+      if (h.left || h.player.dead) continue;
+      for (const w of h.weapons) {
+        if (w.def.id !== 'lightning') continue;
+        const { x, z } = h.player;
+        const color = w.evolved ? '#79fff3' : '#5cd8ff';
+        for (let side = -1; side <= 1; side += 2) {
+          const phase = Math.sin(t * 11 + side);
+          let px = x + side * 0.59,
+            py = 1.68,
+            pz = z;
+          for (let j = 1; j <= 5; j++) {
+            const d = j / 5;
+            const u = x + side * (0.59 + d * (0.88 + 0.24 * phase) + (j % 2) * 0.23);
+            const v = 1.68 + d * (1.25 + 0.27 * phase) - (j % 2) * 0.16;
+            const nextZ = z + d * (0.48 * phase - 0.24);
+            trails.seg(px, py, pz, u, v, nextZ, 0.13, 0.094, color, 0.19, TrailStyle.Glow);
+            px = u;
+            py = v;
+            pz = nextZ;
+          }
+        }
+      }
+    }
+  }
 
   constructor(scene: THREE.Scene) {
     const map = vfxAtlas();
@@ -86,11 +177,8 @@ class FieldView {
       if (w < 0.04 || len < 0.04) continue;
       const angle = Math.atan2(b.vz[i], b.vx[i]);
       const hex = b.colorHex(i);
-      const c = shotColor(b.owner[i], this.color.setHex(hex), Math.round(angle * 3) + 64);
-      const pink = c.r > 0.72 && c.b > 0.7 && c.g < 0.45;
-      const red = c.r,
-        green = pink ? 0.57 : c.g,
-        blue = pink ? 0.16 : c.b;
+      const skin = shotColor(b.owner[i], this.color.setHex(hex), Math.round(angle * 3) + 64);
+      const { r: red, g: green, b: blue } = friendlyTint(this.color.copy(skin));
       const a = noise.alpha(x, z) * (noise.calm ? 0.38 : 1);
       const family = wakeFor(b.shape[i], hex, b.width[i], b.length[i]);
       const charged = family === Wake.Coil || family === Wake.Lance;
@@ -167,7 +255,7 @@ class FieldView {
       const wet = weather === 'rain';
       const n = Math.floor(
         budget *
-          (wet ? 145 * rain : snow ? 126 : ember ? 137 : wind ? 38 : flies ? 54 : city ? 44 : 0),
+          (wet ? 145 * rain : snow ? 126 : ember ? 137 : wind ? 28 : flies ? 54 : city ? 44 : 0),
       );
       // Stratified positions in a wrapping volume. The phase, hue and size
       // are stable at every quality and draw rate, including during pauses.
@@ -241,7 +329,7 @@ class FieldView {
             0.6,
             0.93,
             1,
-            a * (curl ? 0.76 : 0.45) * Math.min(1, (1.25 - Math.abs(cycle)) * 3),
+            a * (curl ? 0.43 : 0.39) * Math.min(1, (1.25 - Math.abs(cycle)) * 3),
             Math.atan2(g.ambience.wind.x, g.ambience.wind.z),
             curl ? Cell.Ribbon : Cell.Needle,
             curl ? 4.7 : 18,
@@ -275,7 +363,7 @@ class FieldView {
         }
       }
       if (city || ember || snow || wind) {
-        for (let i = 0; i < Math.ceil(budget * 11); i++) {
+        for (let i = 0; i < Math.ceil(budget * (city ? 4 : wind ? 6 : 8)); i++) {
           const x = cx + wrap(i * 13.43 + t * 0.41 - cx, 19);
           const z = cz + wrap(i * 7.18 - cz, 13);
           const a = noise.alpha(x, z);
@@ -284,11 +372,11 @@ class FieldView {
             x,
             1.85,
             z,
-            10 + 3 * Math.sin(t * 0.45 + i),
+            (city ? 5.5 : 8.5) + 1.8 * Math.sin(t * 0.45 + i),
             ember ? 1 : city ? (cool ? 0.13 : 0.65) : 0.64,
             ember ? 0.21 : city ? (cool ? 0.79 : 0.18) : 0.84,
             ember ? 0.05 : 1,
-            a * (city ? 0.36 : ember ? 0.19 : 0.16),
+            a * (city ? 0.12 : ember ? 0.14 : 0.1),
             0.09,
             Cell.Mist,
             0.38,

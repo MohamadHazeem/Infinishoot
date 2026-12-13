@@ -162,7 +162,9 @@ const strata: Record<string, string> = {
   peaks: `
     float drift = smoothstep(.39, .56, texture(uPaint, p * vec2(.045, .16) + .018 * stone.r).r);
     float fault = (1. - smoothstep(.015, .08, stone.b)) * smoothstep(.37, .64, broad.g);
-    pigment = mix(pigment, uWarm, drift * .34 * (1. - worn));
+    pigment = mix(pigment, uWarm, drift * .44 * (1. - worn));
+    pigment *= 1. - .12 * (1. - drift) * smoothstep(.48,.73,stone.r);
+    pigment += vec3(.055,.075,.09) * (1. - smoothstep(.02,.11,abs(drift - .62)));
     pigment += vec3(.13, .2, .24) * (fault * worn + fleck * .42);
     emission = vec3(.27, .54, .74) * (fault * worn * .32 + fleck * .07);
   `,
@@ -172,8 +174,8 @@ const strata: Record<string, string> = {
     float fissure = 1. - smoothstep(.012, .094, stone.b);
     float rim = 1. - smoothstep(.04, .45, stone.b);
     pigment *= (.72 + stone.a * .44) * (1. - rim * .41);
-    emission = vec3(1., .19, .025) * hot * (rim * .52 + fissure * .79)
-      + vec3(.26, .36, .045) * fissure * hot * hot;
+    emission = vec3(1.24, .155, .012) * hot * (rim * .53 + fissure * 1.15)
+      + vec3(.53, .66, .10) * fissure * hot * hot;
   `,
   candy: `
     float swirl = sin(p.x * 2.3 + p.y * 2.8 + broad.r * 5.);
@@ -193,7 +195,8 @@ const deck = /* glsl */ `
   float radius = length(deck);
   float row = floor((deck.y + 1.4) / 2.8);
   float shift = fract(row * .382) * 5.4;
-  vec2 q = abs(fract((deck + vec2(shift, 1.4)) / vec2(5.4, 2.8)) - .5) * vec2(5.4, 2.8);
+  vec2 local = (fract((deck + vec2(shift, 1.4)) / vec2(5.4, 2.8)) - .5) * vec2(5.4, 2.8);
+  vec2 q = abs(local);
   vec2 gap = vec2(2.7, 1.4) - q;
   float edge = min(min(gap.x, gap.y), (gap.x + gap.y - .36) * .707);
   float bolt = length(gap - vec2(.32, .32));
@@ -202,7 +205,13 @@ const deck = /* glsl */ `
   vec3 panel = mix(mix(uCool, uWarm, .28 + .48 * sheen), mix(uRut, uSand, .45 + .42 * sheen), lane);
   pigment = panel * (.93 + .07 * stone.r + .05 * fine.g);
   pigment *= .65 + .35 * smoothstep(.025, .08, edge) + .125 * (1. - smoothstep(.01, .05, abs(edge - .11)));
-  pigment *= 1. - .44 * (1. - smoothstep(.06, .10, bolt));
+  // Accumulated dirt below the bevel, burnished leading edges and inset
+  // fasteners. All use the same three paint layers as the plate faces.
+  float patina = (.53 + .52 * fine.g + .28 * stone.a) * (1. - smoothstep(.06,.54,edge));
+  float facingLip = gap.x < gap.y ? sign(local.x) : -sign(local.y);
+  pigment *= 1. - .27 * patina + .18 * facingLip * (1. - smoothstep(.02,.068,abs(edge - .126)));
+  pigment *= 1. - .46 * (1. - smoothstep(.07,.105,bolt)) - .22 * (1. - smoothstep(.08,.22,bolt));
+  pigment += uEdge * .23 * (1. - smoothstep(.022,.065,bolt)) * (.5 + fine.r);
   float groove = (1. - smoothstep(.025, .06, abs(gap.y - .21))) * smoothstep(.45, .6, gap.x);
   float dash = smoothstep(.64, .69, fract(q.x * 3.4 + q.y * 1.6)) * (1. - smoothstep(.94, 1., fract(q.x * 3.4 + q.y * 1.6)));
   float port = (1. - smoothstep(.08, .13, abs(gap.y - .29))) * step(.72, gap.x) * step(gap.x, 1.83);
@@ -228,7 +237,14 @@ const inlay: Record<string, string> = {
     pigment = mix(pigment, mix(vec3(.92,.65,.32),vec3(1.,.92,.73), split), 1. - smoothstep(-.12,.02,star));
     pigment = mix(pigment, uRock, 1. - smoothstep(.91, 1., radius));
     pigment = mix(pigment, uEdge, max(outline, max(marks, dash * port * (1. - dial))) * .84);
-    pigment *= 1. - .5 * rim - .17 * groove * (1. - dial);
+    // Recess the enamel and seat the raised brass bezel in a broad shadow.
+    float tick = abs(fract((axis.y / max(axis.x,.01)) * 9. + .5) - .5);
+    float scaleMark = (1. - smoothstep(.055,.13,tick)) * (1. - smoothstep(.045,.075,abs(radius - 4.25)));
+    pigment = mix(pigment, uEdge, scaleMark * .78);
+    float seat = 1. - smoothstep(.06,.5,abs(radius - 4.95));
+    float patched = .62 + .5 * fine.g + .2 * stone.a;
+    pigment *= 1. - .42 * rim - .21 * seat * patched - .22 * groove * (1. - dial);
+    pigment += uEdge * (.06 + .10 * fine.g) * (1. - smoothstep(.012,.07,abs(radius - 4.63)));
   `,
   factory: `
     vec2 cog = abs(vec2(axis.x * .866 + axis.y * .5, axis.y * .866 - axis.x * .5));
@@ -243,15 +259,32 @@ const inlay: Record<string, string> = {
     float wet = smoothstep(.36,.62,stone.r * .5 + rain * .5);
     vec3 tube = mix(vec3(.10,.80,1.), vec3(.92,.14,.58), smoothstep(.3,.66,broad.r));
     float channel = groove * (.25 + .75 * dash) + port * .32 + .6 * (1. - smoothstep(.02,.07,bolt));
-    float streak = smoothstep(.52, .82, rain) * (.1 + .18 * stone.g);
-    float light = .035 + wet * streak + channel * .69 * (1. - dial) + .5 * outline + .4 * marks;
+    // Broken, shallow pools of reflected tube light. The old tall streaks
+    // crossed several panels and read as a screen-space veil.
+    float streak = smoothstep(.53, .81, rain) * (.02 + .04 * fine.g)
+      * smoothstep(.34,.59,stone.g) * (1. - smoothstep(.25,1.2,gap.y));
+    float light = .012 + wet * streak + channel * .69 * (1. - dial) + .5 * outline + .4 * marks;
     emission = tube * light;
+    float bevel = (1. - smoothstep(.012,.05,abs(edge - .115))) * (1. - dial);
+    emission += vec3(.07,.20,.32) * (.18 + .6 * wet) * bevel;
+    pigment *= .9 + .2 * sheen;
   `,
 };
 
+// POTATO / LOW share one filtered sample. Keep path contrast and the
+// defining emissive cues without a second program when AUTO moves a rung.
+const simple = /* glsl */ `
+  float tone = clamp(.25 * vLand.y + .75 * broad.r, 0., 1.);
+  pigment = mix(mix(uCool,uWarm,tone), mix(uRut,uSand,tone),
+    smoothstep(.28, .72, vLand.x + (broad.g - .5) * .46));
+`;
+
 export function terrainMaterial(b: BiomeDef, seed: number): RetroMaterial {
   const metal = hardFloor(b.id);
-  const mat = createRetroMaterial({ vertexColors: true, unlit: b.id === 'neon' ? 0.26 : 0.08 });
+  const mat = createRetroMaterial({ vertexColors: true, unlit: b.id === 'neon' ? 0.14 : 0.045 });
+  // Snow is already near white. Keep stacked projectile lights from
+  // erasing its brushwork, without dimming the projectiles themselves.
+  if (b.id === 'peaks') mat.uniforms.uLightMax = { value: 0.78 };
   const palette = terrainColors(b);
   const names = ['uCool', 'uWarm', 'uRut', 'uSand', 'uRock', 'uEdge'];
   names.forEach((n, i) => {
@@ -283,13 +316,24 @@ export function terrainMaterial(b: BiomeDef, seed: number): RetroMaterial {
   `,
     `
     vec2 p = vWorld.xz + uOffset;
-    vec4 broad = texture(uPaint, p * .027);
-    vec2 warp = (broad.rg - .5) * .048;
-    if (uDetail > .5) warp += .009 * texture(uPaint, p * .34).rg;
-    vec4 stone = texture(uPaint, p * .079 + warp);
-    vec4 fine = stone;
-    if (uDetail > .5) fine = texture(uPaint, p * vec2(.19,.36) + stone.rg * .05);
-    ${metal ? deck + inlay[b.id] : organic + (strata[b.id] ?? '')}
+    if (uDetail < .5) {
+      vec4 broad = texture(uPaint, p * .078);
+      ${simple}
+      ${b.id === 'magma' ? 'emission = vec3(1.,.23,.025) * (1. - smoothstep(.02,.16,broad.b)) * broad.r;' : ''}
+      ${
+        metal
+          ? `float seam = abs(fract(vWorld.z / 2.8 + .5) - .5);
+        pigment *= .76 + .24 * smoothstep(.01,.05,seam);
+        ${b.id === 'neon' ? 'emission = uEdge * (1. - smoothstep(.01,.04,seam)) * .32;' : ''}`
+          : ''
+      }
+    } else {
+      vec4 broad = texture(uPaint, p * .027);
+      vec2 warp = (broad.rg - .5) * .048 + .009 * texture(uPaint, p * .34).rg;
+      vec4 stone = texture(uPaint, p * .079 + warp);
+      vec4 fine = texture(uPaint, p * vec2(.19,.36) + stone.rg * .05);
+      ${metal ? deck + inlay[b.id] : organic + (strata[b.id] ?? '')}
+    }
   `,
     b.id === 'neon' || b.id === 'magma' || b.id === 'peaks',
   );

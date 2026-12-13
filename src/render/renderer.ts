@@ -2,12 +2,12 @@ import * as THREE from 'three';
 import type { GPURenderer } from './rendererGPU';
 import { backendStatus, hasRowSamplingTies, rendererPreference, type RendererPreference } from './rendererBackend';
 import { cluster, initializeCluster } from './lightCluster';
-import { Horizon } from './v3Horizon';
-import { integratedLighting } from './stylisedLight';
+import { Horizon, horizonTuning } from './v3Horizon';
+import { integratedLighting, KeyLight } from './stylisedLight';
 import { prepareShadows } from './shadows';
 import { shadowRigs, type RigOverlay } from './rigOverlay';
-import { retroGlobals } from './retroMaterial';
-import { renderQuality } from './quality';
+import { filterPaint, retroGlobals } from './retroMaterial';
+import { internalHeight, MANUAL_LEVELS, renderQuality, useFXAA } from './quality';
 import { setOutlines } from './outlines';
 import { gfxPostUniforms } from './graphicsPost';
 import { blurFrag, brightFrag, compositeFrag, fullscreenVert, postfx, postfxTuning } from './postfx';
@@ -20,11 +20,11 @@ import { blurFrag, brightFrag, compositeFrag, fullscreenVert, postfx, postfxTuni
 export const postSettings = {
   /** Fixed height for RETRO, POTATO and debug overrides. */
   resolution: 0,
-  scale: 1,
+  scale: renderQuality.scale,
   retro: false,
   tiltShift: true,
   exposure: 1.32,
-  ambientOcclusion: 0.64,
+  ambientOcclusion: 0.78,
   colorBits: 8,
   dither: 0,
   saturation: 1.02,
@@ -45,7 +45,12 @@ function fullscreen(frag: string, uniforms: Record<string, THREE.IUniform>): THR
   });
 }
 
+export function targetType(level: number, hdr: boolean) {
+  return hdr && level >= MANUAL_LEVELS[1] ? THREE.HalfFloatType : THREE.UnsignedByteType;
+}
+
 export class RetroRenderer {
+  private readonly hdr: boolean;
   readonly gl: THREE.WebGLRenderer | GPURenderer;
   static async create(canvas: HTMLCanvasElement, preference: RendererPreference): Promise<RetroRenderer> {
     const query = new URLSearchParams(location.search);
@@ -92,6 +97,7 @@ export class RetroRenderer {
   private bloomA: THREE.WebGLRenderTarget;
   private bloomB: THREE.WebGLRenderTarget;
   private horizon = new Horizon();
+  private keyLight = new KeyLight();
   private postScene = new THREE.Scene();
   private postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private quad: THREE.Mesh;
@@ -100,6 +106,42 @@ export class RetroRenderer {
   private blurMat: THREE.ShaderMaterial;
   /** Empty instanced pools hidden for this frame (three.js still binds their program and uniforms). */
   private idle: THREE.Object3D[] = [];
+  private decalScene?: THREE.Scene;
+  private pixelDecals = false;
+  private scarPaint = new WeakMap<THREE.Color, THREE.Color>();
+
+  // Legacy shadow planes and the persistent scorch map bypass the sprite
+  // pools. Adapt their samplers on scene / LOOK changes, never rebuild them.
+  private syncDecals(scene: THREE.Scene): void {
+    const retro = postSettings.retro;
+    if (this.decalScene === scene && this.pixelDecals === retro) return;
+    this.decalScene = scene;
+    this.pixelDecals = retro;
+    for (const child of scene.children) {
+      const mesh = child as THREE.Mesh;
+      if (!mesh.isMesh || mesh.geometry.type !== 'PlaneGeometry') continue;
+      const mat = mesh.material;
+      if (Array.isArray(mat) || !mat.transparent || mat.depthWrite) continue;
+      if (mat instanceof THREE.MeshBasicMaterial && mat.map) filterPaint(mat.map, retro);
+      if (!(mat instanceof THREE.ShaderMaterial) || !mat.uniforms.uScar) continue;
+      // Scar ink bypasses linearPaint. Keep the authored display-space
+      // colour for RETRO and decode it once per switch for linear blending.
+      const ink = mat.uniforms.uScorchCol?.value as THREE.Color | undefined;
+      if (ink) {
+        if (!this.scarPaint.has(ink)) this.scarPaint.set(ink, ink.clone());
+        ink.copy(this.scarPaint.get(ink)!);
+        if (!retro) ink.convertSRGBToLinear();
+      }
+      const filter = retro ? THREE.NearestFilter : THREE.LinearFilter;
+      for (const slot of [mat.uniforms.uScar, mat.uniforms.uCrack]) {
+        const map = slot.value as THREE.DataTexture;
+        if (map.magFilter === filter) continue;
+        map.clearUpdateRanges();
+        map.magFilter = map.minFilter = filter;
+        map.needsUpdate = true;
+      }
+    }
+  }
   private batchedPlates: RigOverlay[] = [];
   private batchedShadows: RigOverlay[] = [];
 
@@ -111,9 +153,9 @@ export class RetroRenderer {
     this.gl.setPixelRatio(1);
     this.gl.info.autoReset = false;
 
-    const hdr = 'renderSun' in this.gl || this.gl.extensions.has('EXT_color_buffer_float') ||
+    this.hdr = 'renderSun' in this.gl || this.gl.extensions.has('EXT_color_buffer_float') ||
       this.gl.extensions.has('EXT_color_buffer_half_float');
-    const type = hdr ? THREE.HalfFloatType : THREE.UnsignedByteType;
+    const type = targetType(renderQuality.level, this.hdr);
     this.target = new THREE.WebGLRenderTarget(1, 1, {
       type,
       minFilter: THREE.LinearFilter,
@@ -132,8 +174,9 @@ export class RetroRenderer {
       tBloom: { value: this.bloomA.texture },
       uBits: { value: postSettings.colorBits },
       uExposure: { value: postSettings.exposure },
-      uAA: { value: 1 },
+      uAA: { value: 0 },
       uFocus: { value: 0 },
+      uBackdrop: { value: new THREE.Vector2(1, 0) },
       uAO: { value: 0 },
       uDither: { value: postSettings.dither },
       uSaturation: { value: postSettings.saturation },
@@ -189,8 +232,7 @@ export class RetroRenderer {
   resize(): void {
     const cw = Math.max(1, window.innerWidth);
     const ch = Math.max(1, window.innerHeight);
-    const h = postSettings.resolution > 0 ? Math.min(postSettings.resolution, ch) :
-      Math.max(1, Math.round(ch * postSettings.scale));
+    const h = internalHeight(ch, renderQuality.level, postSettings.scale, postSettings.resolution);
     const w = Math.max(1, Math.round((h * cw) / ch));
     this.width.value = w;
     this.height.value = h;
@@ -202,9 +244,15 @@ export class RetroRenderer {
     this.gl.domElement.style.translate = postSettings.retro && hasRowSamplingTies(h, Math.round(ch * dpr))
       ? `0 ${1 / (1024 * dpr)}px` : '';
     const filter = postSettings.retro ? THREE.NearestFilter : THREE.LinearFilter;
-    if (filter !== this.target.texture.magFilter) {
-      this.target.dispose();
-      this.target.texture.magFilter = this.target.texture.minFilter = filter;
+    // AUTO can cross MEDIUM without a size change (e.g. fixed resolution).
+    // Keep the texture objects already bound to the composite and bright pass.
+    const type = targetType(renderQuality.level, this.hdr);
+    for (const rt of [this.target, this.bloomA, this.bloomB]) {
+      const sampler = rt === this.target ? filter : THREE.LinearFilter;
+      if (type === rt.texture.type && sampler === rt.texture.magFilter) continue;
+      rt.dispose();
+      rt.texture.type = type;
+      rt.texture.magFilter = rt.texture.minFilter = sampler;
     }
     this.target.setSize(w, h);
     const bw = Math.max(1, Math.ceil(w / 2));
@@ -230,6 +278,7 @@ export class RetroRenderer {
   render(scene: THREE.Scene, camera: THREE.Camera): void {
     this.gl.info.reset();
     retroGlobals.uRetro.value = postSettings.retro;
+    this.syncDecals(scene);
     let shadowUpdate = false;
     if ('renderSun' in this.gl) this.gl.renderSun(scene);
     else shadowUpdate = prepareShadows(this.gl, scene);
@@ -239,7 +288,7 @@ export class RetroRenderer {
     const high = renderQuality.level === 4;
     u.uAO.value = high ? postSettings.ambientOcclusion : 0;
     u.uFocus.value = high && postSettings.tiltShift && !postSettings.retro ? camera.userData.followDistance ?? 0 : 0;
-    u.uAA.value = !postSettings.retro && renderQuality.level > 0 ? 1 : 0;
+    u.uAA.value = useFXAA(renderQuality.level, postSettings.retro) ? 1 : 0;
     u.uExposure.value = postSettings.exposure;
     u.uBits.value = postSettings.colorBits;
     u.uDither.value = postSettings.dither;
@@ -258,6 +307,10 @@ export class RetroRenderer {
     if (pc.isPerspectiveCamera) {
       gfxPostUniforms.uNearFar.value.set(pc.near, pc.far);
       this.horizon.update(scene, pc);
+      if (u.uFocus.value > 0 && pc.userData.followPitch) {
+        const slope = 1 / (Math.tan(pc.userData.followPitch) * pc.projectionMatrix.elements[5]);
+        u.uBackdrop.value.set(1 - horizonTuning.fraction, slope);
+      } else u.uFocus.value = 0;
     }
 
     this.gl.setRenderTarget(this.target);
@@ -283,9 +336,11 @@ export class RetroRenderer {
         this.idle.push(o);
       }
     }
+    this.keyLight.apply();
     try {
       this.gl.render(scene, camera);
     } finally {
+      this.keyLight.restore();
       for (const rig of this.batchedPlates) rig.restorePlates();
       this.batchedPlates.length = 0;
       for (const rig of this.batchedShadows) rig.restoreShadow();

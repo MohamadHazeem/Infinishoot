@@ -19,6 +19,8 @@ export const cameraTuning = {
   lookAhead: 0.19, // fraction of cursor offset to lead by (mouse)
   lookAheadMax: 3.25,
   leadRate: 5.5,
+  bossLean: 0.42,
+  bossMargin: 1.45, // extra space for shoulders, crown and hop
   padLookAhead: 3, // units to lead along stick aim (gamepad)
   zoomMax: 2.2, // mouse wheel zooms out up to this many times the distance
   zoomStep: 0.12, // per wheel notch
@@ -29,6 +31,7 @@ export class CameraRig {
   private focus = new THREE.Vector3();
   private lead = new THREE.Vector3();
   private desired = new THREE.Vector3();
+  private bossView = new THREE.Vector3();
   private initialized = false;
   /** Wheel zoom target (1 = default distance) and the smoothed value in use. */
   zoom = 1;
@@ -69,6 +72,42 @@ export class CameraRig {
     this.team.x = x;
     this.team.z = z;
     this.team.zoom = zoom;
+  }
+
+  /** Bias the director's fresh team frame before scripted overrides. Leave
+   * the wheel, FOV and zoom alone. The low edge is nearer than the far one. */
+  frameBoss(dx: number, dz: number, radius: number, lead: THREE.Vector3): void {
+    if (!this.dynamic || this.killT >= 0) return;
+    const t = cameraTuning;
+    const half = t.distance * Math.tan(THREE.MathUtils.degToRad(t.fov / 2)) * this.zoom * this.team.zoom;
+    const wide = half * Math.max(16 / 9, this.camera.aspect);
+    const margin = radius + t.bossMargin;
+    const x = dx - this.team.x - lead.x, z = dz - this.team.z - lead.z;
+    const nx = Math.max(0, Math.abs(x) - Math.max(2, wide * .82 - margin));
+    const nz = Math.max(0, Math.abs(z) - Math.max(2, half * (z > 0 ? .98 : 1.12) - margin));
+    // Clamp the combined offset so a distant teammate and a boss on the
+    // same side cannot push the local hero off the opposite edge.
+    const limitX = Math.max(Math.abs(this.team.x), wide * t.bossLean);
+    const limitZ = Math.max(Math.abs(this.team.z), half * t.bossLean);
+    this.team.x = THREE.MathUtils.clamp(this.team.x + Math.sign(x) * nx, -limitX, limitX);
+    this.team.z = THREE.MathUtils.clamp(this.team.z + Math.sign(z) * nz, -limitZ, limitZ);
+  }
+
+  /** Close Call orbits back to the hero after update(). Slide in camera
+   * space just enough to keep the boss inside the live letterboxed view. */
+  frameCloseCall(x: number, z: number, radius: number): void {
+    if (!this.dynamic || this.killT >= 0) return;
+    const cam = this.camera;
+    cam.updateMatrixWorld();
+    const p = this.bossView.set(x, radius * 1.16, z).applyMatrix4(cam.matrixWorldInverse);
+    if (p.z >= 0) return;
+    const width = -p.z / cam.projectionMatrix.elements[0];
+    const height = -p.z / cam.projectionMatrix.elements[5];
+    const limitX = Math.max(0, width * .80 - 1.55 * radius);
+    const limitY = Math.max(0, height * .63 - 1.55 * radius);
+    cam.translateX(Math.sign(p.x) * THREE.MathUtils.clamp(Math.abs(p.x) - limitX, 0, width * .54));
+    cam.translateY(Math.sign(p.y) * THREE.MathUtils.clamp(Math.abs(p.y) - limitY, 0, height * .29));
+    cam.updateMatrixWorld();
   }
 
   /** Boss kill: swing to (x, z), zoom in, hold through the slow motion, then come back. */

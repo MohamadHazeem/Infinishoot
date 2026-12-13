@@ -135,7 +135,9 @@ vec3 pick(vec2 uv, vec2 o) {
   float soft = clamp(b - uThreshold + uKnee, 0.0, 2.0 * uKnee);
   soft = soft * soft / (4.0 * uKnee + 1e-4);
   float w = max(soft, b - uThreshold) / max(b, 1e-4);
-  return c * w;
+  // A stack of additive impact stars can be many stops brighter than
+  // a single hit. Roll off the spill while preserving the hot core.
+  return c * (w / (1. + .36 * max(0., b - 1.)));
 }
 `;
 
@@ -183,6 +185,7 @@ uniform sampler2D tBloom;
 uniform float uBits;
 uniform float uAO;
 uniform float uFocus;
+uniform vec2 uBackdrop;
 uniform float uAA;
 uniform float uExposure;
 uniform float uDither;
@@ -312,9 +315,12 @@ void main() {
   vec4 src = texture(tScene, uv);
   vec3 col = src.rgb;
   if (uAA > 0.0) col = antialias(uv, col);
-  if (uFocus > 0.0 && abs(uv.y - 0.5) > 0.30) {
-    float edge = smoothstep(0.30, 0.50, abs(uv.y - 0.5));
-    float coc = smoothstep(0.06, 0.22, abs(1.0 - uFocus * gfxInvDepth(uv)));
+  // The horizon is transparent and leaves the floor depth intact. Reject
+  // nearer silhouettes against it, and leave the entire foreground sharp.
+  if (uFocus > 0.0 && uv.y > uBackdrop.x) {
+    float edge = smoothstep(uBackdrop.x, 1., uv.y);
+    float floorZ = 1. - (2. * uv.y - 1.) * uBackdrop.y;
+    float coc = 1. - smoothstep(.001, .012, uFocus * gfxInvDepth(uv) - floorZ);
     float k = edge * coc * (1.0 - clamp(src.a, 0.0, 1.0));
     vec2 d = vec2(1.0 / uAspect, 1.0) * (0.00065 + k * 0.0017);
     vec2 e = vec2(d.x, -d.y);

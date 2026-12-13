@@ -8,7 +8,7 @@ import { renderQuality } from './quality';
  * Its depth rises from just above the ground to the tips of distant grass.
  * Actors, props and shots occlude it, and later transparent warnings still
  * see the original depth. Neither the aim ray nor world coordinates bend. */
-export const horizonTuning = { fraction: 0.08, haze: 0.22, elevation: 0.085 };
+export const horizonTuning = { fraction: 0.08, haze: 0.12, elevation: 0.085 };
 
 const vertex = /* glsl */ `
 uniform vec4 uLens;
@@ -109,9 +109,9 @@ void main() {
   col = mix(col, water, sea);
   // A broken low cloud bank softens the transition into the playable island.
   float mist = smoothstep(0.0,0.05, -y + 0.038 * (bank - 0.52));
-  col = mix(col, uHorizon, mist * 0.85);
+  col = mix(col, uHorizon, mist * 0.5);
   float coverage = smoothstep(-uWeather.z, -0.006, y + 0.058 * (bank - 0.52));
-  coverage *= smoothstep(0.78, 0.84, vScreen.y);
+  coverage *= smoothstep(1. - uVista.y - uWeather.z, 1. - uVista.y, vScreen.y);
   outColor = vec4(col, coverage);
 }
 `;

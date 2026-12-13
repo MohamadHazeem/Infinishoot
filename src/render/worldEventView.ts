@@ -36,7 +36,7 @@ import { paint } from './geometry';
  *   flower: stem, bud, petals that open and droop, a glowing healing ring
  *   volcano: a cone at the shore, lava bombs arcing in, glowing puddles
  *   Night Raid: lamp posts with light pools, searchlight towers and their beams,
- *     intel caches with light columns, and ? / ! / closed-eye markers over enemies
+ *     intel caches with light columns, and ? / watchful eye / closed-eye markers over enemies
  */
 
 const DARK = '#1a1c2c';
@@ -58,7 +58,7 @@ function pixelTex(size: number, draw: (ctx: CanvasRenderingContext2D, s: number,
   return makeTexture(size, draw, seed);
 }
 
-/** The ? ! and closed-eye markers (16 px). */
+/** The question, watchful eye and closed-eye markers (16 px). */
 function markerTex(kind: 0 | 1 | 2): THREE.CanvasTexture {
   return pixelTex(16, (ctx) => {
     const px = (x: number, y: number, c: string, w = 1, h = 1) => {
@@ -85,11 +85,18 @@ function markerTex(kind: 0 | 1 | 2): THREE.CanvasTexture {
       px(7, 7, '#ffcd75', 3, 2);
       px(7, 12, '#ffcd75', 2, 2);
     } else {
-      px(5, 0, DARK, 6, 11);
-      px(5, 11, DARK, 6, 5);
-      px(6, 1, '#ff4d5e', 4, 9);
-      px(6, 12, '#ff4d5e', 4, 3);
-      px(6, 1, '#ffcd75', 1, 6);
+      // A wide amber eye with a catchlight and three raised lashes.
+      for (let x = 0; x < 16; x++) {
+        const h = Math.round(5 - .077 * (x - 7.5) ** 2);
+        px(x, 9 - h, DARK, 1, 2 * h + 1);
+        if (h >= 2) px(x, 11 - h, '#ffcd54', 1, 2 * h - 3);
+      }
+      px(5, 7, DARK, 6, 5);
+      px(6, 6, DARK, 4, 7);
+      px(6, 7, '#fff9d5', 2, 2);
+      px(7, 0, '#ffcd54', 2, 3);
+      px(2, 2, '#ffcd54', 2, 2);
+      px(12, 2, '#ffcd54', 2, 2);
     }
   }, 3 + kind);
 }
@@ -166,6 +173,9 @@ export class WorldEventView {
   private crates: Pool;
   private columns: Pool;
   private marks: Pool[];
+  private markerXY = new Float32Array(96 * 2);
+  private markerPoint = new THREE.Vector3();
+  private heroPoint = new THREE.Vector3();
   private all: Pool[];
   private time = 0;
   private fxT = 0;
@@ -770,14 +780,30 @@ export class WorldEventView {
       this.columns.add(c.x, 0, c.z, 1, 1, 1);
     });
     if (!st.active) return;
-    // Markers over enemies near this machine's hero: closed eye (unaware), ? (suspicious), ! (hunting).
+    // Markers over enemies near this machine's hero: closed eye (unaware), ? (suspicious), open eye (hunting).
     const me = g.hero.player;
-    const q = this.tq.copy(g.cam.camera.quaternion);
+    const camera = g.cam.camera;
+    const q = this.tq.copy(camera.quaternion);
+    const hero = this.heroPoint.set(me.x, 1.25, me.z).applyMatrix4(camera.matrixWorldInverse);
+    const scale = -hero.z;
+    let used = 0;
     const mark = (e: { x: number; z: number; radius: number; def: { hidden?: boolean } }, s: 0 | 1 | 2) => {
       const d = Math.abs(e.x - me.x) + Math.abs(e.z - me.z);
       if (e.def.hidden || d > (s === 0 ? 14 : 30)) return;
-      const bounce = s === 2 ? Math.abs(Math.sin(this.time * 9)) * 0.25 : 0;
-      this.marks[s].add(e.x, 1.6 + e.radius * 1.4 + bounce, e.z, 1, 1, 1, q);
+      // Compare in camera-facing metres at hero depth. One glyph can
+      // represent a tight knot of hunters without obscuring the hero.
+      const y = 1.85 + e.radius * 1.4;
+      const p = this.markerPoint.set(e.x, y, e.z).applyMatrix4(camera.matrixWorldInverse);
+      if (p.z >= 0 || used >= this.markerXY.length) return;
+      const x = -p.x * scale / p.z, v = -p.y * scale / p.z;
+      if (Math.abs(x - hero.x) < 1.42 && Math.abs(v - hero.y) < 1.68) return;
+      for (let i = 0; i < used; i += 2) {
+        if (Math.abs(x - this.markerXY[i]) < .94 && Math.abs(v - this.markerXY[i+1]) < .84) return;
+      }
+      this.markerXY[used++] = x;
+      this.markerXY[used++] = v;
+      const bounce = s === 2 ? Math.abs(Math.sin(this.time * 5)) * .08 : 0;
+      this.marks[s].add(e.x, y + bounce, e.z, .82, .82, 1, q);
     };
     if (g.role === 'client') {
       for (const [uid, e] of g.netEnemies) if (e.active) mark(e, awareOf(g, st, e, uid));
