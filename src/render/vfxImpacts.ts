@@ -7,13 +7,33 @@ import { renderQuality } from './quality';
 import type { NoiseGovernor } from './noiseGovernor';
 import { cluster } from './lightCluster';
 
-export const impactTuning = { capacity: 48, blastTime: 0.43, finisherTime: 0.74, peakRadius: 3.6 };
+// Inputs are authored display colours. Only modify our own working copy:
+// a hero skin may have supplied a cached colour shared by several shooters.
+export function friendlyTint(c: THREE.Color): THREE.Color {
+  if (c.r > 0.72 && c.b > 0.6 && c.g < 0.55 && c.b - c.g > 0.16) c.setRGB(c.r, 0.57, 0.16);
+  return c;
+}
+
+export const impactTuning = {
+  capacity: 48,
+  blastTime: 0.43,
+  salvoTime: 0.57,
+  salvoRadius: 1.95,
+  finisherTime: 0.74,
+  peakRadius: 3.6,
+};
 
 export function blastRadius(o: BurstOptions): number {
   // Smoke also travels with spent shells and quiet dust. Only hot bursts
   // have a fast launch AND sparks or shattered casing.
   if (!o.smoke || o.speed[1] < 6 || !(o.sparks || o.debris)) return 0;
-  return Math.min(impactTuning.peakRadius, 0.62 + 0.17 * o.smoke + o.size[1] * 0.85);
+  const size = 0.62 + 0.17 * o.smoke + o.size[1] * 0.85;
+  // Standard missile bursts already carry orange, smoke and sparks on the bus.
+  const missile = o.color === '#ff7a2f' && o.sparks && o.smoke >= 2;
+  return Math.min(
+    impactTuning.peakRadius,
+    missile ? Math.max(size, impactTuning.salvoRadius) : size,
+  );
 }
 
 type Beat =
@@ -90,7 +110,10 @@ export class ImpactView {
     if (this.noise.calm && kind !== 'blast') return;
     const limit = Math.min(this.slots.length, this.noise.impactLimit(renderQuality.level));
     if (this.count >= limit && !major) return;
-    if (!major && !this.noise.take('impacts')) return;
+    // Give the salvo a core even when the preceding ring and hit stars
+    // spent the last impact credit. The live cap and shot pressure still apply.
+    const salvo = kind === 'blast' && size >= impactTuning.salvoRadius;
+    if (!major && !salvo && !this.noise.take('impacts')) return;
     // A boss finisher should stay visible if the crowd cap falls mid-blast.
     const slot = this.count >= limit ? 0 : this.count++;
     const s = this.slots[slot];
@@ -106,8 +129,7 @@ export class ImpactView {
     s.age = 0;
     s.life = life;
     s.angle = Math.round(x * 10) * 0.13 + Math.round(z * 10) * 0.47;
-    s.color.set(color);
-    if (s.color.r > 0.72 && s.color.b > 0.7 && s.color.g < 0.45) s.color.b = 0.25;
+    friendlyTint(s.color.set(color));
   }
 
   clear() {
@@ -193,6 +215,11 @@ export class ImpactView {
         const sc = size * (1 - 0.6 * (1 - k) ** 5);
         const rise = y + size * (0.12 + 0.44 * k);
         const fade = a * Math.min(1, (1 - k) * 4);
+        if (detail && size >= impactTuning.salvoRadius) {
+          // Hot lip around the cooling central cavity.
+          glow.push(x, rise, z, sc * 1.62, 1, 0.48, 0.06, fade * 0.74, angle, Cell.Crown);
+          glow.push(x, rise, z, sc * 1.6, 1, 0.75, 0.27, fade * (1 - k), 0, Cell.Halo);
+        }
         ink.push(x, rise, z, sc * 2.13, 1, 0.89, 0.83, fade, angle, fireFrame(k));
         if (!noise.calm) {
           glow.push(x, rise, z, sc * 3.5, 1, 0.25, 0.025, a * (1 - k) * 0.32, 0, Cell.Halo);

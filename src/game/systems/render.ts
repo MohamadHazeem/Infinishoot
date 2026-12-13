@@ -41,6 +41,7 @@ import { attractLead } from './attract';
 import { applyTimeOfDay } from '../../render/biomeLook';
 import { retroGlobals } from '../../render/retroMaterial';
 import { BULLET_Y } from '../bullets';
+import { timeState } from './time';
 import { cameraTuning } from '../cameraRig';
 import { Hero } from '../hero';
 import { type Player } from '../player';
@@ -301,6 +302,10 @@ export function render(this: Game, alpha: number, frameDt: number): void {
   this.renderBossFight(frameDt, frozen || this.paused);
   this.juice.shakeOffset(this.shake);
   this.cameraDirector();
+  const subject = client ? this.netBoss && this.enemies.list.find(e => e.active && e.def.boss) : this.boss;
+  const frameBoss = this.isCombatMode && !this.bossIntro.active && subject?.active && subject.hp > 0 &&
+    subject.def.behavior !== 'titan' && subject.def.id !== 'architect';
+  if (frameBoss) this.cam.frameBoss(subject.x - this.playerPos.x, subject.z - this.playerPos.z, subject.radius, this.lead);
   bossCamera.call(this); // the Titan and the duel ring pull the camera back (systems/bossLane.ts)
   this.mpFrame(frameDt); // Versus command view and local co-op team camera, their HUDs (systems/mp.ts)
   pvp2Frame(this, frameDt); // PvP ring, team rings, round HUD, scoreboard, spectator camera (systems/pvp2.ts)
@@ -309,6 +314,7 @@ export function render(this: Game, alpha: number, frameDt: number): void {
   renderArchitect(this); // ultboss: floating arena and camera framing
   this.cam.update(this.playerPos, this.lead, frameDt, this.shake);
   this.renderTime(frameDt); // time lane: cinematic camera beats and its HUD (systems/time.ts)
+  if (frameBoss && timeState(this).view?.kind === 'bt') this.cam.frameCloseCall(subject.x, subject.z, subject.radius);
 
   if (inMenu || p.dead) this.reticle.style.display = 'none';
   else if (input.device === 'pad') {

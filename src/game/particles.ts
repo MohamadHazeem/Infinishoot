@@ -1,4 +1,4 @@
-import { blastRadius, impactTuning } from '../render/vfxImpacts';
+import { blastRadius, friendlyTint, impactTuning } from '../render/vfxImpacts';
 import { noiseFor, type NoiseGovernor } from '../render/noiseGovernor';
 import * as THREE from 'three';
 import { particleLod } from '../render/lod';
@@ -102,7 +102,7 @@ export function materialHit(
 
 /** Quality knobs for the world effects (low preset thins them out). */
 export const worldFxTuning = {
-  smokeLife: [1.4, 2.4] as [number, number],
+  smokeLife: [0.86, 1.55] as [number, number],
   smokeRise: 1.1,
   dustLife: [0.45, 0.85] as [number, number],
   sparkGravity: 24,
@@ -142,8 +142,8 @@ export class SoftFx {
         -0.15,
         1.5,
         ParticleKind.Smoke,
-        this.color.set(k % 3 === 0 ? '#77778d' : color),
-        0.30,
+        this.color.set(k % 3 === 0 ? '#b3b2c2' : color),
+        0.14,
       );
     }
   }
@@ -259,7 +259,8 @@ export class Particles {
     }
     const radius = blastRadius(o);
     if (radius) fxFor(this.scene)?.impact.add('blast', x, y, z, radius, o.color,
-      radius >= 3 ? impactTuning.finisherTime : impactTuning.blastTime);
+      radius >= 3 ? impactTuning.finisherTime :
+        radius >= impactTuning.salvoRadius ? impactTuning.salvoTime : impactTuning.blastTime);
     if (renderQuality.worldEffects && (o.smoke || o.debris || o.sparks || o.dust))
       this.extras(x, y, z, o, rand);
     this.c1.set(o.color);
@@ -300,7 +301,7 @@ export class Particles {
         o.drag ?? 3,
         kind,
         this.tint,
-        exhaust ? 0.24 : 1,
+        exhaust ? 0.16 : 1,
       );
     }
   }
@@ -313,7 +314,8 @@ export class Particles {
     );
     if (o.smoke) {
       // Ring + the original debris + a narrower smoke column make the blast silhouette legible.
-      if (!this.noise.calm) fxFor(this.scene)?.ring(x, z, size * 0.72, 3.6, o.color2 ?? o.color, 0.32);
+      if (!this.noise.calm) fxFor(this.scene)?.ring(x, z, size * 0.72, 3.6,
+        friendlyTint(this.tint.set(o.color2 ?? o.color)), 0.32);
       if (!o.debris)
         this.debris.spawn(
           x,
@@ -326,7 +328,7 @@ export class Particles {
           4,
           rand,
         );
-      this.soft.smoke(x, Math.max(0.3, y), z, o.smoke, size, rand, '#494058');
+      this.soft.smoke(x, Math.max(0.3, y), z, o.smoke, size, rand, '#827990');
       const r = o.scorch ?? size * 0.9;
       if (r > 0) this.decals.scorch(x, z, r, rand);
     }
