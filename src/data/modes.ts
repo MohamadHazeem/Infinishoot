@@ -76,6 +76,16 @@ export function today(epoch = Date.now()): string {
   return new Date(epoch).toISOString().slice(0, 10);
 }
 
+/** The board always uses the UTC key. Omit the date while it is tomorrow locally. */
+export function dailyRotation(epoch = Date.now()) {
+  const now = new Date(epoch);
+  const day = today(epoch);
+  const localDay = today(epoch - now.getTimezoneOffset() * 60000);
+  const minutes = 1440 - now.getUTCHours() * 60 - now.getUTCMinutes();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return { day, showDate: day <= localDay, remaining: `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}` };
+}
+
 /** The same seed for everyone on a given day. */
 export function dailySeed(date = today()): number {
   let h = 2166136261;

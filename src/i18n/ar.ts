@@ -1399,6 +1399,7 @@ export const ar = {
   "text.life_speed_hit_bb517b": "صحة ⟪3⟫ · سرعة ⟪4⟫ · ضرر ⟪5⟫ · ⟪6⟫",
   "text.unlock_7428ec": "شرط الفتح: ⟪0⟫",
   "text.locked_500851": "مقفل: ⟪0⟫",
+  "daily.reset": "⁦⟪date⟫ UTC⁩ · تحدٍّ يومي جديد بعد ⁦⟪time⟫⁩ · ⟪result⟫",
   "text.today_s_seed_14ffdd": "خريطة اليوم (⟪0⟫). ⟪1⟫",
   "text.no_run_yet_today_c5e6b0": "لم تلعب اليوم بعد",
   "text.your_best_today_ee925f": "أفضل نتيجة اليوم: ⟪0⟫",

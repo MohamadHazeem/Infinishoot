@@ -66,7 +66,13 @@ export function chatCommand(line: string, channel: string) {
 }
 
 export class StreamMode {
-  settings = streamSettings();
+  private preferences = streamSettings();
+  // Ranked eligibility reads settings.enabled inside simulation callbacks.
+  // Keep the tape's view separate from the player's editable preferences.
+  replaySettings: StreamSettings | null = null;
+  get settings(): StreamSettings {
+    return this.replaySettings ?? this.preferences;
+  }
   ballot = new ChatBallot();
   status: 'off' | 'joining' | 'live' | 'retry' = 'off';
   help = 0;
@@ -88,9 +94,10 @@ export class StreamMode {
   private nextHelp = 0;
   constructor(private connect = () => new WebSocket('wss://irc-ws.chat.twitch.tv:443')) {}
   configure(raw: StreamSettings): void {
+    if (this.replaySettings) return;
     this.reset();
-    this.settings = streamSettings(raw);
-    saveJson(store, this.settings);
+    this.preferences = streamSettings(raw);
+    saveJson(store, this.preferences);
   }
   reset(): void {
     this.close();

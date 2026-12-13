@@ -1794,6 +1794,7 @@ export const ptBR = {
   "text.life_speed_hit_bb517b": "VIDA ⟪3⟫ · VELOCIDADE ⟪4⟫ · ATINGIR ⟪5⟫ · ⟪6⟫",
   "text.unlock_7428ec": "Desbloquear: ⟪0⟫",
   "text.locked_500851": "TRAVADO: ⟪0⟫",
+  "daily.reset": "⟪date⟫ UTC · NOVO DESAFIO DIÁRIO EM ⟪time⟫ · ⟪result⟫",
   "text.today_s_seed_14ffdd": "SEED DE HOJE (⟪0⟫). ⟪1⟫",
   "text.no_run_yet_today_c5e6b0": "SEM PARTIDA HOJE AINDA",
   "text.your_best_today_ee925f": "SEU MELHOR HOJE: ⟪0⟫",

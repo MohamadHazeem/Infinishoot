@@ -32,6 +32,7 @@ import type { Game, LobbyEntry, Mode } from '../game';
 import { xpForLevel } from '../game';
 import type { Hero } from '../hero';
 import { NetClient, NetHost, migrationCode } from '../../net/peer';
+import { ByteReader, ByteWriter } from '../../net/bytes';
 import { MIG_VERSION, applyPrims, baseCode, electHost, hostmigTuning, knownEnemy, packMigEnemies, packMigPickups, prims, unpackMigEnemies, unpackMigPickups, type Prims } from '../../net/migration';
 import { exportBuild, applyBuild, type HeroBuild } from '../pvp';
 import { coopState } from './coop2';
@@ -130,6 +131,8 @@ export interface MigSnapshot {
   ch: [number, number, number, number][];
   heroes: MigHero[];
   en: ArrayBuffer;
+  /** Optional for older hosts. Run spawn count, then one ordinal per packed enemy. */
+  order?: ArrayBuffer;
   pk: ArrayBuffer;
 }
 
@@ -284,6 +287,8 @@ function buildSig(g: Game): number {
   return n;
 }
 
+const order = new ByteWriter();
+
 /** The host's migration snapshot. */
 export function buildMig(g: Game, s = hostmigState(g), leaving = false): MigSnapshot {
   // Connected players, in join order. A closing tab tears its connections down around its goodbye:
@@ -302,6 +307,10 @@ export function buildMig(g: Game, s = hostmigState(g), leaving = false): MigSnap
     if (typeof v === 'number' || typeof v === 'boolean') run[k] = v;
   }
   const r2 = (v: number) => Math.round(v * 100) / 100;
+  // Match packMigEnemies' row order without changing its v1 binary layout.
+  order.reset();
+  order.uv(g.enemies.spawned);
+  for (const e of g.enemies.list) if (e.active && !e.def.hidden) order.uv(e.ordinal);
   return {
     t: 'mig',
     v: MIG_VERSION,
@@ -325,6 +334,7 @@ export function buildMig(g: Game, s = hostmigState(g), leaving = false): MigSnap
     ch: g.chests.list.map((c) => [r2(c.x), r2(c.z), r2(c.facing), r2(c.openT)]),
     heroes: g.heroes.map((h) => migHero(g, h, cs.pids[h.index] ?? '')),
     en: packMigEnemies(g.enemies.list, g.boss, g.bossField.mini),
+    order: order.bytes(),
     pk: packMigPickups(g.pickups),
   };
 }
@@ -650,9 +660,14 @@ export function restoreRun(g: Game, m: MigSnapshot): void {
   g.bossField.mini = null;
   g.slowMoT = 0;
   g.introLeft = 0;
+  const order = m.order ? new ByteReader(m.order) : null;
+  const spawned = order?.uv();
+  g.enemies.spawned = 0;
   for (const r of unpackMigEnemies(m.en)) {
+    const ordinal = order?.uv(); // Consume the row even for an unknown definition.
     if (!knownEnemy(r.id)) continue;
     const e = g.enemies.spawn(ENEMIES[r.id], r.x, r.z, { instant: true, elite: r.elite, eliteMod: r.mod ?? undefined });
+    if (ordinal !== undefined) e.ordinal = ordinal;
     e.maxHp = r.maxHp;
     e.hp = Math.min(r.maxHp, r.hp);
     e.speedMul = r.speedMul;
@@ -664,6 +679,7 @@ export function restoreRun(g: Game, m: MigSnapshot): void {
     if (r.role === 1) g.boss = e;
     else if (r.role === 2) g.bossField.mini = e;
   }
+  if (spawned !== undefined) g.enemies.spawned = spawned;
   g.pickups.clear();
   for (const p of unpackMigPickups(m.pk)) g.pickups.spawn(p.type as Parameters<typeof g.pickups.spawn>[0], p.x, p.z, p.value);
   if (Array.isArray(m.ch)) {

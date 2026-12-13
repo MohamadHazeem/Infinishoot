@@ -1794,6 +1794,7 @@ export const de = {
   "text.life_speed_hit_bb517b": "LEBEN ⟪3⟫ · TEMPO ⟪4⟫ · SCHADEN ⟪5⟫ · ⟪6⟫",
   "text.unlock_7428ec": "Frei durch: ⟪0⟫",
   "text.locked_500851": "GESPERRT: ⟪0⟫",
+  "daily.reset": "⟪date⟫ UTC · NEUE TAGESAUFGABE IN ⟪time⟫ · ⟪result⟫",
   "text.today_s_seed_14ffdd": "HEUTIGER SEED (⟪0⟫). ⟪1⟫",
   "text.no_run_yet_today_c5e6b0": "HEUTE NOCH KEIN RUN",
   "text.your_best_today_ee925f": "DEIN TAGESREKORD: ⟪0⟫",

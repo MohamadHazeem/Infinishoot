@@ -102,6 +102,7 @@ export class BossMaker {
   active: Slot | null = null;
   private rotation: BoardRow[] = [];
   private rotationWeek = -1;
+  private fixedRotation = false;
   private runWeek = -1;
   runCodes: string[] = [];
   private testing = false;
@@ -124,6 +125,7 @@ export class BossMaker {
   // rotation even if the device is offline or its local library has changed.
   freezeRotation(date: Date, codes?: string[]): void {
     this.runWeek = weekIndex(date.getTime());
+    this.fixedRotation = Array.isArray(codes);
     this.runCodes = Array.isArray(codes) ? codes.slice(0, 12).filter(code => !!decodeBoss(code))
       : this.rotationWeek === this.runWeek && this.rotation.length
         ? this.rotation.map(r => r.code) : localDesigns();
@@ -138,7 +140,6 @@ export class BossMaker {
         this.rotationWeek = week;
       }).catch(() => {}); // Keep the offline library available.
     };
-    refresh();
     const reset = () => {
       this.offer = this.active = null;
       this.testing = false;
@@ -153,7 +154,8 @@ export class BossMaker {
     g.routeReset = () => {
       reset();
       resetRoute();
-      if (g.runMode === 'standard') refresh();
+      if (!this.fixedRotation && g.authority && g.route.on && g.runMode === 'standard' &&
+          !customArenaActive(g) && !trialActive(g)) refresh();
     };
     const begin = g.routeBeginVote.bind(g);
     g.routeBeginVote = () => {

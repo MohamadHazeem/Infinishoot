@@ -51,12 +51,6 @@ async function sample(seed, difficulty, seconds) {
   const { installReplay } = await import('../src/game/systems/ci2.ts');
   installReplay(game);
   installBot(game, input);
-  // Clock-dependent combat (e.g. music beats) should see simulation time.
-  // Keep the real clock for the runner's CPU measurements outside update.
-  Object.defineProperty(window.performance, 'now', {
-    configurable: true,
-    value: performance.now.bind(performance),
-  });
   const update = game.update;
   game.update = function (dt) {
     simTimers.advance(dt * 1000);

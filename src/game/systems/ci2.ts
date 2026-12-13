@@ -1,5 +1,6 @@
 /** Run recorder: boundary events only; never records client snapshots or sends network traffic. */
 import type { Game } from '../game';
+import type { StreamSettings } from '../streamMode';
 import { cheats } from '../game';
 import { settings, applySettings } from '../settings';
 import { save } from '../save';
@@ -75,7 +76,7 @@ async function keepReplay(key: string, r: ReplayFile): Promise<void> { saveJson(
 export const FIXTURE_DATE = Date.UTC(2026, 11, 1);
 
 export function fixtureDate(q: URLSearchParams): number | undefined {
-  return q.has('seed') || q.has('test') || q.has('ci2') ? FIXTURE_DATE : undefined;
+  return q.has('test') || q.has('ci2') ? FIXTURE_DATE : undefined;
 }
 
 export function installReplay(g: Game): void {
@@ -86,6 +87,7 @@ export function installReplay(g: Game): void {
   let tape = new Tape(), strings: string[] = [], ids = new Map<string, number>();
   let header: Record<string, any> | null = null, steps = 0, depth = 0, clock = 0, event = 0;
   let playing = false, cursor = 0, done = false, failed = '', crash = '';
+  let replayStream: StreamSettings | null = null;
   let terminalHash: number | undefined;
   let checks: Record<number, string> = {};
   const pending = loadJson<string | null>('replay.watch', null);
@@ -150,8 +152,12 @@ export function installReplay(g: Game): void {
     globalThis.Date = SimDate as DateConstructor;
     // Only synchronous game callbacks see the simulation clock; browser timers and profiling keep wall time.
     performance.now = now;
+    if (playing) g.stream.replaySettings = replayStream;
     depth++;
-    try { return fn(); } finally { depth--; Math.random = old; performance.now = oldNow; globalThis.Date = oldDate; }
+    try { return fn(); } finally {
+      if (--depth === 0 && playing) g.stream.replaySettings = null;
+      Math.random = old; performance.now = oldNow; globalThis.Date = oldDate;
+    }
   };
   let stepDt = 0, renderAlpha = 1, renderDt = 0;
   const step = () => rawUpdate(stepDt);
@@ -223,7 +229,7 @@ export function installReplay(g: Game): void {
       : g.runMode === 'abyss' ? dailySeed('abyss:' + isoWeek(new Date(date)))
       : fixed?.seed ?? (q.has('seed') ? Number(q.get('seed')) : g.runMode === 'daily' ? dailySeed(today(date)) : randomSeed());
     keys = [...new Set([...KEYS, ...Object.values(binds).flat().filter(Boolean)])];
-    header = { seed, randomSeed: seed, keys, firstten: scalars(g.firstten), settings: clone(settings), save: clone(save), binds: clone(binds), cheats: clone(cheats), mode: g.runMode, role: g.role, lobby: clone(g.lobby), lobbyKind: g.lobbyKind, origin: fixture ? 0 : performance.now(), stepN: g.stepN, date, timezone: 'UTC', query: location.search, difficulty: fixed?.difficulty ?? g.pickDifficulty().id,
+    header = { seed, randomSeed: seed, keys, firstten: scalars(g.firstten), settings: clone(settings), save: clone(save), binds: clone(binds), cheats: clone(cheats), mode: g.runMode, role: g.role, lobby: clone(g.lobby), lobbyKind: g.lobbyKind, origin: fixture ? 0 : performance.now(), stepN: g.stepN, date, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, query: location.search, difficulty: fixed?.difficulty ?? g.pickDifficulty().id,
       heroes: g.heroes.map(h => ({ name: h.name, unlocked: h.unlocked, peerId: h.peerId, skin: h.skin.id, pet: h.pet, hero: h.heroDef.id, aim: [h.player.aim.x, h.player.aim.z, Number.isFinite(h.player.aimDist) ? h.player.aimDist : -1], look: h.player.look, remote: clone(h.remote), loadout: clone(h.loadoutPick) })), camera: g.cam.camera.matrixWorld.toArray(), projection: g.cam.camera.projectionMatrix.toArray() };
     tape = new Tape(); strings = []; ids = new Map(); steps = event = clock = 0; done = false; crash = ''; terminalHash = undefined; checks = {}; random = new Rng(seed); viewRandom = new Rng(seed ^ 0x56494557); settingKey = controlState();
     resetPool();
@@ -327,16 +333,16 @@ export function installReplay(g: Game): void {
     g.lobby = clone(header.lobby ?? []); g.lobbyKind = header.lobbyKind ?? 'coop';
     g.role = header.role; g.runMode = header.mode; g.stepN = header.stepN;
     // Playback is entirely offline, including host recordings.
+    replayStream = { enabled: header.streamEnabled === true, channel: '' };
+    g.stream.playback = header.votes ?? {};
     if (g.role === 'host') g.host = { send() {}, broadcast() {}, close() {}, clientIds: header.heroes.filter((h: any) => h.peerId).map((h: any) => h.peerId), code: 'REPLAY', kick() {} } as any;
     scope(() => {
       g.setHeroes(header!.heroes.map((h: any, i: number) => { const hero = g.makeHero(i, h.name, h.unlocked, h.peerId, h.skin, h.pet, h.hero); hero.loadoutPick = h.loadout; hero.remote = h.remote ?? null; if (h.look) { hero.player.look = h.look; hero.player.setSkin(hero.skin.armor, hero.skin); } if (h.aim) { hero.player.aim.x = h.aim[0]; hero.player.aim.z = h.aim[1]; hero.player.aimDist = h.aim[2] < 0 ? Infinity : h.aim[2]; } return hero; }));
       resetPool();
       random = new Rng(header!.randomSeed ?? header!.seed);
       // Replay the host's decisions offline, independent of this device's library and chat.
-      g.stream.settings = { enabled: header!.streamEnabled === true, channel: '' };
       rawStart({ seed: header!.seed, difficulty: header!.difficulty, date: header!.date,
         season: header!.season ?? new URLSearchParams(header!.query).get('season'), bossCodes: header!.bossCodes ?? [] });
-      g.stream.playback = header!.votes ?? {};
       if (header!.initial && header!.initial !== summary(g)) throw new Error(`Initial state divergence\nExpected ${header!.initial}\nActual ${summary(g)} random=${(random as unknown as { s: number }).s}`);
       if (header!.initialRandom !== undefined && header!.initialRandom !== (random as unknown as { s: number }).s) throw new Error(`Initial random state divergence: ${header!.initialRandom} vs ${(random as unknown as { s: number }).s}`);
     });
