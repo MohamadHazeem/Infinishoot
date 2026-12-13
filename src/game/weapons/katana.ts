@@ -356,6 +356,7 @@ export class Katana extends Weapon {
       this.scene.remove(m);
       (m.material as THREE.Material).dispose();
     }
+    this.waveMesh.dispose();
     this.waveMesh.geometry.dispose();
     for (const [a, b] of this.geoCache.values()) {
       a.dispose();

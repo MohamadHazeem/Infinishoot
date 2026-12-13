@@ -9,3 +9,10 @@ import { ranked } from './ranked.js'; // race lane: RANKED season ladder (/ranke
 
 export const ROUTES = [ghostRoute, ghostsRoute, lobbies, teamboard, ranked];
 import { telemetryRoute } from './telemetry.js'; ROUTES.push(telemetryRoute);
+import { bosses } from './bosses.js'; ROUTES.push(bosses);
+import { goals } from './goals.js'; ROUTES.push(goals);
+import { hardcore } from './hardcore.js'; ROUTES.push(hardcore);
+import { speedrun } from './speedrun.js'; ROUTES.push(speedrun);
+import { replayScores } from './replayScores.js'; ROUTES.push(replayScores);
+import { abyssRoute } from './abyss.js'; ROUTES.push(abyssRoute);
+import { seasons2 } from './seasons2.js'; ROUTES.push(seasons2);

@@ -109,8 +109,12 @@ async function balance(h, update) {
     if (result.stage < 3 || result.stages.length < 2) throw new Error(`${kit}: bot failed to finish two stages`);
     if (Object.values(result.actualKit).join(',') !== kit) throw new Error(`${kit}: loadout was substituted`);
   }
-  const path = 'tests/visual/balance.json';
-  if (update) { mkdirSync('tests/visual', { recursive: true }); writeFileSync(path, JSON.stringify({ tolerance: 0.25, runs: actual }, null, 2) + '\n'); return; }
+  // The bot's numbers drift a little between Linux (CI) and macOS, so Linux keeps its own baseline (like scripts/visual.mjs).
+  const dir = process.platform === 'linux' ? 'tests/visual/linux' : 'tests/visual';
+  const path = `${dir}/balance.json`;
+  mkdirSync('shots', { recursive: true }); writeFileSync('shots/ci2-balance.json', JSON.stringify(actual, null, 2));
+  if (update) { mkdirSync(dir, { recursive: true }); writeFileSync(path, JSON.stringify({ tolerance: 0.25, runs: actual }, null, 2) + '\n'); return; }
+  if (!existsSync(path)) throw new Error(`Balance: missing baseline ${path} (this run's numbers are in shots/ci2-balance.json)`);
   const baseline = JSON.parse(readFileSync(path, 'utf8'));
   const failures = [];
   for (const [kit, run] of Object.entries(actual)) for (let stage = 0; stage < 2; stage++) {
@@ -119,7 +123,6 @@ async function balance(h, update) {
       if (!Number.isFinite(a) || !Number.isFinite(b) || Math.abs(a - b) > Math.max(key === 'kills' ? 30 : 3, b * baseline.tolerance)) failures.push(`${kit} stage ${stage + 1} ${key}: ${a} vs ${b}`);
     }
   }
-  mkdirSync('shots', { recursive: true }); writeFileSync('shots/ci2-balance.json', JSON.stringify(actual, null, 2));
   if (failures.length) throw new Error('Balance regression:\n' + failures.join('\n'));
   console.log('Balance: four kits cleared two stages within 25% tolerance.');
 }

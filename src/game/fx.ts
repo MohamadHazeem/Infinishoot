@@ -1,3 +1,4 @@
+import { friendlyTint, ImpactView } from '../render/vfxImpacts';
 import { dangerLayer, fadeFriendlyMaterial, noiseFor, type NoiseGovernor } from '../render/noiseGovernor';
 import * as THREE from 'three';
 import { commit } from '../render/instancing';
@@ -66,6 +67,9 @@ const sceneFx = new WeakMap<THREE.Scene, Fx>();
 export const fxFor = (scene: THREE.Scene): Fx | undefined => sceneFx.get(scene);
 
 export class Fx {
+  readonly impact: ImpactView;
+  /** A replicated hit marks a new chain, even if star admission is exhausted. */
+  chainHit = false;
   private stars: FxPool;
   private rings: FxPool;
   private warnings: FxPool;
@@ -85,9 +89,10 @@ export class Fx {
   constructor(scene: THREE.Scene) {
     this.noise = noiseFor(scene);
     sceneFx.set(scene, this);
+    this.impact = new ImpactView(scene, this.noise);
     this.beams = makePool(scene, new THREE.CylinderGeometry(0.2, 0.5, 1, 8, 1, true).translate(0, 0.5, 0));
-    this.stars = makePool(scene, starGeometry(5, 0.42));
-    this.rings = makePool(scene, new THREE.RingGeometry(0.42, 0.5, 24).rotateX(-Math.PI / 2));
+    this.stars = makePool(scene, starGeometry(8, 0.24));
+    this.rings = makePool(scene, new THREE.RingGeometry(0.463, 0.5, 48).rotateX(-Math.PI / 2));
     this.warnings = makePool(scene, new THREE.RingGeometry(0.42, 0.5, 24).rotateX(-Math.PI / 2), true);
     this.pools = [this.stars, this.rings, this.warnings, this.beams];
     this.groundPools = [this.rings, this.warnings];
@@ -104,12 +109,15 @@ export class Fx {
     p.life[i] = life;
     p.size[i] = size;
     p.grow[i] = grow;
-    p.rot[i] = Math.random() * Math.PI;
+    p.rot[i] = (Math.round(x * 10) * 0.13 + Math.round(z * 10) * 0.47) % Math.PI;
     p.colors[i].set(color);
+    if (p !== this.warnings) friendlyTint(p.colors[i]);
   }
 
   /** Camera-facing comic star burst. */
   star(x: number, y: number, z: number, size: number, color: THREE.ColorRepresentation = '#ffffff', life = 0.12) {
+    if (color === '#fff35c' && Math.abs(size - 1.2) < .01 && Math.abs(life - .1) < .01)
+      this.chainHit = true;
     this.add(this.stars, x, y, z, size, life, color);
   }
 
@@ -120,18 +128,23 @@ export class Fx {
 
   /** A narrow rising reward column; lower quality keeps just the ground cue. */
   flourish(x: number, z: number, color: THREE.ColorRepresentation, evolution = false): void {
-    this.ring(x, z, 0.7, evolution ? 6 : 3.5, color, evolution ? 0.8 : 0.55);
+    // The bus already sends a lit ring for evolution. Keep this inner halo
+    // out of the light hook so the hero stays legible under the rising beam.
+    this.add(this.rings, x, 0.06, z, 0.7, evolution ? 0.8 : 0.55, color, evolution ? 6 : 3.5);
     if (this.noise.calm || !renderQuality.worldEffects) return;
     this.add(this.beams, x, 0.08, z, evolution ? 1.1 : 0.65, evolution ? gfx3Tuning.evolutionLife : gfx3Tuning.beamLife, color, evolution ? gfx3Tuning.evolutionHeight : gfx3Tuning.beamHeight);
     if (evolution) for (let i = 0; i < 3; i++) this.add(this.rings, x, 0.5 + i * 0.75, z, 3.2 - i * 0.5, 0.65 + i * 0.12, color, 0.25);
   }
 
   clear(): void {
+    this.chainHit = false;
+    this.impact.clear();
     this.beams.count = 0;
     this.stars.count = this.rings.count = this.warnings.count = 0;
   }
 
   update(dt: number): void {
+    this.impact.update(dt);
     for (const p of this.pools) {
       for (let i = 0; i < p.count; i++) {
         p.t[i] += dt;
@@ -152,6 +165,7 @@ export class Fx {
   }
 
   render(camera: THREE.Camera): void {
+    this.impact.render(camera);
     // Stars: pop to full size fast, then shrink while fading.
     let remaining = this.noise.impactLimit(renderQuality.level);
     for (const p of this.pools) {
@@ -167,7 +181,7 @@ export class Fx {
       const sc = st.size[i] * (k < 0.25 ? 0.5 + k * 3 : 1.25 - (k - 0.25) * 0.6);
       this.qz.setFromAxisAngle(this.zAxis, st.rot[i] + k * 0.6);
       this.q.copy(camera.quaternion).multiply(this.qz);
-      this.m4.compose(this.v.set(st.x[i], st.y[i], st.z[i]), this.q, this.s.set(sc, sc, sc));
+      this.m4.compose(this.v.set(st.x[i], st.y[i], st.z[i]), this.q, this.s.set(sc * 1.28, sc * 0.92, sc));
       st.mesh.setMatrixAt(i, this.m4);
       st.mesh.setColorAt(i, this.c.copy(st.colors[i]).multiplyScalar(1 - k * k));
     }
@@ -299,7 +313,7 @@ export class SpritePool {
       side: THREE.DoubleSide,
       blending: o.additive ? THREE.AdditiveBlending : THREE.NormalBlending,
       uniforms: {
-        uMap: { value: o.map },
+        uMap: spriteSampler(o.map),
         uFrames: { value: o.frames ?? 1 },
         uFlat: { value: o.mode === 'flat' ? 1 : 0 },
         uAdd: { value: o.additive ? 1 : 0 },
@@ -314,6 +328,7 @@ export class SpritePool {
       mat.polygonOffsetFactor = -2;
       mat.polygonOffsetUnits = -2;
     }
+    mat.forceSinglePass = true;
     this.mesh = new THREE.Mesh(this.geo, mat);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = o.renderOrder ?? 1;
@@ -380,11 +395,62 @@ export function pixelTexture(w: number, h: number, f: (x: number, y: number) => 
   return tex;
 }
 
-/** Shared sprite art (built once, on first use). */
-let spriteArt: { puff: THREE.Texture; glint: THREE.Texture; ring: THREE.Texture; marks: THREE.Texture } | null = null;
+interface SpriteArt { puff: THREE.Texture; glint: THREE.Texture; ring: THREE.Texture; marks: THREE.Texture }
+let modern: SpriteArt | undefined, retro: SpriteArt | undefined;
+const samplers = new WeakMap<THREE.Texture, THREE.IUniform<THREE.Texture>>();
 
-export function spriteTextures(): NonNullable<typeof spriteArt> {
-  if (spriteArt) return spriteArt;
+function spriteSampler(map: THREE.Texture) {
+  return samplers.get(map) ?? { value: map };
+}
+
+// Switch existing pools with LOOK, including WebGPU's cached uniform bindings.
+export function spriteTextures(): SpriteArt {
+  if (!modern || !retro) {
+    modern = softArt();
+    retro = pixelArt();
+    for (const key of Object.keys(modern) as (keyof SpriteArt)[]) {
+      const hi = modern[key], lo = retro[key];
+      hi.magFilter = hi.minFilter = THREE.LinearFilter;
+      const slot = { get value() { return retroGlobals.uRetro.value ? lo : hi; } };
+      samplers.set(hi, slot);
+      samplers.set(lo, slot);
+    }
+  }
+  return retroGlobals.uRetro.value ? retro : modern;
+}
+
+function softArt(): SpriteArt {
+  const smooth = THREE.MathUtils.smoothstep;
+  const puff = pixelTexture(64, 64, (x, y) => {
+    const u = (x - 31.5) / 32, v = (y - 31.5) / 32;
+    const a = Math.atan2(v, u);
+    const d = Math.hypot(u, v) * (1.08 + .06 * Math.cos(5 * a) + .03 * Math.sin(8 * a));
+    const light = .82 + .18 * smooth(-u - v, -.5, .7);
+    return [light, light, 1, .78 * (1 - smooth(d, .16, 1))];
+  });
+  const glint = pixelTexture(64, 64, (x, y) => {
+    const u = Math.abs(x - 31.5) / 32, v = Math.abs(y - 31.5) / 32;
+    const d = u + v + 20 * u * v;
+    const core = 1 - smooth(d, .53, .84);
+    return [.25 + .75 * core, .65 + .35 * core, 1, 1 - smooth(d, .76, 1)];
+  });
+  const ring = pixelTexture(64, 64, (x, y) =>
+    [1, 1, 1, 1 - smooth(Math.abs(Math.hypot(x - 31.5, y - 31.5) - 27), .9, 4)]);
+  const marks = pixelTexture(128, 64, (x, y) => {
+    const u = (x % 64 - 31.5) / 32, v = (y - 31.5) / 32;
+    if (x < 64) {
+      const d = Math.min(Math.hypot(u / .4, (v + .25) / .55), Math.hypot(u / .35, (v - .56) / .25));
+      return [1, 1, 1, 1 - smooth(d, .8, 1.08)];
+    }
+    const a = Math.atan2(v, u);
+    const d = Math.hypot(u, v) * (1.12 + .08 * Math.cos(5 * a) + .04 * Math.sin(13 * a));
+    const soot = .73 + .09 * Math.sin(24 * u + 12 * v) * Math.cos(19 * v);
+    return [1, 1, 1, soot * (1 - smooth(d, .22, 1))];
+  });
+  return { puff, glint, ring, marks };
+}
+
+function pixelArt(): SpriteArt {
   // Puff: a round cartoon cloud with a lit upper-left and a dithered rim.
   const puff = pixelTexture(16, 16, (x, y) => {
     const dx = (x + 0.5 - 8) / 8;
@@ -421,11 +487,11 @@ export function spriteTextures(): NonNullable<typeof spriteArt> {
     const dy = y + 0.5 - 8;
     const d = Math.hypot(dx, dy) / 8;
     const wob = 0.82 + 0.1 * Math.cos(Math.atan2(dy, dx) * 5);
-    const a = d < wob * 0.6 ? 1 : d < wob ? ((x + y) % 2 === 0 ? 0.75 : 0.45) : 0;
+    const grit = Math.sin(dx * 17 + dy * 7) * Math.cos(dy * 5);
+    const a = Math.max(0, Math.min(1, (wob - d + 0.13 * grit) * 2.4));
     return [1, 1, 1, a];
   });
-  spriteArt = { puff, glint, ring, marks };
-  return spriteArt;
+  return { puff, glint, ring, marks };
 }
 
 export type MuzzleFamily = 'ballistic' | 'spread' | 'energy' | 'explosive' | 'arc';

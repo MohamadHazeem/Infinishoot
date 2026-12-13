@@ -14,6 +14,8 @@ import { enemySlopeTilt, enemyWeightOf, evalEnemyFlinch, type FloorSampler } fro
 export const enemyAnimTuning = {
   /** Overall gait amplitude (0 = stiff). */
   gait: 1,
+  bodyScale: 1.11,
+  bossScale: 1.045,
   /** Max lean (radians) into movement / away from knockback. */
   leanMax: 0.45,
   hitWobble: 1,
@@ -35,6 +37,9 @@ export class EnemyAnim {
   leanF = 0;
   leanS = 0;
   wind = 0;
+  wound = false;
+  release = 0;
+  roarAge = 0;
   wob = 0;
   hitF = -1;
   hitS = 0;
@@ -72,7 +77,6 @@ const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 /** Fill `o` with this frame's pose for `e` drawn at (x, z). `dt` is the frame time (0 while frozen). */
 export function poseEnemy(e: Enemy, a: EnemyAnim, x: number, z: number, dt: number, time: number, o: EnemyPose, heights?: FloorSampler): void {
   o.y = o.ox = o.oz = o.pitch = o.roll = o.yaw = 0;
-  o.sx = o.sy = o.sz = 1;
   const def = e.def;
   if (a.uid !== e.uid) {
     a.uid = e.uid;
@@ -80,6 +84,8 @@ export function poseEnemy(e: Enemy, a: EnemyAnim, x: number, z: number, dt: numb
     a.rx = x;
     a.rz = z;
     a.move = a.leanF = a.leanS = a.wind = a.wob = a.slopeP = a.slopeR = 0;
+    a.release = a.roarAge = 0;
+    a.wound = false;
     a.hitF = -1;
     a.hitS = 0;
     if (a.cueUid !== e.uid) a.cueUid = -1;
@@ -101,7 +107,8 @@ export function poseEnemy(e: Enemy, a: EnemyAnim, x: number, z: number, dt: numb
   const tm = a.lastTime;
   const T = enemyAnimTuning;
   const sc = e.scale;
-  const boss = !!def.boss;
+  const boss = !!(def.boss || def.miniboss);
+  o.sx = o.sy = o.sz = boss ? T.bossScale : T.bodyScale;
 
   // Velocity from the drawn motion (works the same on hosts and clients).
   if (dt > 0) {
@@ -140,6 +147,13 @@ export function poseEnemy(e: Enemy, a: EnemyAnim, x: number, z: number, dt: numb
   }
   a.wob *= wobble;
   const winding = e.state === 'windup' && e.frozen <= 0;
+  // Catch the release even on patterns with no separate attack state.
+  // roarT is a flag on guests. Only use its edge, never the host's countdown.
+  if (dt > 0) {
+    a.release = a.wound && !winding && e.frozen <= 0 ? a.wind : a.release * wobble;
+    a.wound = winding;
+    a.roarAge = boss && e.roarT > 0 ? a.roarAge + dt : 0;
+  }
   a.wind += ((winding ? 1 : 0) - a.wind) * (winding ? windUp : recover);
 
   if (e.state === 'spawning' || e.frozen > 0) return; // frozen solid: no life in it
@@ -150,6 +164,9 @@ export function poseEnemy(e: Enemy, a: EnemyAnim, x: number, z: number, dt: numb
   a.ph += dt * Math.PI * 2 * GAIT_FREQ[g] * (g === 'pulse' || g === 'hover' || g === 'glide' ? 1 : 0.35 + 0.65 * a.move) / Math.sqrt(sc);
   const s = Math.sin(a.ph);
   const as = Math.abs(s);
+  const breathe = s * (1 - a.move) * (boss ? 0.05 : 0.029);
+  o.sy *= 1 + breathe;
+  o.sx *= 1 - 0.38 * breathe;
   switch (g) {
     case 'hop': {
       // Bouncy hops: stretch in the air, squash on landing.
@@ -165,7 +182,7 @@ export function poseEnemy(e: Enemy, a: EnemyAnim, x: number, z: number, dt: numb
       o.y += s * 0.12 * sc;
       o.sx *= 1 + Math.sin(a.ph * 2) * 0.08;
       o.roll += Math.sin(a.ph * 0.5) * 0.18;
-      o.pitch += 0.22 * m;
+      o.pitch += 0.09 * m - 0.15;
       break;
     case 'trundle':
       o.y += as * 0.035 * m * sc;
@@ -176,8 +193,8 @@ export function poseEnemy(e: Enemy, a: EnemyAnim, x: number, z: number, dt: numb
       o.roll += s * 0.1 * m;
       o.y += as * 0.08 * m * sc;
       const fall = (1 - as) ** 5 * m;
-      o.sy *= 1 - fall * 0.07;
-      o.sx *= 1 + fall * 0.05;
+      o.sy *= 1 - fall * 0.12;
+      o.sx *= 1 + fall * 0.075;
       o.pitch += 0.05 * m;
       break;
     }
@@ -217,7 +234,14 @@ export function poseEnemy(e: Enemy, a: EnemyAnim, x: number, z: number, dt: numb
   o.roll -= clamp(a.leanS * (g === 'hover' ? 0.25 : 0.1), -T.leanMax, T.leanMax) * lk;
 
   // --- Wind-ups: make the telegraph read in the body ---
-  const w = a.wind;
+  const w = a.wind * (1 - a.release);
+  if (a.release > 0.005) {
+    const snap = a.release;
+    o.pitch += (def.behavior === 'shooter' ? -0.26 : 0.24) * snap;
+    o.sy *= 1 - 0.135 * snap;
+    o.sz *= 1 + 0.09 * snap;
+    o.sx *= 1 + 0.08 * snap;
+  }
   if (w > 0.01) {
     const bh = def.behavior;
     const charge = bh === 'charger' || ((bh === 'rex' || bh === 'omega') && e.action === 'charge');
@@ -268,6 +292,19 @@ export function poseEnemy(e: Enemy, a: EnemyAnim, x: number, z: number, dt: numb
       o.sz *= 1.15;
       o.sy *= 0.92;
     } else if (bh === 'shooter' && def.shoot?.pattern === 'spiral') o.yaw += tm * 11;
+  } else if (a.roarAge > 0) {
+    // Gather low, throw the head up, then land with a short damped shudder.
+    const t = a.roarAge;
+    const coil = Math.max(0, 1 - Math.abs(t - 0.16) / 0.16);
+    const arc = Math.sin(Math.PI * clamp((t - 0.22) / 0.52, 0, 1));
+    const slam = Math.max(0, 1 - Math.abs(t - 0.76) / 0.13);
+    const squash = 0.21 * coil + 0.15 * slam - 0.14 * arc;
+    o.sy *= 1 - squash;
+    o.sx *= 1 + squash * 0.58;
+    o.sz *= 1 + squash * 0.58;
+    o.pitch += 0.21 * coil - 0.33 * arc + 0.15 * slam;
+    o.y += arc * sc * (e.phase > 1 ? 0.32 : 0.54);
+    o.yaw += (0.22 * coil - 0.16 * arc) + Math.sin(35 * t) * 0.06 * (slam + arc);
   } else if (e.state === 'recover') {
     // Dizzy wobble after an attack.
     o.roll += Math.sin(tm * 9 + e.uid) * 0.13;
@@ -327,6 +364,7 @@ interface Corpse {
   t: number;
   life: number;
   bounces: number;
+  impact: number;
   /** 0 = flung, 1 = boss (stays and shakes apart under the explosion chain). */
   kind: number;
 }
@@ -382,14 +420,15 @@ export class Corpses {
     c.vz = cz * speed;
     c.vy = boss ? 0 : T.flingUp * (heavy ? 0.65 : 1) * (0.8 + this.rand() * 0.4);
     c.yaw = facing;
-    c.axX = cz;
-    c.axZ = -cx;
+    const invAxis = 1 / Math.hypot(cx, cz);
+    c.axX = cz * invAxis;
+    c.axZ = -cx * invAxis;
     c.ang = 0;
     c.spin = boss ? 0 : T.tumble * (heavy ? 0.5 : 1) * (0.7 + this.rand() * 0.6);
     c.scale = scale;
     c.t = 0;
     c.life = boss ? 1.5 : T.corpseLife * (heavy ? 1.35 : 1);
-    c.bounces = 0;
+    c.bounces = c.impact = 0;
     c.kind = boss ? 1 : 0;
     this.list.push(c);
   }
@@ -417,6 +456,7 @@ export class Corpses {
       let oz = 0;
       let swell = 1;
       if (c.kind === 0) {
+        c.impact = Math.max(0, c.impact - 10 * dt);
         c.vy -= T.gravity * dt;
         c.x += c.vx * dt;
         c.z += c.vz * dt;
@@ -425,6 +465,7 @@ export class Corpses {
         if (c.y < 0 && c.vy < 0) {
           c.y = 0;
           if (c.bounces++ < 1) {
+            c.impact = 1;
             c.vy *= -0.32;
             c.vx *= 0.45;
             c.vz *= 0.45;
@@ -442,17 +483,18 @@ export class Corpses {
         const amp = (0.06 + 0.22 * u) * c.scale;
         ox = Math.sin(time * 67) * amp;
         oz = Math.cos(time * 59) * amp;
-        swell = 1 + 0.22 * u * u;
+        swell = 1 + 0.27 * u * u + 0.045 * Math.sin(c.t * 26);
         c.ang = Math.sin(time * 23) * 0.1 * (0.5 + u);
       }
       const end = c.life - c.t;
       const pop = (c.t < 0.08 ? 1 + (0.08 - c.t) * 3 : 1) * (end < 0.14 ? end / 0.14 : 1) * swell;
-      const sc = c.scale * pop;
+      const sc = c.scale * pop * (c.kind ? T.bossScale : T.bodyScale);
+      const stretch = c.kind ? 0 : 0.19 * Math.max(0, 1 - c.t / 0.16) - 0.22 * c.impact;
       this.axis.set(c.axX, 0, c.axZ);
       this.q.setFromAxisAngle(this.axis, c.ang);
       this.q2.setFromAxisAngle(this.up, c.yaw);
       this.q.multiply(this.q2);
-      m4.compose(this.v.set(c.x + ox, c.y, c.z + oz), this.q, this.s.set(sc, sc, sc));
+      m4.compose(this.v.set(c.x + ox, c.y, c.z + oz), this.q, this.s.set(sc * (1 - stretch * 0.5), sc * (1 + stretch), sc * (1 - stretch * 0.5)));
       if (c.t < 0.09) put(c.def, m4, 1, 1, 1, 0.9);
       else if (c.kind === 1) put(c.def, m4, 1, Math.sin(time * 30) > 0 ? 1 : 0.3, 0.3, 0.55);
       else put(c.def, m4, 0.16, 0.12, 0.22, 0.2 + 0.25 * (c.t / c.life));

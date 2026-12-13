@@ -39,5 +39,5 @@ const chargeLatches = new WeakMap<Input, ChargeLatch>();
 export function rightClickHeld(input: Input, control: boolean): boolean {
   let latch = chargeLatches.get(input);
   if (!latch) { latch = new ChargeLatch(); chargeLatches.set(input, latch); }
-  return latch.update(settings.chargeMode, input.mouseDown(2) || input.padButton(2), input.mousePressed(2) || input.padButtonPressed(2), control);
+  return latch.update(settings.chargeMode, input.mouseDown(2) || input.padButton(2) || input.actionDown('charge'), input.mousePressed(2) || input.padButtonPressed(2) || input.actionPressed('charge'), control);
 }

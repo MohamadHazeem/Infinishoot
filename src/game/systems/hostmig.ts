@@ -44,9 +44,7 @@ import { MOD_BY_ID } from '../../data/mods';
 import { DIFF_BY_ID, type DifficultyId, type ModeId } from '../../data/modes';
 import { Rng } from '../../core/rng';
 import { sfx } from '../../audio/sfx';
-import { samples } from '../../audio/samples';
-import { voiceGate } from '../../audio/announcer';
-import { caption } from '../../audio/captions';
+import { startAnnouncement } from '../../audio/announcer';
 import { t } from '../../i18n';
 import { cleanLook } from '../../data/customise';
 import type { Offer } from '../../ui/screens';
@@ -900,13 +898,7 @@ function announce(g: Game, name: string, me: boolean, solo = false, seconds = 2.
   } catch {
     // audio not started
   }
-  try {
-    const v = samples.play('vo_host_migrated', { bus: 'ui', gain: 0.85, variation: 0, limit: 1, priority: 16 });
-    if (v) voiceGate.claim(16, v.duration, () => v.stop());
-  } catch {
-    // audio not started
-  }
-  caption({ who: 'ANNOUNCER', text: t('hostmig.line'), color: '#ffcd75', kind: 'announcer' });
+  startAnnouncement('host_migrated', 16);
 }
 
 const CSS = `

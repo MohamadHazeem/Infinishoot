@@ -3,6 +3,7 @@ import type { ArchitectState } from './model';
 import { t, getLanguage, escapeHtml as esc } from '../../i18n';
 import { prompt } from '../../ui/prompts';
 import { StoryNarrator } from '../story/narrator';
+import { a11yAudio } from '../../audio/captions';
 import { settings } from '../settings';
 import { portraitCanvas, bossLook } from '../../ui/portraitArt';
 import { ENEMIES } from '../../data/enemies';
@@ -18,6 +19,8 @@ const CSS = `
 .ar-ending h2 { color:var(--cyan); font:calc(8 * var(--p)) var(--display); margin:calc(3 * var(--p)); }
 .ar-ending canvas { width:100%; max-height:40vh; object-fit:contain; image-rendering:pixelated; background:var(--navy); }
 .ar-ending p { font-size:calc(6 * var(--p)); line-height:1.3; text-align:start; }
+.ar-ending .ar-subtitle { text-align:center; background:var(--night); padding:var(--p); }
+.ar-subtitle strong { color:var(--cyan); }
 .ar-ending .ar-reward { color:var(--yellow); font-size:calc(4 * var(--p)); text-align:center; }
 .ar-ending button { margin:calc(3 * var(--p)); }
 :lang(ar) #architect-hud { line-height:1.7; } :lang(ar) .ar-ending p { line-height:1.65; font-size:calc(5 * var(--p)); }
@@ -70,6 +73,14 @@ export class ArchitectUi {
     this.language = getLanguage();
     const frame = this.frame + 1;
     this.screen.innerHTML = `<section class="ar-ending"><h1>${esc(t('architect.ending'))}</h1><h2>${esc(t(`architect.frame${frame}`))}</h2><canvas width="320" height="132"></canvas><p>${esc(t(`architect.text${frame}`))}</p><p class="ar-reward">${esc(t('architect.reward'))}</p>${frame === 3 ? `<small>${esc(t('architect.credits'))}</small><br>` : ''}<button data-nav data-architect-next>${esc(t(frame === 3 ? 'architect.results' : 'architect.next'))}</button></section>`;
+    if (a11yAudio.captions && settings.cinematics !== 'off' && frame !== 2) {
+      const subtitle = document.createElement('p');
+      subtitle.className = 'ar-subtitle';
+      const speaker = document.createElement('strong');
+      speaker.textContent = t('text.announcer_f1f991');
+      subtitle.append(speaker, ' ', t(frame === 1 ? 'story.endingVoice' : 'story.thanks'));
+      this.screen.querySelector('.ar-reward')!.before(subtitle);
+    }
     this.art(this.screen.querySelector('canvas')!);
     if (settings.cinematics !== 'off') this.narrator.cue(frame === 1 ? 'story_ending' : frame === 3 ? 'story_credits' : '');
     this.g.screens.refreshNav();

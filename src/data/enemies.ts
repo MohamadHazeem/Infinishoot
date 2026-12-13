@@ -849,7 +849,7 @@ export const ENEMIES: Record<string, EnemyDef> = {
     weight: 1.6,
     maxAlive: 10,
     biomes: ['magma'],
-    ooze: { every: 0.45, life: 4, r: 0.85, dps: 12, spill: 6, spillR: 2.4, windup: 0.9 },
+    ooze: { every: 0.45, life: 4, r: 0.85, dps: 8, spill: 6, spillR: 2.4, windup: 0.9 },
   },
   soldier: {
     id: 'soldier',

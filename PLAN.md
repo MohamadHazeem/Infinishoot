@@ -231,6 +231,24 @@ The first of the 10 gates agreed on 2026-11-20 (the game must feel hard; gamepla
 - [x] Balance pass: skilled bot Assist 90%, Normal 47.5%, Hard 20% loop clears; largest build path 11% of wins
 - [ ] Gate 5 telemetry targets (no archetype above 15% of real players' wins, median 3+ synergies: the bot's median is 2)
 
+## Gates 6-7: Graphics leap, world and level design (merged to main, PR #8, 2026-12-10)
+- [x] Gate 6: optional WebGPU renderer (AUTO = WebGL2), GPU particles and destruction, stylised lighting, in-engine cinematics, performance (62/62 bench:real workloads), art bible with refreshed heroes (painted faces, 6 expressions) and 12 common enemies, procedural animation (foot IK, lean, recoil, directional flinch)
+- [x] Gate 7: biome rules and secrets, handcrafted set pieces, island campaign overworld, verticality
+- [ ] Blind A/B screenshot test and secret-find telemetry (need real players)
+
+## Gates 8-10: Innovation, endgame and mastery, the 3.0 launch (built, PR #9, 2026-12-10)
+- [x] Gate 8: echo runs and the time-loop stage, rhythm hybrids, the boss maker, asymmetric co-op roles, community goals and stream mode
+- [x] Gate 9: Ascension 1-20 and the Abyss, mastery/hardcore/speedrun, six-week ranked seasons
+- [x] Gate 10: launch prep (docs/LAUNCH.md), trailer capture rig and press kit, seven complete languages, subtitles, colour-blind presets, fire remapping, final balance, a leak-free 30-minute soak
+- [ ] Owner-only launch steps (docs/LAUNCH.md), the Worker redeploy after merge, real playtests, a native-speaker pass on Spanish and Brazilian Portuguese, trailer masters re-captured
+
+## v3: the visual and audio leap (rounds 1-2 built, PR #10, 2026-12-13)
+North star, scoring rubric and lane contract in docs/parallel-builds/v3/. Every showcase scene must reach 8+/10 from a reviewer of another model family.
+- [x] Round 1, seven lanes: stylised lighting and post, painted terrain and horizon, props, refreshed characters (x-ray, ground ring), VFX (smoke, impacts, lightning), audio, HUD theme and key art
+- [x] Round 2, two lanes: LOW and AUTO budgets, smoke, lightning, missiles and boss camera; no cinematic bars over the HUD, enemies at their gameplay size, UI SCALE, TEXT SIZE and localized label fits
+- [ ] Round 3 on the lowest criteria (lighting, crowd readability, effects hierarchy, hostile cue weight); scenes measured 4-6/10 after round 2
+- [ ] Mac baselines refreshed for the v3 look; the g11-determinism lane reviewed and merged
+
 ## Proposed folder structure
 ```
 src/
@@ -479,3 +497,16 @@ The actual stage-12 Omega clear now opens a three-phase Architect encounter in S
   - Skilled-bot samples of 10 runs swing by 20-40 points between identical builds: decisions use 40-run samples.
   - The Buster leads wins in the weapon-proxy measure because the bot keeps the default left click; the archetype paths are the fairer diversity measure.
   - Known: on a 4x CPU-throttled LOW machine 5-6 benchmark scenes miss the frame budget (they did before these gates); host migration and the title-demo save test fail only on an overloaded machine.
+- 2026-12-10: Gates 6-10 finished and reviewed (user: "continue working on it"). Decisions worth keeping:
+  - `gates67` and `gates8910` had never received the tail of `gates345` (the Gates 3-5 balance pass and readability fixes), which is why the skilled bot cleared Normal 75-85% there; merged forward. The Gates 3-5 toast queue won over the Gate 6 perf variant.
+  - Agent router: the Gemini CLI has no read-only mode (`--mode plan` writes a plan and stops), so Gemini reviews returned plans; reviews now run sandboxed with a read-only preamble and a git-status guard.
+  - Models (Gemini, two Codex reviews): faces sit in front of the head; the 150-enemy crowd went 5 -> 7/10 for readability; model construction never touches the global Math.random, and Three.js UUIDs use Web Crypto through a guarded postinstall patch (scripts/three-uuid.mjs) because every Three.js object drew four Math.random values and shifted seeded runs; co-op hit cues are capped (nearest 8 per receiver per snapshot) and identical on host and guest.
+  - Languages: the first pass was machine translation (calques, wrong terms, English left in); re-translated per language with fixed glossaries and informal address, re-checked by a second model family (5-9% sampled error rate, 64 fixes applied). Names of heroes, bosses, enemies and pets stay English in the Latin-script languages; the strict test takes its allowed names from the game data.
+  - Balance: clean parries heal 1 HP (was 4), Lava Slug puddles 8 DPS (was 12). Skilled bot Normal 43/80 (53.75%), Hard 32.5%, Assist 85%. The bot still reaches stage 4 in most runs; many levers did not move that, so the early-stage curve waits for real playtest data.
+  - Stability: UI, drones and seven instanced weapons now release GPU buffers and DOM; a 30-minute soak shows no growth. Visual checks in a worktree need a real node_modules copy (`cp -Rc`): Vite's dev server refuses font files through a symlink, which made every UI scene render in a fallback font.
+- 2026-12-13: v3 rounds 1-2 (user: take the look and sound from 2/10 to 11/10, then: stay within 10-20% of the Mac, two or three lanes at a time). Decisions worth keeping:
+  - Resource cap: lanes run at background priority on the efficiency cores (`scripts/agents/lite.sh`, `lane.sh` with `MAX_LANES` 2, two test workers); lanes run only narrow checks and one full test and smoke at the end; the lead runs the heavy checks once after merging. Readings stayed at 2-14% of the Mac.
+  - Screenshots use `scripts/agents/showcase.mjs` (one GPU browser on Metal) instead of `npm run shot` (software rendering, very slow under the cap); `&notips` hides first-time tips in captures.
+  - Merge fixes: the terrain paint snippet runs in its own scope (its `sun`/`lace` names clashed with the lighting body and every scene's shader failed to compile); hero plates batch on LOW again (v3 surface hints are fine, wind sway is not); character crowds keep LOW shadows off even when outlines register first (`presentCrowd` no longer latches a small crowd as a boss).
+  - The balance check keeps a Linux baseline like the visual check, because the bot's numbers differ between Linux and macOS (22 vs 17 ranks on one kit); both baselines come from a run on their own platform.
+  - Scores after round 2 (lane self-scores, absolute scale): 4-6/10 per scene, HUD 7.5-8; lighting is 5 everywhere and is round 3's main target.

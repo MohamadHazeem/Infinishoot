@@ -30,7 +30,7 @@ import { settings } from '../settings';
 import { randomSeed } from '../../core/rng';
 import { loadJson, saveJson } from '../../core/storage';
 import { samples } from '../../audio/samples';
-import { caption } from '../../audio/captions';
+import { roundAnnouncement, startAnnouncement } from '../../audio/announcer';
 import { sfx } from '../../audio/sfx';
 import { applyMatch, rankedTuning, rollSeason, tierOf } from '../../data/ranked';
 import { rankedLadder } from '../../net/rankedBoard';
@@ -122,11 +122,8 @@ const TOURNEY_KEY = 'tourney.v1';
 
 // ---------------------------------------------------------------- audio
 
-/** Announcer-style line on the UI bus with a caption (the announcer's own list doesn't know these lines). */
-export function raceSay(id: string, text: string): void {
-  if (saveLock.on) return;
-  samples.play(id, { bus: 'ui', priority: 18, gain: 0.85, variation: 0, limit: 1 });
-  caption({ who: 'ANNOUNCER', text, color: '#ffcd75', kind: 'announcer' });
+export function raceSay(id: string): void {
+  if (!saveLock.on) startAnnouncement(id, 18);
 }
 export function raceSting(id: 'victory_fanfare' | 'defeat_sting' | 'trophy'): void {
   if (saveLock.on) return;
@@ -354,11 +351,11 @@ export function raceTick(g: Game, dt: number): void {
     updateMine(g, R);
     if (!R.goSaid && g.mode === 'fight') {
       R.goSaid = true;
-      raceSay('vo_race_go', 'Race start! Go go go!');
+      raceSay('race_go');
     }
     if (!R.finalSaid && R.limit - R.clock <= raceTuning.finalCue && R.clock > 5) {
       R.finalSaid = true;
-      raceSay('vo_final_round', 'Final round!');
+      raceSay('final_round');
       g.hud.toast('ONE MINUTE LEFT IN THE RACE', 2.5);
     }
     R.reportT -= dt;
@@ -427,7 +424,7 @@ export function raceFinish(g: Game, rows: RaceRow[]): void {
   g.hud.setVisible(false);
   st.ui.showResults(false);
   if (place === 1) {
-    raceSay('vo_victory', 'Victory!');
+    raceSay('victory');
     raceSting('victory_fanfare');
   } else raceSting('defeat_sting');
 }
@@ -598,7 +595,7 @@ export function startChallenge(g: Game, c: Challenge): void {
   st.chal = c;
   st.chalPassed = false;
   g.vfx.banner('CHALLENGE!', `BEAT ${c.name.toUpperCase()}: ${c.score.toLocaleString('en-US')}<br>SAME SEED, SAME KIT`, 3.2);
-  raceSay('vo_round_fight', 'Round one... Fight!');
+  raceSay('round_fight');
 }
 
 function challengeTick(g: Game, st: RaceLaneState): void {
@@ -648,5 +645,5 @@ export function playTurn(g: Game, round: number, match: number, side: 'a' | 'b')
       st.ui.openTourney({ turn: { name, r }, won });
     },
   });
-  raceSay(final ? 'vo_final_round' : 'vo_round_fight', final ? 'Final round!' : 'Round one... Fight!');
+  raceSay(roundAnnouncement(round + 1, final));
 }

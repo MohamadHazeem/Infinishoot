@@ -1,12 +1,30 @@
 import * as THREE from 'three';
 import { Rng } from '../core/rng';
 import { createRetroMaterial } from '../render/retroMaterial';
+import { BIOMES, type BiomeDef } from '../data/biomes';
+import { terrainColors } from '../render/terrainPaint';
 import { viewCull } from '../render/viewCull';
 import { DECK, along, underpass, siteX, siteZ, type HeightField, type HeightSite } from './height';
 import type { Game } from '../game/game';
 
 /** A single static mesh. Each box contributes its visible faces to the stage buffer directly. */
-export function buildHeightRoutes(group: THREE.Group, field: HeightField, seed: number) {
+export function buildHeightRoutes(group: THREE.Group, field: HeightField, seed: number, biome: BiomeDef = BIOMES[0]) {
+  // Keep the gold landing and green ascent cues on every stage. Tint the
+  // masonry and railings to the local rock, with darker lower faces.
+  const palette = terrainColors(biome);
+  const masonry = new THREE.Color(palette[4]);
+  const accent = new THREE.Color(palette[1]);
+  const finish = new Map<string, THREE.Color>();
+  const tintFor = (color: string) => {
+    let c = finish.get(color);
+    if (!c) {
+      c = new THREE.Color(color);
+      if (color === '#496478' || color === '#36536a') c.lerp(masonry, .68);
+      if (color === '#73c6be' || color === '#41a6a4') c.lerp(accent, .46);
+      finish.set(color, c);
+    }
+    return c;
+  };
   const positions: number[] = [],
     colors: number[] = [],
     indices: number[] = [];
@@ -32,7 +50,7 @@ export function buildHeightRoutes(group: THREE.Group, field: HeightField, seed: 
       color: string,
       slope = false,
     ) => {
-      tint.set(color);
+      tint.copy(tintFor(color));
       for (const face of faces) {
         const base = positions.length / 3;
         for (const vertex of face) {
@@ -44,7 +62,8 @@ export function buildHeightRoutes(group: THREE.Group, field: HeightField, seed: 
             y + (vertex & 2 ? height / 2 : -height / 2) + lift,
             siteZ(s, u + du, v + dv),
           );
-          colors.push(tint.r, tint.g, tint.b);
+          const light = vertex & 2 ? 1 : height > .55 ? .56 : .83;
+          colors.push(tint.r * light, tint.g * light, tint.b * light);
         }
         if (s.cross) indices.push(base, base + 2, base + 1, base, base + 3, base + 2);
         else indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
@@ -93,6 +112,8 @@ export function buildHeightRoutes(group: THREE.Group, field: HeightField, seed: 
       geometry,
       createRetroMaterial({ vertexColors: true, unlit: 0.37 }),
     );
+    routes.name = 'Height routes';
+    routes.receiveShadow = true;
     group.add(routes);
     const index = geometry.index!;
     let open: HeightSite | undefined;

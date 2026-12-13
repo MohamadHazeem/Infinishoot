@@ -7,3 +7,5 @@ release
 .env.*
 shots/
 .agent-logs/
+.lane-brief.md
+.review-findings.md

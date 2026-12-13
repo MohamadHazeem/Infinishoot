@@ -1,3 +1,5 @@
+import { dressProps } from '../../world/propsView';
+import { abyss, FLOOR_SECONDS } from '../abyss';
 import { renderWeather2, prepareWeather2 } from './weather2';
 import { eliteLabel, eliteDetail, installEliteStyle } from './elites2';
 import { reduceMotion } from '../../ui/hud';
@@ -7,6 +9,7 @@ import { eventBehavior } from '../../data/stageEvents';
 import { renderSecrets } from './secrets';
 import { encounterTrack, updateAudio3 } from './audio3';
 import { PING_BANTER } from '../../audio/teammateVoice';
+import { renderField } from '../../render/vfxField';
 import { renderGfx3, styleMuzzles } from './gfx3';
 import { raidCamera } from './raid';
 import { gauntletScore } from '../../data/ascension';
@@ -23,6 +26,7 @@ import { netInterpAlpha, renderNetcode } from './netcode';
  * installed on the class as fields, e.g. `eliteTrails = Render.eliteTrails;`.
  */
 import type { Game } from '../game';
+import { ambience as soundscape } from '../../audio/ambienceAudio';
 import { updateSound } from './sound';
 import { updateAudioMix } from './audiomix';
 import { updateVoiceLines } from './voiceLines';
@@ -37,6 +41,7 @@ import { attractLead } from './attract';
 import { applyTimeOfDay } from '../../render/biomeLook';
 import { retroGlobals } from '../../render/retroMaterial';
 import { BULLET_Y } from '../bullets';
+import { timeState } from './time';
 import { cameraTuning } from '../cameraRig';
 import { Hero } from '../hero';
 import { type Player } from '../player';
@@ -46,6 +51,9 @@ import { ChargeShot } from '../weapons';
 import { bossTuning, omegaTuning } from '../enemies';
 import { streaks } from '../streaks';
 import { lap, lapStart } from '../../core/prof';
+import { closeHero, presentCrowd } from '../../render/lod';
+import { renderQuality } from '../../render/quality';
+import { setHeroDetail } from '../heroModel';
 import { viewCull } from '../../render/viewCull';
 import { MODE_BY_ID, MODES, today, type ModeId } from '../../data/modes';
 import { boardId, fetchTop, leaderboardEnabled } from '../../net/leaderboard';
@@ -213,6 +221,7 @@ export function render(this: Game, alpha: number, frameDt: number): void {
   const held = tickOnlineStop(this, frameDt);
   const rdt = frozen || held ? 0 : frameDt * (this.slowMoT > 0 ? 0.35 : 1);
   this.localAudio(frameDt, frozen);
+  soundscape.areaMusic = biomeForStage(this.arenaStage).music;
   updateSound.call(this, frameDt, frozen);
   updateVoiceLines.call(this, frozen); // voice channel + local hero barks
   this.input.rumbleOn = settings.rumble;
@@ -232,6 +241,11 @@ export function render(this: Game, alpha: number, frameDt: number): void {
     h.petView?.render(rdt, h.player.rig.root.position.x, h.player.rig.root.position.z, h.player.rig.root.rotation.y, !h.player.dead && this.mode !== 'transition', reduceMotion());
     h.player.cheer = this.mode === 'cleared';
     h.player.focus = h === local && h.ctx.charging;
+    const rig = h.player.rig;
+    if (rig.detailSeed !== this.seed) {
+      rig.detailSeed = this.seed;
+      setHeroDetail(rig, closeHero(renderQuality.level, this.heroes.length, h === local));
+    }
     h.player.heights = this.arena.heights;
     h.player.floorY = h.floorY;
     h.player.render((h === local && !spectating(this)) || !client ? a : netA, rdt);
@@ -247,9 +261,10 @@ export function render(this: Game, alpha: number, frameDt: number): void {
   this.enemies.renderWalls = this.arena.colliders;
   this.enemies.renderBounds = this.arena.halfSize;
   this.enemies.familyReduceFlash = access.reduceFlash || !!this.juice.noise?.calm;
-  this.enemies.familyColorblind = settings.colorblind;
+  this.enemies.familyColorblind = access.colorblind;
   prepareWeather2(this);
   if (!held) this.enemies.render(client ? netA : a, this.animTime);
+  presentCrowd(this.scene, renderQuality.level, this.enemies.activeCount);
   lap('ren.enemies');
   this.eliteTrails(frameDt);
   if (!held) this.bullets.render(a, rdt);
@@ -291,6 +306,10 @@ export function render(this: Game, alpha: number, frameDt: number): void {
   this.renderBossFight(frameDt, frozen || this.paused);
   this.juice.shakeOffset(this.shake);
   this.cameraDirector();
+  const subject = client ? this.netBoss && this.enemies.list.find(e => e.active && e.def.boss) : this.boss;
+  const frameBoss = this.isCombatMode && !this.bossIntro.active && subject?.active && subject.hp > 0 &&
+    subject.def.behavior !== 'titan' && subject.def.id !== 'architect';
+  if (frameBoss) this.cam.frameBoss(subject.x - this.playerPos.x, subject.z - this.playerPos.z, subject.radius, this.lead);
   bossCamera.call(this); // the Titan and the duel ring pull the camera back (systems/bossLane.ts)
   this.mpFrame(frameDt); // Versus command view and local co-op team camera, their HUDs (systems/mp.ts)
   pvp2Frame(this, frameDt); // PvP ring, team rings, round HUD, scoreboard, spectator camera (systems/pvp2.ts)
@@ -299,6 +318,7 @@ export function render(this: Game, alpha: number, frameDt: number): void {
   renderArchitect(this); // ultboss: floating arena and camera framing
   this.cam.update(this.playerPos, this.lead, frameDt, this.shake);
   this.renderTime(frameDt); // time lane: cinematic camera beats and its HUD (systems/time.ts)
+  if (frameBoss && timeState(this).view?.kind === 'bt') this.cam.frameCloseCall(subject.x, subject.z, subject.radius);
 
   if (inMenu || p.dead) this.reticle.style.display = 'none';
   else if (input.device === 'pad') {
@@ -370,10 +390,12 @@ export function render(this: Game, alpha: number, frameDt: number): void {
   this.updateSky(frameDt);
   lap('ren.music+sky');
   this.updateLook(frameDt);
+  renderField(this, a, held);
   lap('ren.look');
   this.updateSkyFx(frameDt);
   lap('ren.sky');
   this.worldFx(frameDt);
+  dressProps(this);
   renderWeather2(this);
   lap('ren.worldfx');
   updateGraphics(this, frameDt); // graphics lane: destruction, anime look, water, fog, framing, customisation
@@ -392,7 +414,7 @@ export function render(this: Game, alpha: number, frameDt: number): void {
       dashLabel: p.noDash ? 'PARRY' : undefined,
       bomb01: local.bombCharge,
       special: local.specialDef.short,
-      score: this.runMode === 'gauntlet' ? gauntletScore(challengeState(this).time, this.kills) : this.score * this.meta.multiplier,
+      score: this.runMode === 'abyss' ? this.stage : this.runMode === 'gauntlet' ? gauntletScore(challengeState(this).time, this.kills) : this.score * this.meta.multiplier,
       metaLabel: this.meta.label,
       combo: this.combo,
       multiplier: this.multiplier,
@@ -400,7 +422,7 @@ export function render(this: Game, alpha: number, frameDt: number): void {
       stage: this.stage,
       level: this.level,
       xp01: this.xp / this.xpNext,
-      timeLeft: client ? this.netTimeLeft : !this.director.bossSpawned ? this.director.remaining : this.boss ? -1 : -2,
+      timeLeft: this.runMode === 'abyss' ? FLOOR_SECONDS - (abyss(this)?.elapsed ?? 0) : client ? this.netTimeLeft : !this.director.bossSpawned ? this.director.remaining : this.boss ? -1 : -2,
       kills: this.kills,
       gold: local.gold,
       gears: local.rerollsLeft,

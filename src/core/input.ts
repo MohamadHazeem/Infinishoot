@@ -64,6 +64,7 @@ export class Input {
 
   constructor(private canvas: HTMLCanvasElement) {
     window.addEventListener('keydown', (e) => {
+      if (!e.code) return;
       // Let text fields (save import) receive typing without moving the game.
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && (t as HTMLInputElement).type === 'text'))) return;
@@ -113,11 +114,13 @@ export class Input {
 
   /** A rebindable action went down this step. */
   actionPressed(a: Action): boolean {
-    return this.accessiblePresses.has(a) || binds[a].some((c) => c && this.pressed.has(c));
+    const pair = binds[a];
+    return this.accessiblePresses.has(a) || this.pressed.has(pair[0]) || this.pressed.has(pair[1]);
   }
 
   actionDown(a: Action): boolean {
-    return binds[a].some((c) => c && this.keys.has(c));
+    const pair = binds[a];
+    return this.keys.has(pair[0]) || this.keys.has(pair[1]);
   }
 
   /** Buzz the gamepad, if it can. `strong`/`weak` 0..1. */

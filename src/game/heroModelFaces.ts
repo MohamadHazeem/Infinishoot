@@ -41,14 +41,14 @@ function drawFacePixels(g: CanvasRenderingContext2D, e: Expression, iris: string
     g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
   };
 
-  const ink = '#1a1c3c';
+  const ink = '#14152f';
   const lashMid = '#2c2f5c';
   const sclera = '#ffffff';
   const scleraShade = '#cfe0fa';
   const irisRim = mixHex(iris, '#121633', 0.56);
   const irisMid = iris;
-  const irisGlow = mixHex(iris, '#fff9cc', 0.52);
-  const pupil = mixHex(iris, '#0d1026', 0.78);
+  const irisGlow = mixHex(iris, '#f4ffb2', 0.64);
+  const pupil = mixHex(iris, '#0d1026', 0.92);
   const browCol = style === 'bold' || style === 'fierce' ? '#1a1c3c' : '#2b1d38';
   const blush = '#ff859d';
   const blushHi = '#ffd6de';
@@ -67,10 +67,10 @@ function drawFacePixels(g: CanvasRenderingContext2D, e: Expression, iris: string
 
   // Expressive curved Mega Man Legends anime eye with winged lash, shaded sclera & luminous lower iris.
   const openEye = (cx: number, side: -1 | 1, squint = 0, wide = 0) => {
-    const top = 19 + squint + eyeSquint - wide;
-    const bot = 39 + eyeExtraH;
+    const top = 18 + squint + eyeSquint - wide;
+    const bot = 40 + eyeExtraH;
     const h = Math.max(9, bot - top);
-    const halfW = 7;
+    const halfW = 8;
 
     // Rounded sclera fill.
     px(cx - halfW + 1, top + 1, sclera, halfW * 2 - 1, h - 1);
@@ -98,16 +98,16 @@ function drawFacePixels(g: CanvasRenderingContext2D, e: Expression, iris: string
     // Deep oval pupil.
     const pTop = iTop + Math.max(2, Math.floor(ih * 0.28));
     const pH = Math.max(3, Math.floor(ih * 0.36));
-    px(ix - 2, pTop, pupil, 5, pH);
+    px(ix - 3, pTop, pupil, 7, pH);
     px(ix - 1, pTop - 1, pupil, 3, pH + 1);
     // Crisp twin specular catchlights (big upper-left pill, tiny lower-right sparkle).
-    px(ix - 4, iTop + 1, '#ffffff', 3, 4);
+    px(ix - 4, iTop + 1, '#ffffff', 4, 5);
     px(ix - 3, iTop + 1, '#ffffff', 4, 2);
     px(ix + 2, iBot - 4, '#ffffff', 2, 2);
 
     // Arched upper eyelid lash line with subtle tapered outer wing flick.
     px(cx - 5, top - 1, ink, 11, 2);
-    px(cx - 7, top, ink, 15, 2);
+    px(cx - 8, top, ink, 17, 3);
     px(cx - 8, top + 2, lashMid, 2, 2);
     px(cx + 7, top + 2, lashMid, 2, 2);
     // Winged outer corner lash flick.
@@ -119,7 +119,7 @@ function drawFacePixels(g: CanvasRenderingContext2D, e: Expression, iris: string
     px(outerX, top + 3, ink, 2, Math.max(3, h - 5));
     const innerX = side < 0 ? cx + halfW : cx - halfW - 1;
     px(innerX, top + 3, lashMid, 1, Math.max(2, h - 7));
-    px(cx - 5, bot, ink, 11, 1);
+    px(cx - 5, bot, ink, 11, 2);
     px(cx - 3, bot + 1, lashMid, 7, 1);
     // Delicate upper lid crease line.
     px(cx - 4, top - 3, '#c88d72', 9, 1);

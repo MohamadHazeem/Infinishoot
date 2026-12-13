@@ -9,7 +9,7 @@ export const handsTuning = {
   // Only the first six frames of the original 160 ms swing can catch a hit.
   // The Gate 2 pilot still anticipates the whole swing plus its reaction delay.
   parryActiveFraction: 0.625,
-  parryHeal: 4,
+  parryHeal: 1,
   // Extra gold chance on ordinary kills, before the director's drop thinning.
   styleGold: [0, 0, 0, 0.001, 0.002, 0.003],
 };

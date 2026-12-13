@@ -16,6 +16,7 @@ import { sfx } from '../audio/sfx';
 import { HudDock, injectHudCss } from './hudLayout';
 import { CINEMATIC_TITLES, ToastQueue } from './toastQueue';
 import { prompt, promptText } from './prompts';
+import { HudCalmController } from './v3HudState';
 
 // ---------------------------------------------------------------- slot reels
 // Shared by the level-up cards (screens.ts) and the chest reveal below. A reel
@@ -360,6 +361,18 @@ export class Hud {
   /** uipolish lane: queued toasts and the corner-panel dock (src/ui/hudLayout.ts). */
   private toasts = new ToastQueue();
   private dock = new HudDock();
+  /** v3-ui lane: presentation-only calm state for idle panels (src/ui/v3HudState.ts). */
+  private calm = new HudCalmController();
+  private calmAcc = 0;
+  private minimapActive = false;
+  private lastLoadoutKey = '';
+  private modKey = '';
+  private teamKey = '';
+  private teammateDown = false;
+  private lastCalmGoals: boolean | null = null;
+  private lastCalmMap: boolean | null = null;
+  private lastCalmGear: boolean | null = null;
+  private objEl: HTMLElement | null = null;
 
   private chest: { item: ChestItem; rarity: Rarity; steps: number[]; end: number; t: number; passed: number; landed: boolean } | null = null;
 
@@ -434,6 +447,10 @@ export class Hud {
     this.text('#combo .mult', 'x1');
     this.el('#combo .mult').dataset.tier = '1';
     this.el('#combo').classList.remove('broken');
+    this.calm.reset();
+    this.calmAcc = 0;
+    this.minimapActive = false;
+    this.lastCalmGoals = this.lastCalmMap = this.lastCalmGear = null;
   }
 
   couchHeat?: () => string | undefined;
@@ -457,8 +474,11 @@ export class Hud {
             `<div class="slot ${i.max ? 'max' : ''} ${i.evo ? 'evo' : ''} r-${i.rarity ?? 'common'} ${i.slot ? 's-' + i.slot : ''}" style="--c:${i.color}" title="${i.name}${i.slot ? ' (' + SLOT_LABEL[i.slot] + ')' : ''}">${iconHtml(i.id, i.color, i.icon)}<i>${i.evo ? 'EVO' : i.max ? 'MAX' : i.level}</i></div>`,
         )
         .join('');
-    this.el('#loadout .weapons').innerHTML = localizeHtml(html('weapon'));
-    this.el('#loadout .passives').innerHTML = localizeHtml(html('passive'));
+    const weaponsHtml = html('weapon');
+    const passivesHtml = html('passive');
+    this.lastLoadoutKey = items.map(i => `${i.id}:${i.level}:${+!!i.evo}`).join(',');
+    this.el('#loadout .weapons').innerHTML = localizeHtml(weaponsHtml);
+    this.el('#loadout .passives').innerHTML = localizeHtml(passivesHtml);
   }
 
   private lastMods = '';
@@ -479,6 +499,8 @@ export class Hud {
       .join('');
     if (html !== this.lastTeam) {
       this.lastTeam = html;
+      this.teamKey = team.map(t => `${t.name}:${t.left ? 'left' : t.down ? 'down' : Math.round(t.hp01 * 10)}`).join('|');
+      this.teammateDown = team.some(t => !t.left && t.down);
       this.el('#team').innerHTML = localizeHtml(html);
       this.el('#team').classList.toggle('compact', team.length >= 4); // 5-8 heroes: one-line rows (eightp lane)
     }
@@ -560,6 +582,7 @@ export class Hud {
       cv.hidden = !m;
       this.mmT = -1e9;
     }
+    this.minimapActive = !!m && (m.mates.length > 0 || !!m.boss || m.elites.length > 0 || m.chests.length > 0 || !!m.portal);
     const now = performance.now();
     if (!m || now - this.mmT < 66) return;
     this.mmT = now;
@@ -651,6 +674,7 @@ export class Hud {
       .join('');
     if (html === this.lastMods) return;
     this.lastMods = html;
+    this.modKey = mods.map(m => `${m.id}:${+m.cursed}:${m.readout}`).join(',');
     this.el('#mods').innerHTML = localizeHtml(html);
   }
 
@@ -663,6 +687,9 @@ export class Hud {
    */
   private updateSpice(lines: HudState['spice']): void {
     const root = this.el('#spice');
+    // Keep a side challenge in the objective frame. ObjectiveHud replaces
+    // its contents on progress, so reattach the same localized node.
+    if (lines.length && !this.objEl?.isConnected) this.objEl = this.root.querySelector('#objective');
     const lang = getLanguage();
     lines.forEach((l, i) => {
       let d = this.spiceEls[i];
@@ -674,6 +701,8 @@ export class Hud {
         else root.appendChild(el);
         d = this.spiceEls[i] = { el, txt: el.querySelector('span')!, kind: l.kind, text: '' };
       }
+      const parent = this.objEl && !this.objEl.hidden && (l.kind === 'challenge' || l.kind === 'done') ? this.objEl : root;
+      if (d.el.parentElement !== parent) parent.appendChild(d.el);
       if (d.text !== l.text || this.spiceLanguage !== lang) {
         d.text = l.text;
         // The star/checkmark and the live progress are outside the translated challenge sentence.
@@ -849,6 +878,44 @@ export class Hud {
     } else if (queued || !toast.classList.contains('show')) this.showToast(this.toasts.current);
     this.dock.tick(dt);
     this.updateChest(dt);
+
+    // v3-ui calm state: softly collapse / dim idle non-vital panels at ~5 Hz (zero hot-loop DOM thrash).
+    this.calmAcc += dt;
+    if (this.lastCalmMap === null || this.calmAcc >= 0.2) {
+      const calmDt = this.calmAcc;
+      this.calmAcc = 0;
+      if (!this.objEl?.isConnected) this.objEl = this.root.querySelector<HTMLElement>('#objective');
+      const objEl = this.objEl;
+      const objKey = objEl && !objEl.hidden ? `${objEl.className}|${objEl.querySelector('.h')?.textContent ?? ''}|${objEl.querySelector('.t')?.textContent ?? ''}|${objEl.querySelector('.s')?.textContent ?? ''}|${objEl.querySelector<HTMLElement>('.hp div')?.style.width ?? ''}` : '';
+      let spiceKey = '';
+      let hasEvent = false;
+      for (let i = 0; i < s.spice.length; i++) {
+        const l = s.spice[i];
+        spiceKey += `${l.kind}:${l.text}|`;
+        if (l.kind === 'event') hasEvent = true;
+      }
+      const urgentGoal = !!s.boss || hasEvent || this.teammateDown;
+      const cf = this.calm.update(calmDt, {
+        goalsKey: objKey || spiceKey ? `${objKey}|${spiceKey}|${this.teamKey}` : '',
+        urgentGoal,
+        minimapActive: this.minimapActive,
+        gearKey: `${this.lastLoadoutKey}|${this.modKey}`,
+      });
+      if (cf.goalsQuiet !== this.lastCalmGoals) {
+        this.lastCalmGoals = cf.goalsQuiet;
+        this.el('#goals').dataset.v3Quiet = cf.goalsQuiet ? '1' : '0';
+      }
+      if (cf.minimapQuiet !== this.lastCalmMap) {
+        this.lastCalmMap = cf.minimapQuiet;
+        this.el('#minimap').dataset.v3Quiet = cf.minimapQuiet ? '1' : '0';
+      }
+      if (cf.gearQuiet !== this.lastCalmGear) {
+        this.lastCalmGear = cf.gearQuiet;
+        const v = cf.gearQuiet ? '1' : '0';
+        this.el('#loadout').dataset.v3Quiet = v;
+        this.el('#mods').dataset.v3Quiet = v;
+      }
+    }
 
     // Vignette: hurt pulse plus a heartbeat when low on life.
     this.hurtV = Math.max(0, this.hurtV - dt * 2.5);

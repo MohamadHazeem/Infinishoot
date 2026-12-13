@@ -124,6 +124,7 @@ export class Fire extends Weapon {
 
   dispose(): void {
     this.scene.remove(this.mesh);
+    this.mesh.dispose();
     this.mesh.geometry.dispose();
     (this.mesh.material as THREE.Material).dispose();
   }

@@ -55,18 +55,21 @@ const CSS = `
 #gp-power .row.fire .bar i.on { background: var(--white); }
 .reduce-flash #gp-power .row.low .bar i.on, .reduce-flash #gp-power .row.full { animation: none; }
 #gp-cash {
-  right: 20px;
-  top: calc(24 * var(--p) + 104px);
-  width: 196px;
+  right: calc(6 * var(--p));
+  top: calc(54 * var(--p));
+  width: min(calc(74 * var(--p)), 25%);
   padding: calc(2 * var(--p)) calc(3 * var(--p));
+  text-shadow: none;
+  --bg: var(--ink);
 }
-#gp-cash .h { display: flex; justify-content: space-between; align-items: center; font: 10px var(--label); letter-spacing: 1px; color: var(--yellow); }
-#gp-cash .t { display: flex; justify-content: space-between; align-items: center; font: 16px/1.15 var(--font); color: var(--slate); }
-#gp-cash .t.ok { color: var(--c); }
-#gp-cash .t .cur { width: 12px; display: inline-block; color: var(--white); }
+#gp-cash .h, #gp-cash .t { display: flex; justify-content: space-between; align-items: center; gap: var(--p); }
+#gp-cash .h { font: calc(4 * var(--v3-type))/1.2 var(--label); color: var(--yellow); margin-bottom: var(--p); }
+#gp-cash .t { font: calc(6 * var(--v3-type))/1.2 var(--font); color: var(--mist); }
+#gp-cash .t.ok { color: var(--white); }
+#gp-cash .t .cur { width: calc(5 * var(--p)); display: inline-block; color: var(--yellow); }
 #gp-cash .t.sel .cur { animation: flash 0.6s steps(1) infinite; }
-#gp-cash .t .cost { font: 10px var(--label); letter-spacing: 1px; }
-#gp-cash .f { margin-top: 2px; font: 9px var(--label); letter-spacing: 1px; color: var(--mist); display: flex; align-items: center; gap: 4px; justify-content: flex-end; }
+#gp-cash .t .cost, #gp-cash .kc { font: calc(4.25 * var(--v3-type))/1.2 var(--label); }
+#gp-cash .f { margin-top: var(--p); font: calc(5 * var(--v3-type))/1.15 var(--font); color: var(--white); display: flex; align-items: center; gap: calc(2 * var(--p)); }
 #gp-cash.ready { --hi: var(--yellow); }
 .reduce-flash #gp-cash .t.sel .cur { animation: none; }
 #gp-comeback {

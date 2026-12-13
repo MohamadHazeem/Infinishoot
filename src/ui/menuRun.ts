@@ -1,4 +1,6 @@
 import { loadJson, saveJson } from '../core/storage';
+import { abyssUnlocked } from '../game/abyss';
+import { MODE_BY_ID } from '../data/modes';
 import { gauntletProfile } from '../data/ascension';
 import { HEROES } from '../data/heroes';
 import { loadoutOptions, validLoadout, type LoadoutSlot } from '../data/loadout';
@@ -10,10 +12,11 @@ import { settings, saveSettings } from '../game/settings';
 import { escapeHtml, localize, t } from '../i18n';
 import { prompt, type PromptId } from './prompts';
 import { iconHtml } from './pixelIcons';
+import { heroArtHtml, modeArtHtml } from './keyArt';
 
 const seenKey = 'menus.seenModes.v1';
 type PlayChoice = ModeId | 'trials' | 'ascension';
-const choices: PlayChoice[] = [...MODES.map(m => m.id), 'trials', 'ascension'];
+const choices: PlayChoice[] = [...MODES.map(m => m.id), 'trials', 'ascension', 'abyss'];
 export function seenModes(raw: unknown): PlayChoice[] {
   return choices.filter(id => Array.isArray(raw) && raw.includes(id));
 }
@@ -24,6 +27,7 @@ export function played(): boolean {
   return hasPlayed(save.lifetime.runs, save.firstten.done, save.history.length);
 }
 export function visibleModes(experienced: boolean, current: string) {
+  if (experienced && abyssUnlocked()) return [...MODES, MODE_BY_ID.abyss];
   return MODES.filter(m => experienced || m.id === 'standard' || m.id === current);
 }
 export function chooseMode(id: ModeId): void {
@@ -41,13 +45,18 @@ const slots = ['primary', 'secondary', 'special'] as const;
 const controls: Record<LoadoutSlot, PromptId> = { primary: 'fire', secondary: 'charge', special: 'bomb' };
 const gear = (slot: LoadoutSlot, id: string) => slot === 'special' ? SPECIALS[id] : WEAPONS[id];
 function forcedDifficulty() {
-  if (settings.mode === 'daily' || settings.mode === 'weekly') return 'normal';
+  if (settings.mode === 'abyss' || settings.mode === 'daily' || settings.mode === 'weekly') return 'normal';
   if ((settings.mode === 'standard' || settings.mode === 'endless') && Math.min(gauntletProfile.selected, gauntletProfile.unlocked) > 0) return 'hard';
 }
 function kit() {
   const hero = HEROES.find(h => h.id === settings.hero && (!h.unlock || save.achievements.includes(h.unlock))) ?? HEROES[0];
   const loadout = validLoadout(settings.loadout, unlockedLoadout());
   return { hero, loadout: { ...loadout, ...hero.clicks } };
+}
+
+export function activeHero() {
+  if (settings.mode === 'weekly') return HEROES[0];
+  return kit().hero;
 }
 
 export function runSummary(): string {
@@ -62,7 +71,8 @@ export function playModes(hasTrials: boolean): string {
   const seen = seenModes(loadJson(seenKey, []));
   const row = (id: PlayChoice, label: string, desc: string, attr: string) => {
     const badge = id !== 'standard' && !seen.includes(id) ? `<em>${t('menus.new')}</em>` : '';
-    return `<button data-nav ${attr}><b>${escapeHtml(label)} ${badge}</b><small>${desc}</small></button>`;
+    const thumb = modeArtHtml(id, label, 'v3-mode-thumb', true);
+    return `<button data-nav ${attr}>${thumb}<b>${escapeHtml(label)} ${badge}</b><small>${desc}</small></button>`;
   };
   const modes = visibleModes(played(), settings.mode).map(m => row(m.id, localize(m.name), t(`menus.${m.id}`),
     `data-run-mode="${m.id}" aria-pressed="${m.id === settings.mode}"`));
@@ -118,6 +128,13 @@ export function refreshSetup(el: HTMLElement, redraw: () => void): void {
     }
     el.querySelector('.hero-note')!.textContent = localize(HEROES[0].desc);
   }
+  if (settings.mode === 'abyss') {
+    for (const b of el.querySelectorAll<HTMLButtonElement>('[data-diff]')) {
+      b.disabled = true;
+      b.classList.toggle('on', b.dataset.diff === 'normal');
+    }
+    el.querySelector('.mode-note')!.textContent = t('menus.abyss');
+  }
   if (forcedDifficulty() === 'hard') {
     for (const button of el.querySelectorAll<HTMLButtonElement>('[data-diff]')) {
       button.disabled = true;
@@ -135,12 +152,18 @@ export function refreshSetup(el: HTMLElement, redraw: () => void): void {
     footer.before(help);
   }
   help.hidden = !veteran;
-  help.textContent = t('menus.heat');
+  const heatHelp = document.createElement('span');
+  heatHelp.textContent = t('menus.heat');
+  help.replaceChildren(heatHelp);
 
   const ascension = el.querySelector<HTMLElement>('[data-act=g-up]');
   if (ascension) { ascension.title = t('menus.ascension'); ascension.hidden = ascension.hasAttribute('disabled') && !el.querySelector('[data-act=g-down]:not(:disabled)'); }
   const ng = el.querySelector<HTMLElement>('[data-act=g-ng]');
-  if (ascension && !ascension.hidden) help.textContent += ' ' + t('menus.ascension');
+  if (ascension && !ascension.hidden) {
+    const climbHelp = document.createElement('span');
+    climbHelp.textContent = t('menus.ascension');
+    help.append(' ', climbHelp);
+  }
   if (ng) ng.hidden = ng.hasAttribute('disabled');
   const minus = el.querySelector<HTMLElement>('[data-act=g-down]');
   if (minus) minus.hidden = !!ascension?.hidden;
@@ -168,5 +191,29 @@ export function refreshSetup(el: HTMLElement, redraw: () => void): void {
   }
   const quick = el.querySelector<HTMLElement>('.ft-quick');
   if (quick) { quick.inert = true; quick.dataset.menuFolded = ''; }
+
+  // v3-ui: Hero Spotlight card & roster art thumbnails inside Run Setup.
+  const main = el.querySelector<HTMLElement>('.setup-main');
+  if (main) {
+    const hero = activeHero();
+    let spot = main.querySelector<HTMLElement>('.v3-hero-spotlight');
+    const note = main.querySelector<HTMLElement>('.hero-note');
+    if (!spot && note) {
+      spot = document.createElement('div');
+      spot.className = 'v3-hero-spotlight';
+      spot.innerHTML = `<div class="v3-hero-slot"></div><div class="v3-hero-meta"><b class="v3-hero-name"></b></div>`;
+      note.before(spot);
+      spot.querySelector('.v3-hero-meta')!.append(note);
+    }
+    if (spot) {
+      spot.querySelector('.v3-hero-slot')!.innerHTML = heroArtHtml(hero.id, hero.name);
+      spot.querySelector('.v3-hero-name')!.textContent = localize(hero.name);
+    }
+    for (const btn of main.querySelectorAll<HTMLButtonElement>('.hero-row button[data-hero]')) {
+      if (btn.classList.contains('locked') || btn.querySelector('.v3-hero-thumb')) continue;
+      const hd = HEROES.find((h) => h.id === btn.dataset.hero);
+      if (hd) btn.insertAdjacentHTML('afterbegin', heroArtHtml(hd.id, hd.name, 'v3-hero-thumb', true));
+    }
+  }
 }
 

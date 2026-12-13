@@ -115,9 +115,11 @@ export class Drones extends Weapon {
   }
 
   dispose(): void {
+    for (const geometry of this.geos) geometry.dispose();
+    this.ring.geometry.dispose();
     for (const m of [this.mesh, this.ring]) {
       this.scene.remove(m);
-      m.geometry.dispose();
+      m.dispose();
       (m.material as THREE.Material).dispose();
     }
   }

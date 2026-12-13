@@ -1,6 +1,5 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { paint } from '../render/geometry';
+import { Model, PI } from '../world/propsModel';
 import { commit } from '../render/instancing';
 import { createRetroMaterial } from '../render/retroMaterial';
 import type { Arena } from '../world/fieldArena';
@@ -45,13 +44,22 @@ export class Barrels {
   private white = new THREE.Color('#ffffff');
 
   constructor(scene: THREE.Scene) {
-    const geo = mergeGeometries([
-      paint(new THREE.CylinderGeometry(0.45, 0.45, 1.1, 8), '#ff4d5e'),
-      paint(new THREE.CylinderGeometry(0.47, 0.47, 0.18, 8), '#ffd23f').translate(0, 0.28, 0),
-      paint(new THREE.CylinderGeometry(0.47, 0.47, 0.18, 8), '#ffd23f').translate(0, -0.28, 0),
-      paint(new THREE.CylinderGeometry(0.2, 0.2, 0.06, 8), '#3a3d5c').translate(0.15, 0.58, 0.1),
-    ]);
-    this.mesh = new THREE.InstancedMesh(geo, createRetroMaterial({ vertexColors: true, instanceFlash: true }), MAX);
+    const m = new Model();
+    m.part('drum', '#f3373d', 0, 0.55, 0, 0.433, 1.06, 0.433);
+    for (const side of [-1, 1]) {
+      m.part('drum', '#4e2940', 0, 0.55 + side * 0.46, 0, 0.46, 0.13, 0.46);
+      m.part('drum', '#ffb832', 0, 0.55 + side * 0.331, 0, 0.465, 0.134, 0.465);
+      m.part('bar', '#73253c', 0, 0.55, 0.426 * side, 0.303, 0.303, 0.053, PI / 4);
+      m.part('gem', '#ffdf60', 0, 0.55, 0.457 * side, 0.139, 0.179, 0.065);
+    }
+    m.part('drum', '#b22837', 0, 1.06, 0, 0.388, 0.085, 0.388);
+    m.part('drum', '#332237', 0.14, 1.13, 0.08, 0.155, 0.11, 0.155);
+    m.part('drum', '#ffcf44', 0.14, 1.2, 0.08, 0.08, 0.05, 0.08);
+    const geo = m.geometry().translate(0, -0.55, 0);
+    const material = createRetroMaterial({ vertexColors: true, instanceFlash: true, unlit: 0.16 });
+    material.userData.v3 = { ao: true, roughness: 0.38, metal: 0.45 };
+    this.mesh = new THREE.InstancedMesh(geo, material, MAX);
+    this.mesh.castShadow = this.mesh.receiveShadow = true;
     this.mesh.geometry.setAttribute('instanceFlash', new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4));
     this.mesh.frustumCulled = false;
     this.mesh.count = 0;

@@ -1,4 +1,4 @@
-import { localizeHtml, t } from '../i18n';
+import { escapeHtml, localizeHtml, t } from '../i18n';
 import { binds, keyLabel, type Action } from '../core/keybinds';
 import type { Input } from '../core/input';
 
@@ -18,7 +18,7 @@ export type PadFamily = 'xbox' | 'ps';
 export type PromptMode = 'kbm' | PadFamily | 'touch';
 
 /** Live prompt state. `force` pins a mode (test links `pad=xbox|ps|kbm`). */
-export const promptState: { mode: PromptMode; family: PadFamily; force: PromptMode | null } = { mode: 'kbm', family: 'xbox', force: null };
+export const promptState: { mode: PromptMode; family: PadFamily; force: PromptMode | null; chargeMode: 'hold' | 'toggle' } = { mode: 'kbm', family: 'xbox', force: null, chargeMode: 'hold' };
 
 /** Xbox is the default; Sony pads (DualShock, DualSense, vendor 054c) get PlayStation glyphs. */
 export function padFamily(id: string): PadFamily {
@@ -70,6 +70,12 @@ const NAMES: Record<PadFamily, Record<string, string>> = {
   ps: { 0: 'CROSS', 1: 'CIRCLE', 2: 'SQUARE', 3: 'TRIANGLE', 4: 'L1', 5: 'R1', 6: 'L2', 7: 'R2', 8: 'SHARE', 9: 'OPTIONS', 10: 'L3', 11: 'R3', 12: 'D-UP', 13: 'D-DOWN', 14: 'D-LEFT', 15: 'D-RIGHT', ls: 'L-STICK', rs: 'R-STICK' },
 };
 
+const deckShoulders: Record<string, string> = { 4: 'L1', 5: 'R1', 6: 'L2', 7: 'R2' };
+function padLabel(family: PadFamily, button: PadBtn): string {
+  if (family === 'xbox' && typeof window !== 'undefined' && window.steamDeck && button in deckShoulders) return deckShoulders[button];
+  return NAMES[family][button];
+}
+
 const rect = (x: number, y: number, c: string) => `<rect x="${x}" y="${y}" width="1" height="1" fill="${c}"/>`;
 
 function svg(rows: string[], paint: (ch: string, x: number, y: number) => string | null, extra = ''): string {
@@ -88,17 +94,17 @@ export function padGlyph(fam: PadFamily, b: PadBtn): string {
     const shape = f.shapes[b];
     const ox = Math.floor((9 - shape[0].length) / 2);
     const marks = shape.flatMap((row, y) => [...row].map((ch, x) => (ch === '#' ? rect(ox + x, 2 + y, f.mark[b]) : ''))).join('');
-    return `<span class="pad-face" title="${NAMES[fam][b]}">${svg(ROUND, (ch) => (ch === '#' ? '#1a1c2c' : ch === 'o' ? f.body[b] : null), marks)}</span>`;
+    return `<span class="pad-face" title="${padLabel(fam, b)}">${svg(ROUND, (ch) => (ch === '#' ? '#1a1c2c' : ch === 'o' ? f.body[b] : null), marks)}</span>`;
   }
   if (b === 12) return svg(DPAD, (ch, x, y) => (ch === '#' ? '#1a1c2c' : ch === 'o' ? (y < 4 && x === 4 ? '#ffcd75' : '#566c86') : null));
   if (b === 14) return svg(DPAD, (ch, x, y) => (ch === '#' ? '#1a1c2c' : ch === 'o' ? (x < 4 && y === 4 ? '#ffcd75' : '#566c86') : null));
-  return `<span class="kc pad">${NAMES[fam][b]}</span>`;
+  return `<span class="kc pad">${padLabel(fam, b)}</span>`;
 }
 
 const mouseGlyph = (button: 'l' | 'r') =>
   `<span class="kc mouse">${svg(MOUSE, (ch, x, y) => (ch === '#' ? '#1a1c2c' : y < 3 && ((button === 'l' && x > 0 && x < 3) || (button === 'r' && x > 3 && x < 6)) ? '#ef7d57' : ch === '.' && y > 0 && y < 7 && x > 0 && x < 6 ? '#f4f4f4' : null))}</span>`;
 
-const cap = (label: string) => `<span class="kc">${label}</span>`;
+const cap = (label: string) => `<span class="kc">${escapeHtml(label)}</span>`;
 
 // ---------------------------------------------------------------- prompts
 
@@ -143,9 +149,11 @@ function kbmLabels(id: PromptId): string[] {
     case 'aim':
       return ['MOUSE'];
     case 'fire':
-      return ['LMB'];
-    case 'charge':
-      return ['RMB'];
+    case 'charge': {
+      const [first, second] = binds[id];
+      if (first || second) return [keyLabel(first || second)];
+      return [id === 'fire' ? 'LMB' : 'RMB'];
+    }
     case 'confirm':
       return ['ENTER'];
     case 'back':
@@ -164,10 +172,14 @@ export function promptText(id: PromptId, mode: PromptMode = promptState.mode): s
   if (mode === 'touch' && (id === 'dash' || id === 'move' || id === 'parry')) return t(`mobile.${id}`);
   if (mode === 'xbox' || mode === 'ps') {
     const b = PAD_OF[id];
-    return b === undefined ? '' : NAMES[mode][b];
+    return b === undefined ? '' : padLabel(mode, b);
   }
   if (id === 'bomb') return keys('bomb').join('/') || '—';
   return kbmLabels(id).join('/') || '—';
+}
+
+function chargeLabel(): string {
+  return `${t('polish.charge')} (${t(promptState.chargeMode === 'toggle' ? 'settings.toggle' : 'settings.hold')})`;
 }
 
 /** The control lines shown on the title screen, per device. */
@@ -176,7 +188,7 @@ function controlsLine(mode: PromptMode): string {
     ['move', 'move'],
     ['aim', 'aim'],
     ['fire', 'shoot'],
-    ['charge', 'right-click weapon'],
+    ['charge', chargeLabel()],
     ['dash', 'dash'],
     ['bomb', 'special'],
     ['parry', 'parry'],
@@ -193,7 +205,7 @@ function padLegend(fam: PadFamily): string {
   const rows: [PadBtn[], string][] = [
     [['ls'], 'Move'],
     [['rs', 7], 'Aim and shoot'],
-    [[2], 'Right-click weapon (hold)'],
+    [[2], chargeLabel()],
     [[4, 6, 0], 'Dash'],
     [[5, 3], 'Special'],
     [[1], 'Parry'],
@@ -220,8 +232,8 @@ export function promptHtml(id: string, mode: PromptMode = promptState.mode): str
     const b = PAD_OF[pid];
     return b === undefined ? '' : padGlyph(mode, b);
   }
-  if (pid === 'fire') return mouseGlyph('l');
-  if (pid === 'charge') return mouseGlyph('r');
+  if (pid === 'fire' && !binds.fire.some(Boolean)) return mouseGlyph('l');
+  if (pid === 'charge' && !binds.charge.some(Boolean)) return mouseGlyph('r');
   return kbmLabels(pid).map(cap).join('');
 }
 
@@ -279,7 +291,7 @@ export function syncPrompts(input: Input, frameDt: number): void {
   else if (input.virtual.active && padId === null) mode = 'touch';
   else mode = promptModeFor(input.device, padId);
   if (mode === 'xbox' || mode === 'ps') promptState.family = mode;
-  const key = mode + '|' + bindsKey;
+  const key = mode + '|' + bindsKey + '|' + promptState.chargeMode;
   if (key === lastKey) return;
   lastKey = key;
   promptState.mode = mode;

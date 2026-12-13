@@ -9,6 +9,9 @@ export const VOICE_TEXT: Readonly<Record<string, string>> = {
   boss_hydra_phase: 'Cut one head, two return!',
   boss_hydra_defeat: 'The engine... stops...',
 
+  boss_pumpking_intro: "Trick or treat... I choose trick!",
+  boss_pumpking_phase: "Carve them up, my pumpkins!",
+  boss_pumpking_defeat: "My candle... goes out...",
   boss_king_intro: "Bop till you drop!",
   boss_king_phase: "You're getting squished now!",
   boss_king_defeat: "Nooo... my crown!",
