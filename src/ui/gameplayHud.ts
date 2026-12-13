@@ -76,6 +76,12 @@ const CSS = `
 #gp-cash .t .cost, #gp-cash .kc { font: calc(4.25 * var(--v3-type))/1.2 var(--label); }
 #gp-cash .f { margin-top: var(--p); font: calc(5.25 * var(--v3-type))/1.15 var(--font); color: var(--mist); display: flex; align-items: center; gap: calc(2 * var(--p)); }
 #gp-cash.ready { --hi: var(--yellow); }
+@media (min-width: 901px) and (min-height: 501px) {
+  #gp-cash { width: min(calc(82 * var(--p)), 27%); overflow-wrap: anywhere; }
+  #gp-cash .h, #gp-cash .t .cost, #gp-cash .kc { font-size: calc(4.75 * var(--v3-type)); }
+  #gp-cash .f { font-size: calc(6 * var(--v3-type)); }
+  [lang=ar] #gp-cash :is(.h, .f, .t) { line-height: 1.5; }
+}
 
 #gp-comeback {
   position: absolute;

@@ -980,6 +980,11 @@ export class Screens {
       }
     }
     this.titleMenu.show(name);
+    if (name === 'title') {
+      // TitleMenu refreshes the legacy illustration description when the locale changes.
+      const art = this.els.title.querySelector<HTMLImageElement>('.v3-title-art img');
+      if (art) art.alt = t('v3ui.titleScene');
+    }
     if (name !== 'none') polishMenuScreen(this.extra[name as ExtraScreen]?.el ?? this.els[name as Named]);
     if (name !== 'none' && name !== 'title') keepBackLast(this.extra[name as ExtraScreen]?.el ?? this.els[name as Named]); // uxpass
     if (name !== 'none') relocalizeDom(this.extra[name as ExtraScreen]?.el ?? this.els[name as Named], 'en');
