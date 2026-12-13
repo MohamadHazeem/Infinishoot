@@ -1,3 +1,4 @@
+import { ImpactView } from '../render/vfxImpacts';
 import { dangerLayer, fadeFriendlyMaterial, noiseFor, type NoiseGovernor } from '../render/noiseGovernor';
 import * as THREE from 'three';
 import { commit } from '../render/instancing';
@@ -66,6 +67,7 @@ const sceneFx = new WeakMap<THREE.Scene, Fx>();
 export const fxFor = (scene: THREE.Scene): Fx | undefined => sceneFx.get(scene);
 
 export class Fx {
+  readonly impact: ImpactView;
   private stars: FxPool;
   private rings: FxPool;
   private warnings: FxPool;
@@ -85,9 +87,10 @@ export class Fx {
   constructor(scene: THREE.Scene) {
     this.noise = noiseFor(scene);
     sceneFx.set(scene, this);
+    this.impact = new ImpactView(scene, this.noise);
     this.beams = makePool(scene, new THREE.CylinderGeometry(0.2, 0.5, 1, 8, 1, true).translate(0, 0.5, 0));
-    this.stars = makePool(scene, starGeometry(5, 0.42));
-    this.rings = makePool(scene, new THREE.RingGeometry(0.42, 0.5, 24).rotateX(-Math.PI / 2));
+    this.stars = makePool(scene, starGeometry(8, 0.24));
+    this.rings = makePool(scene, new THREE.RingGeometry(0.463, 0.5, 48).rotateX(-Math.PI / 2));
     this.warnings = makePool(scene, new THREE.RingGeometry(0.42, 0.5, 24).rotateX(-Math.PI / 2), true);
     this.pools = [this.stars, this.rings, this.warnings, this.beams];
     this.groundPools = [this.rings, this.warnings];
@@ -104,7 +107,7 @@ export class Fx {
     p.life[i] = life;
     p.size[i] = size;
     p.grow[i] = grow;
-    p.rot[i] = Math.random() * Math.PI;
+    p.rot[i] = (Math.round(x * 10) * 0.13 + Math.round(z * 10) * 0.47) % Math.PI;
     p.colors[i].set(color);
   }
 
@@ -120,18 +123,22 @@ export class Fx {
 
   /** A narrow rising reward column; lower quality keeps just the ground cue. */
   flourish(x: number, z: number, color: THREE.ColorRepresentation, evolution = false): void {
-    this.ring(x, z, 0.7, evolution ? 6 : 3.5, color, evolution ? 0.8 : 0.55);
+    // The bus already sends a lit ring for evolution. Keep this inner halo
+    // out of the light hook so the hero stays legible under the rising beam.
+    this.add(this.rings, x, 0.06, z, 0.7, evolution ? 0.8 : 0.55, color, evolution ? 6 : 3.5);
     if (this.noise.calm || !renderQuality.worldEffects) return;
     this.add(this.beams, x, 0.08, z, evolution ? 1.1 : 0.65, evolution ? gfx3Tuning.evolutionLife : gfx3Tuning.beamLife, color, evolution ? gfx3Tuning.evolutionHeight : gfx3Tuning.beamHeight);
     if (evolution) for (let i = 0; i < 3; i++) this.add(this.rings, x, 0.5 + i * 0.75, z, 3.2 - i * 0.5, 0.65 + i * 0.12, color, 0.25);
   }
 
   clear(): void {
+    this.impact.clear();
     this.beams.count = 0;
     this.stars.count = this.rings.count = this.warnings.count = 0;
   }
 
   update(dt: number): void {
+    this.impact.update(dt);
     for (const p of this.pools) {
       for (let i = 0; i < p.count; i++) {
         p.t[i] += dt;
@@ -152,6 +159,7 @@ export class Fx {
   }
 
   render(camera: THREE.Camera): void {
+    this.impact.render(camera);
     // Stars: pop to full size fast, then shrink while fading.
     let remaining = this.noise.impactLimit(renderQuality.level);
     for (const p of this.pools) {
@@ -167,7 +175,7 @@ export class Fx {
       const sc = st.size[i] * (k < 0.25 ? 0.5 + k * 3 : 1.25 - (k - 0.25) * 0.6);
       this.qz.setFromAxisAngle(this.zAxis, st.rot[i] + k * 0.6);
       this.q.copy(camera.quaternion).multiply(this.qz);
-      this.m4.compose(this.v.set(st.x[i], st.y[i], st.z[i]), this.q, this.s.set(sc, sc, sc));
+      this.m4.compose(this.v.set(st.x[i], st.y[i], st.z[i]), this.q, this.s.set(sc * 1.28, sc * 0.92, sc));
       st.mesh.setMatrixAt(i, this.m4);
       st.mesh.setColorAt(i, this.c.copy(st.colors[i]).multiplyScalar(1 - k * k));
     }
@@ -314,6 +322,7 @@ export class SpritePool {
       mat.polygonOffsetFactor = -2;
       mat.polygonOffsetUnits = -2;
     }
+    mat.forceSinglePass = true;
     this.mesh = new THREE.Mesh(this.geo, mat);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = o.renderOrder ?? 1;
@@ -421,7 +430,8 @@ export function spriteTextures(): NonNullable<typeof spriteArt> {
     const dy = y + 0.5 - 8;
     const d = Math.hypot(dx, dy) / 8;
     const wob = 0.82 + 0.1 * Math.cos(Math.atan2(dy, dx) * 5);
-    const a = d < wob * 0.6 ? 1 : d < wob ? ((x + y) % 2 === 0 ? 0.75 : 0.45) : 0;
+    const grit = Math.sin(dx * 17 + dy * 7) * Math.cos(dy * 5);
+    const a = Math.max(0, Math.min(1, (wob - d + 0.13 * grit) * 2.4));
     return [1, 1, 1, a];
   });
   spriteArt = { puff, glint, ring, marks };

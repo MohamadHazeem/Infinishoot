@@ -106,3 +106,21 @@ export function shapeSpin(shape: number, age: number, id: number): number {
   if (shape === BulletShape.Bolt) return Math.sin(age * 60 + id) * 0.25;
   return 0;
 }
+
+/** Additional silhouettes for the default geometry. Kind is host-only, so
+ * distinguish the base weapon families by the fields in a bullet snapshot. */
+export const enum Wake { Comet, Buckshot, Coil, Flame, Bolt, Lance, Star }
+
+export function wakeFor(shape: number, hex: number, width: number, length: number): Wake {
+  switch (shape) {
+    case BulletShape.Flame: return Wake.Flame;
+    case BulletShape.Bolt: return Wake.Bolt;
+    case BulletShape.Lance: return Wake.Lance;
+    case BulletShape.Star: return Wake.Star;
+  }
+  if (hex === 0xff7a2f || hex === 0xff5e3a) return Wake.Flame;
+  if (hex === 0xffe9a8 || hex === 0xffcd75 || hex === 0xffb627) return Wake.Buckshot;
+  if (hex === 0x3dffb0 || (hex === 0x7df9ff && width >= 0.4)) return Wake.Coil;
+  if (length >= width * 4) return Wake.Bolt;
+  return Wake.Comet;
+}
