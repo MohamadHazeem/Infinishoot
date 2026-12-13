@@ -117,7 +117,7 @@ float occlusion(vec2 uv, float z, vec2 delta) {
   float a = z - viewZ(uv + delta);
   float b = z - viewZ(uv - delta);
   float gap = max(abs(a), abs(b));
-  return smoothstep(0.028, 0.29, a + b) * (1.0 - smoothstep(1.12, 2.45, gap));
+  return smoothstep(0.022, 0.17, a + b) * (1.0 - smoothstep(0.85, 1.8, gap));
 }
 float obscuranceAt(vec2 uv) {
   float z = viewZ(uv);

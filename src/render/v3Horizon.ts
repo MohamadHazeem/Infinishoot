@@ -8,7 +8,11 @@ import { renderQuality } from './quality';
  * Its depth rises from just above the ground to the tips of distant grass.
  * Actors, props and shots occlude it, and later transparent warnings still
  * see the original depth. Neither the aim ray nor world coordinates bend. */
-export const horizonTuning = { fraction: 0.08, haze: 0.12, elevation: 0.085 };
+export const horizonTuning = {
+  fraction: 0.08, haze: 0.12, elevation: 0.085,
+  // At the default lens 9.1% leaves 90.36% of the reference footprint.
+  deckFraction: 0.091, deckHaze: 0.148,
+};
 
 const vertex = /* glsl */ `
 uniform vec4 uLens;
@@ -28,7 +32,7 @@ uniform vec3 uZenith;
 uniform vec3 uHorizon;
 uniform vec3 uDistant;
 uniform vec4 uVista;
-uniform vec4 uWeather; // dusk, skyline (-1 alpine / 1 neon), mist width, coast offset
+uniform vec4 uWeather; // dusk, skyline (-1 alpine, 1 neon, 2 sky), mist width, coast offset
 uniform sampler2D uCloudMap;
 uniform float uTime;
 uniform float uNight;
@@ -43,7 +47,10 @@ void main() {
   float x = (vScreen.x - 0.5) * uVista.x;
   float y = (vScreen.y - 1.0 + uVista.y) + 0.025 * x * x;
   float k = uWeather.x;
-  float city = uWeather.y;
+  bool fortress = uWeather.y > 1.5;
+  bool city = uWeather.y == 1.;
+  // Make room under the distant shore for the drop into the clouds.
+  if (fortress || (city && uDetail)) y -= .012;
   float t = uTime * 0.004;
   float drift = uVista.z * 0.002;
   float bank = cloud(vec2(x * 0.82 + drift + t, 0.31 + y * 3.2 + uVista.w * 0.003));
@@ -87,11 +94,16 @@ void main() {
   ridge = mix(0.004, ridge, valley);
   coast = mix(-0.008, coast, valley);
   float building = floor(shoreU * 68.0);
-  if (city > 0.5) {
+  if (city) {
     ridge = 0.015 + 0.035 * hash(vec2(floor(u * 104.0),3.0));
     coast = 0.002 + 0.057 * hash(vec2(building,7.0));
     ridge *= mix(0.48,1.0,valley);
     coast *= mix(0.42,1.0,valley);
+  }
+  if (fortress) {
+    // Broken islands at two distances; haze lifts the more distant range.
+    ridge = .57 * ridge + .005;
+    coast = .57 * coast + .004;
   }
   float edge = 0.0013;
   float a = smoothstep(y - edge, y + edge, ridge);
@@ -104,10 +116,17 @@ void main() {
   float plane = smoothstep(-.14,.14, flank + .36 * (wisps - .5));
   vec3 face = mix(uHorizon,uDistant,0.84 - 0.28 * plane);
   face = mix(face,vec3(0.52,0.79,1.0) * (.49 + plane * .51),snow);
+  if (fortress) face = mix(face, uHorizon, .43);
   col = mix(col, face, a);
   vec3 land = uDistant * (0.68 + 0.54 * hills + 0.19 * peaks);
   land += 0.05 * sun * smoothstep(coast - 0.008,coast,y);
-  if (city > 0.5) {
+  if (city) {
+    if (uDetail) {
+      // Recess one face of the tower, then pick out a few roof lights.
+      float panel = fract(shoreU * 68.);
+      float cap = smoothstep(coast - .003,coast,y) * step(.64, hash(vec2(building,4.)));
+      land = land * (.57 + .55 * step(.31,panel)) + vec3(.52,.044,.25) * cap;
+    }
     vec2 cells = vec2(shoreU * 340.0, y * 165.0);
     float lamp = step(0.76, hash(floor(cells))) * step(0.42,fract(cells.x)) * step(0.54,fract(cells.y));
     land += mix(vec3(1.1,0.07,0.44),vec3(0.03,0.88,1.1),hash(vec2(building,2.0))) * lamp;
@@ -118,12 +137,41 @@ void main() {
   float path = (1. - smoothstep(.01,.22,abs(x - sunX))) * smoothstep(.47,.63,ripples);
   float glitter = smoothstep(0.62,0.71,cloud(vec2(u * 2.9, y * 23.0 + t)));
   vec3 water = mix(uDistant, uHorizon, 0.08 + 0.27 * ripples) + sun * (path + 0.22 * glitter);
+  if (fortress) {
+    // Stacks of sunlit cumulus float below the rampart. Use the existing
+    // cloud samples for both the near cloud lip and its blue underside.
+    float billow = .67 * bank + .33 * wisps;
+    float deckCloud = y + .009 - (billow - .48) * .061 - .012 * peaks;
+    float crest = 1. - smoothstep(.001,.004,deckCloud);
+    vec3 puff = mix(uDistant, uHorizon, .17 + .35 * bank);
+    puff += sun * (.71 - .68 * smoothstep(.0,.009,-deckCloud));
+    water = mix(uDistant * .47, puff, crest);
+    sea = max(sea,crest);
+  } else if (city && uDetail) {
+    // Reflections below the elevated roofs fade to a deep violet gulf.
+    float below = smoothstep(.0,.024,-y);
+    float reflectLight = smoothstep(.35,.8,ripples) * (.14 + .48 * glitter);
+    water = mix(uDistant + uHorizon * reflectLight, uZenith * .29, below);
+  }
   col = mix(col, water, sea);
   // A broken low cloud bank softens the transition into the playable island.
   float mist = smoothstep(0.0,0.05, -y + 0.038 * (bank - 0.52));
   col = mix(col, uHorizon, mist * 0.31);
   float coverage = smoothstep(-uWeather.z, -0.006, y + 0.058 * (bank - 0.52));
   coverage *= smoothstep(1. - uVista.y - uWeather.z, 1. - uVista.y, vScreen.y);
+  if (fortress || (city && uDetail)) {
+    // A staggered far lip with a soft veil over the last course of plates.
+    // Backdrop depth still lets actors, kit silhouettes and shots through.
+    float distanceToLip = vScreen.y - (1. - uVista.y);
+    float notch = clamp(abs(fract(shoreU * 4.) - .5) * .25 - .082, 0., .007);
+    // The notch can expose more ground, never cover more of it.
+    float cut = distanceToLip - notch;
+    float veil = smoothstep(-uWeather.z,.006,distanceToLip);
+    float ledge = 1. - smoothstep(.001,.003,abs(cut - .001));
+    vec3 glint = fortress ? vec3(.84,.62,.31) : vec3(.05,.51,.76);
+    col = mix(mix(uDistant * .32,glint,ledge),col,smoothstep(.005,.008,cut));
+    coverage = max(smoothstep(0.,.002,cut),veil * (.24 + .28 * bank));
+  }
   outColor = vec4(col, coverage);
 }
 `;
@@ -206,6 +254,9 @@ export class Horizon {
     const night = u.uNight.value;
     const dusk = daylight.dusk;
     const neon = biome === 'neon';
+    const deck = u.uDetail.value && (neon || biome === 'sky');
+    const fraction = deck ? t.deckFraction : t.fraction;
+    const haze = deck ? t.deckHaze : t.haze;
     const tint = this.tint;
     const n = neon ? night * 0.38 : currentBiome()?.variant ? night * 0.60 : night;
     u.uZenith.value
@@ -227,11 +278,11 @@ export class Horizon {
       camera.position.y - t.elevation,
       Math.sin(pitch),
       Math.cos(pitch) / camera.projectionMatrix.elements[5],
-      t.haze,
+      haze,
     );
-    u.uVista.value.set(camera.aspect, t.fraction, camera.position.x, camera.position.z);
+    u.uVista.value.set(camera.aspect, fraction, camera.position.x, camera.position.z);
     const offset =
       biome === 'peaks' ? 0.37 : biome === 'magma' ? 0.75 : biome === 'sky' ? -0.49 : 0;
-    u.uWeather.value.set(dusk, neon ? 1 : biome === 'peaks' ? -1 : 0, t.haze - t.fraction, offset);
+    u.uWeather.value.set(dusk, neon ? 1 : biome === 'peaks' ? -1 : deck ? 2 : 0, haze - fraction, offset);
   }
 }

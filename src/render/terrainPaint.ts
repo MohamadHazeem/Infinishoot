@@ -12,12 +12,12 @@ const swatches: Record<string, string[]> = {
   'meadow:haunted': ['#302750', '#786397', '#613651', '#c37356', '#43365b', '#b4c577'],
   dunes: ['#ce7847', '#ffda88', '#ab5640', '#e5975f', '#ad5135', '#ffefc6'],
   'dunes:night': ['#635690', '#bea4cc', '#614778', '#d59097', '#69528d', '#edcdb7'],
-  peaks: ['#6d92c5', '#d5f0fa', '#3d74a8', '#78bed5', '#546493', '#d4fbff'],
+  peaks: ['#7999bb', '#cee3e5', '#416480', '#80b0bc', '#546493', '#d4fbff'],
   'peaks:aurora': ['#619ea9', '#c8f3ed', '#586ba9', '#85afd9', '#426086', '#9effee'],
-  magma: ['#272943', '#795164', '#302a42', '#56425a', '#36283c', '#a75a4b'],
+  magma: ['#24273e', '#745062', '#252438', '#4f465b', '#36283c', '#a75a4b'],
   'magma:ashen': ['#393447', '#8d8592', '#453d55', '#716079', '#322e45', '#d9a078'],
-  neon: ['#132446', '#4b6695', '#25214c', '#51458e', '#312852', '#5dfaff'],
-  sky: ['#517aa0', '#b2cbd9', '#356686', '#639db2', '#385375', '#ffce73'],
+  neon: ['#071928', '#266079', '#0e2032', '#294859', '#182737', '#72faff'],
+  sky: ['#91877e', '#fff1c8', '#264953', '#63968b', '#293747', '#ffcf75'],
   factory: ['#365679', '#6295ab', '#8e4139', '#de7653', '#253c65', '#ffcd55'],
   candy: ['#db618e', '#ffb5bc', '#9f514d', '#ec996c', '#b7607e', '#fff2b2'],
   ruins: ['#185873', '#59ae9b', '#58857c', '#b2b890', '#245671', '#aedfba'],
@@ -91,6 +91,12 @@ export function terrainNoise(): THREE.DataTexture {
 // Shared by land and water, including AUTO transitions during a stage.
 const detail = {
   get value() { return renderQuality.level >= 2 ? 1 : 0; },
+};
+
+// HIGH has full resolution and a linear HDR light buffer. On smaller
+// targets leave more contrast for narrow warnings against snow and ice.
+export const snowLightLimit = {
+  get value() { return renderQuality.level === 4 ? 0.62 : 0.48; },
 };
 
 // Keep the shared material's sun, light clusters, shadow receiver, fog and weather.
@@ -183,7 +189,9 @@ const strata: Record<string, string> = {
   `,
   magma: `
     float activeHeat = smoothstep(.40, .77, broad.r * .66 + fine.r * .22 + fine.a * .12);
-    float hot = activeHeat * (.88 + .12 * sin(uPaintTime * 1.45 + p.y + 4. * stone.r));
+    // A cooler central shelf leaves space for warnings and impact light.
+    float shelfHeat = mix(.26, 1., smoothstep(2.9, 6.4, length(vWorld.xz) + broad.g));
+    float hot = activeHeat * shelfHeat * (.88 + .12 * sin(uPaintTime * 1.45 + p.y + 4. * stone.r));
     float fissure = 1. - smoothstep(.012, .075, stone.b);
     // A chipped, cooled lip between the basalt crown and molten core.
     float shelf = smoothstep(.085,.17,stone.b) * (1. - smoothstep(.17,.27,stone.b));
@@ -204,47 +212,64 @@ const strata: Record<string, string> = {
   `,
 };
 
-// Clipped corners, raised lips and fasteners on staggered metal plates.
-// Use continuous world coordinates for the reflected light across the seams.
+// Interlocking hull sections. A folded seam runs along each strake and
+// each row uses a different span and stagger. Keep the fittings in metres.
 const deck = /* glsl */ `
   vec2 deck = vWorld.xz;
   float radius = length(deck);
-  float row = floor((deck.y + 1.4) / 2.8);
-  float shift = fract(row * .382) * 5.4;
-  vec2 local = (fract((deck + vec2(shift, 1.4)) / vec2(5.4, 2.8)) - .5) * vec2(5.4, 2.8);
-  vec2 q = abs(local);
-  vec2 gap = vec2(2.7, 1.4) - q;
-  float edge = min(min(gap.x, gap.y), (gap.x + gap.y - .36) * .707);
-  float bolt = length(gap - vec2(.32, .32));
+  float foldX = abs(fract((deck.x + 1.3) / 15.) - .5);
+  float course = deck.y + clamp(foldX * 15. - 2.5, 0., 1.55) + 2.1;
+  float row = floor(course / 6.2);
+  float stagger = fract(row * .618 + .24);
+  float width = 7.4 + 4.8 * stagger;
+  float along = deck.x + 12. * stagger + .18 * course;
+  vec2 tile = vec2(along / width, course / 6.2);
+  vec2 size = vec2(width, 6.2);
+  vec2 local = (fract(tile) - .5) * size;
+  vec2 gap = .5 * size - abs(local);
+  float plate = fract(floor(tile.x) * .382 + row * .72);
+  float edge = min(min(gap.x, gap.y), .707 * (gap.x + gap.y - .61));
   float lane = smoothstep(.32, .68, vLand.x);
   float sheen = smoothstep(.22, .82, broad.r + (fine.a - .5) * .16);
-  vec3 panel = mix(mix(uCool, uWarm, .28 + .48 * sheen), mix(uRut, uSand, .45 + .42 * sheen), lane);
-  // Brushed enamel catches a thin highlight across the grain. Expose
-  // short scratches near the worked edges using the same four samples.
+  vec3 panel = mix(mix(uCool, uWarm, .25 + .52 * sheen + .18 * plate),
+    mix(uRut, uSand, .27 + .49 * sheen + .15 * plate), lane);
   float wear = (1. - smoothstep(.0,.12,bristle.b)) * smoothstep(.53,.78,fine.g);
-  pigment = panel * (.91 + .07 * stone.r + .09 * bristle.g + .13 * wear);
-  pigment *= .65 + .35 * smoothstep(.025, .08, edge) + .125 * (1. - smoothstep(.01, .05, abs(edge - .11)));
-  // Accumulated dirt below the bevel, burnished leading edges and inset
-  // fasteners. All use the same three paint layers as the plate faces.
-  float patina = (.53 + .52 * fine.g + .28 * stone.a) * (1. - smoothstep(.06,.54,edge));
-  float facingLip = gap.x < gap.y ? sign(local.x) : -sign(local.y);
-  pigment *= 1. - .27 * patina + .18 * facingLip * (1. - smoothstep(.02,.068,abs(edge - .118)));
-  pigment *= 1. - .46 * (1. - smoothstep(.07,.105,bolt)) - .22 * (1. - smoothstep(.08,.22,bolt));
-  pigment += uEdge * .23 * (1. - smoothstep(.022,.065,bolt)) * (.5 + fine.r);
-  float groove = (1. - smoothstep(.025, .06, abs(gap.y - .21))) * smoothstep(.45, .6, gap.x);
-  float dash = smoothstep(.64, .69, fract(q.x * 3.4 + q.y * 1.6)) * (1. - smoothstep(.94, 1., fract(q.x * 3.4 + q.y * 1.6)));
-  float port = (1. - smoothstep(.08, .13, abs(gap.y - .29))) * step(.72, gap.x) * step(gap.x, 1.83);
+  float brushed = .87 + .09 * stone.r + .14 * bristle.g + .17 * wear;
+  float bevel = 1. - smoothstep(.018,.067,abs(edge - .106));
+  float lip = gap.x < gap.y ? sign(local.x) : -sign(local.y);
+  float patina = (.52 + .48 * fine.g + .24 * stone.a) * (1. - smoothstep(.03,.43,edge));
+  pigment = panel * brushed * (.68 + .32 * smoothstep(.01,.066,edge) - .30 * patina);
+  pigment += uWarm * (.1 + .18 * lip) * bevel;
+  // A pair of inset rivets either side of the clipped corner.
+  float bolt = length(vec2(min(gap.x,gap.y) - .24, max(gap.x,gap.y) - .86));
+  pigment *= 1. - .45 * (1. - smoothstep(.063,.124,bolt));
+  pigment += uEdge * .32 * (1. - smoothstep(.02,.055,bolt));
   float dial = 1. - smoothstep(4.66, 4.74, radius);
-  pigment = mix(pigment, mix(uRut, uSand, .35 + .46 * broad.r), dial * .84);
+  pigment = mix(pigment, mix(uRut, uSand, .36 + .36 * broad.r) * brushed, dial);
   float outline = 1. - smoothstep(.025, .075, abs(radius - 4.52));
   float rim = 1. - smoothstep(.04, .12, abs(radius - 4.78));
   vec2 fold = abs(deck);
   vec2 axis = vec2(max(fold.x, fold.y), min(fold.x, fold.y));
   float marks = smoothstep(3.89, 4.02, axis.x) * (1. - smoothstep(4.35, 4.44, axis.x)) * (1. - smoothstep(.09, .16, axis.y));
+  // Recessed vents and a single illuminated service bay per panel.
+  float port = (1. - smoothstep(.10,.16,abs(local.y + 2.74))) *
+    (1. - smoothstep(.78,.87,abs(local.x - 1.35))) * (1. - dial);
+  float dash = smoothstep(.36,.56,fract(local.x * 3.6 + local.y * 1.4));
+  pigment *= 1. - port * (.48 + .24 * dash);
 `;
 
 const inlay: Record<string, string> = {
   sky: `
+    // Paired swept wings extend the compass towards the two moorings.
+    // Layer the feathers in the paint so there is no extra decal pass.
+    float span = fold.x - 5.15;
+    float feather = fold.y + .24 * span;
+    float flight = min(span - .2 * fold.y, 4.65 - span - 1.28 * fold.y);
+    float plume = min(flight, min(feather - .71, 2.75 - feather));
+    float stripe = abs(fract((feather - .71) * 1.5) - .5);
+    float wing = smoothstep(.01,.09,plume) * (1. - smoothstep(.29,.46,stripe));
+    pigment = mix(pigment, uRock, .78 * smoothstep(-.11,.02,plume));
+    pigment = mix(pigment, uEdge, wing * (.63 + .26 * bristle.g));
     // Brass compass with four split enamel points and four smaller intercardinal points.
     float spear = axis.y * 4.4 + axis.x;
     float diamond = (axis.x - axis.y) * 3.1 + .707 * (axis.x + axis.y);
@@ -255,14 +280,14 @@ const inlay: Record<string, string> = {
     float split = step(0., deck.x * deck.y * (fold.x - fold.y));
     pigment = mix(pigment, mix(vec3(.92,.65,.32),vec3(1.,.92,.73), split), 1. - smoothstep(-.12,.02,star));
     pigment = mix(pigment, uRock, 1. - smoothstep(.91, 1., radius));
-    pigment = mix(pigment, uEdge, max(outline, max(marks, dash * port * (1. - dial))) * .84);
+    pigment = mix(pigment, uEdge, max(outline, max(marks, dash * port * smoothstep(9.8,10.,radius))) * .84);
     // Recess the enamel and seat the raised brass bezel in a broad shadow.
     float tick = abs(fract((axis.y / max(axis.x,.01)) * 9. + .5) - .5);
     float scaleMark = (1. - smoothstep(.055,.13,tick)) * (1. - smoothstep(.045,.075,abs(radius - 4.25)));
     pigment = mix(pigment, uEdge, scaleMark * .78);
     float seat = 1. - smoothstep(.06,.5,abs(radius - 4.95));
     float patched = .62 + .5 * fine.g + .2 * stone.a;
-    pigment *= 1. - .42 * rim - .21 * seat * patched - .22 * groove * (1. - dial);
+    pigment *= 1. - .42 * rim - .21 * seat * patched - .12 * bevel * (1. - dial);
     pigment += uEdge * (.06 + .10 * fine.g) * (1. - smoothstep(.012,.07,abs(radius - 4.63)));
   `,
   factory: `
@@ -274,29 +299,29 @@ const inlay: Record<string, string> = {
     pigment *= 1. - .33 * rim;
   `,
   neon: `
+    // Black glass, with a broken reflection under each recessed strip.
     float rain = texture(uPaint, p * vec2(.19,.053)).r;
-    float wet = smoothstep(.36,.62,stone.r * .5 + rain * .5);
-    vec3 tube = mix(vec3(.10,.80,1.), vec3(.92,.14,.58), smoothstep(.3,.66,broad.r));
-    float channel = groove * (.25 + .75 * dash) + port * .32 + .6 * (1. - smoothstep(.02,.07,bolt));
-    // Broken, shallow pools of reflected tube light. The old tall streaks
-    // crossed several panels and read as a screen-space veil.
-    float streak = smoothstep(.53, .81, rain) * (.034 + .065 * bristle.g)
-      * smoothstep(.34,.59,stone.g) * (1. - smoothstep(.25,1.2,gap.y));
-    float light = .012 + wet * streak + channel * .69 * (1. - dial) + .5 * outline + .4 * marks;
-    emission = tube * light;
-    float bevel = (1. - smoothstep(.012,.05,abs(edge - .115))) * (1. - dial);
-    emission += vec3(.07,.20,.32) * (.18 + .6 * wet) * bevel;
-    // Rain picks out the far-facing lip. Break up the reflected bar so it
-    // cannot read as a continuous warning line or overlap the landing pad.
-    float reflection = smoothstep(.53,.69,bristle.g + .16 * fine.r) * wet;
-    emission += tube * reflection * (1. - dial) * (1. - smoothstep(.22,.86,gap.y)) * .068;
-    // Let the wet pad catch the cool skyline behind the crowd. The four
-    // inset cyan lamps reflect along the diagonals, clear of the exits.
-    float silver = .55 + .36 * rain + .32 * bristle.g - .055 * deck.y;
-    emission += vec3(.012,.038,.071) * dial * silver * uNight;
-    float lamp = (1. - smoothstep(.18,.97,axis.x - axis.y)) * (1. - smoothstep(.13,1.35,abs(radius - 4.49)));
-    emission += vec3(.014,.175,.21) * lamp * (.34 + .66 * bristle.g);
-    pigment *= .9 + .2 * sheen;
+    float wet = smoothstep(.32,.68,stone.r * .46 + rain * .54);
+    vec3 tube = mix(vec3(.02,.74,1.), vec3(1.,.12,.44), step(.5,plate));
+    float strip = port * (1. - smoothstep(.036,.088,abs(local.y + 2.74)));
+    float reflected = smoothstep(.29,.82,.39 * bristle.g + .61 * stone.g) * wet;
+    float halo = (1. - smoothstep(.47,1.42,abs(local.x - 1.35))) *
+      (1. - smoothstep(.12,1.85,local.y + 2.74)) * (1. - dial);
+    emission = tube * (strip * 1.48 + halo * (.036 + .22 * reflected));
+    // Short cyan traces lead into the landing lights. Keep the four
+    // exits open and the landing surface free of bright lines.
+    float diagonal = abs(axis.x - axis.y);
+    float track = abs(diagonal - .44);
+    float lead = smoothstep(4.66,4.84,radius) * (1. - smoothstep(6.42,6.58,radius));
+    float trace = (1. - smoothstep(.024,.086,track)) * lead;
+    float lamp = (1. - smoothstep(.18,.97,diagonal)) * (1. - smoothstep(.13,1.41,abs(radius - 4.49)));
+    emission += vec3(.022,.73,.98) * (trace * .62 + lamp * (.14 + .30 * reflected));
+    emission += vec3(.09,.32,.52) * (marks + .43 * outline + bevel * .22 * (1. - dial));
+    // Cool reflections lengthen toward the far side of the pad.
+    float silver = .45 + .45 * rain + .26 * bristle.g - .054 * deck.y;
+    emission += vec3(.008,.035,.047) * dial * silver;
+    emission += vec3(.012,.042,.066) * reflected;
+    pigment *= .85 + .24 * sheen;
   `,
 };
 
@@ -313,7 +338,7 @@ export function terrainMaterial(b: BiomeDef, seed: number): RetroMaterial {
   const mat = createRetroMaterial({ vertexColors: true, unlit: b.id === 'neon' ? 0.14 : 0.045 });
   // Snow is already near white. Keep stacked projectile lights from
   // erasing its brushwork, without dimming the projectiles themselves.
-  if (b.id === 'peaks') mat.uniforms.uLightMax = { value: 0.36 };
+  if (b.id === 'peaks') mat.uniforms.uLightMax = snowLightLimit;
   if (b.id === 'dunes' || b.id === 'candy' || b.id === 'sky') mat.uniforms.uLightMax = { value: 0.79 };
   const palette = terrainColors(b);
   const names = ['uCool', 'uWarm', 'uRut', 'uSand', 'uRock', 'uEdge'];
@@ -346,7 +371,7 @@ export function terrainMaterial(b: BiomeDef, seed: number): RetroMaterial {
       ${b.id === 'magma' ? 'emission = vec3(1.,.23,.025) * (1. - smoothstep(.02,.16,broad.b)) * broad.r;' : ''}
       ${
         metal
-          ? `float seam = abs(fract(vWorld.z / 2.8 + .5) - .5);
+          ? `float seam = abs(fract(vWorld.z / 6.2 + .34) - .5);
         pigment *= .76 + .24 * smoothstep(.01,.05,seam);
         ${b.id === 'neon' ? 'emission = uEdge * (1. - smoothstep(.01,.04,seam)) * .32;' : ''}`
           : ''

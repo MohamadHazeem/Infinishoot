@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { BiomeDef } from '../data/biomes';
 import { createRetroMaterial } from './retroMaterial';
-import { paintSurface } from './terrainPaint';
+import { paintSurface, snowLightLimit } from './terrainPaint';
 
 export const oceanLevel = -3.6;
 
@@ -40,7 +40,7 @@ const lava = /* glsl */ `
   pigment += vec3(.18,.34,.23) * smoothstep(.91, .99, fire);
   float rim = smoothstep(.0, .35, shore + (swell.g - .5) * .28);
   pigment = mix(vec3(.48,.09,.09), pigment, rim);
-  emission = vec3(.69,.26,.025) * fire * rim;
+  emission = vec3(.93,.34,.028) * fire * rim;
 `;
 
 const pond = /* glsl */ `
@@ -85,9 +85,9 @@ export function waterMaterial(kind: string, sea?: BiomeDef) {
   const hot = kind === 'lava';
   const mat = createRetroMaterial({ unlit: hot ? 1 : kind === 'clouds' ? 0.78 : 0.32 });
   mat.name = 'Terrain pool';
-  if (kind === 'ice') mat.uniforms.uLightMax = { value: 0.29 };
+  if (kind === 'ice') mat.uniforms.uLightMax = snowLightLimit;
   mat.userData.v3 = hot
-    ? { roughness: 0.58, emissive: '#ff5912', emissiveIntensity: 0.26, outline: false }
+    ? { roughness: 0.58, emissive: '#ff5912', emissiveIntensity: 0.85, outline: false }
     : { roughness: kind === 'ice' ? 0.15 : 0.27, outline: false };
   const colors = oceanColors[sea?.id ?? 'meadow'] ?? oceanColors.meadow;
   mat.uniforms.uReef = { value: new THREE.Color(colors[0]) };
