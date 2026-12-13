@@ -1,5 +1,6 @@
 import { isolateNumbers, localizeHtml, localize } from '../i18n';
 import type { Game } from '../game/game';
+import { AlertMarkers } from '../render/lod';
 import type { WorldEvent } from '../game/systems/worldEvents';
 import {
   WORLD_EVENTS,
@@ -23,7 +24,8 @@ import {
 const CSS = `
 #wevent {
   position: relative;
-  min-width: 190px;
+  min-width: min(100%, calc(68 * var(--p)));
+  max-width: 100%;
   margin-top: calc(2 * var(--p));
   padding: calc(2 * var(--p)) calc(3 * var(--p));
   --bg: var(--night);
@@ -39,11 +41,11 @@ const CSS = `
     var(--p) 0 0 0 var(--ink),
     0 calc(2 * var(--p)) 0 0 var(--ink);
   pointer-events: none;
-  text-shadow: var(--outline);
+  text-shadow: none;
 }
-#wevent .h { display: flex; justify-content: space-between; gap: 10px; font: 10px var(--label); letter-spacing: 1px; color: var(--wc, var(--orange)); }
-#wevent .t { font: 20px var(--font); color: var(--white); line-height: 1.1; margin-top: 2px; }
-#wevent .s { font: 13px var(--font); color: var(--mist); }
+#wevent .h { display: flex; justify-content: space-between; gap: calc(2.5 * var(--p)); font: calc(4 * var(--v3-type)) var(--label); letter-spacing: calc(0.25 * var(--p)); color: var(--wc, var(--orange)); }
+#wevent .t { font: calc(6 * var(--v3-type)) var(--font); color: var(--white); line-height: 1.1; margin-top: 2px; }
+#wevent .s { font: calc(5.5 * var(--v3-type))/1.25 var(--font); color: var(--mist); }
 #wevent .bar { display: flex; gap: var(--p); margin-top: calc(2 * var(--p)); height: calc(3 * var(--p)); }
 #wevent .bar i { flex: 1; background: var(--ink); }
 #wevent .bar i.on { background: var(--wc, var(--orange)); }
@@ -56,17 +58,17 @@ const CSS = `
 #wevent .meter .bar { flex: 1; margin-top: 0; }
 #wevent .meter .bar i.on { background: var(--yellow); }
 #wevent .meter .bar i.hot { background: var(--orange); }
-#wevent .tag { font: 12px var(--label); letter-spacing: 1px; color: var(--mist); min-width: 54px; text-align: right; }
+#wevent .tag { font: calc(4 * var(--v3-type)) var(--label); letter-spacing: calc(0.25 * var(--p)); color: var(--mist); text-align: end; }
 #wevent .tag.hidden { color: var(--cyan); }
 #wevent .tag.lit { color: var(--yellow); }
-#wevent .row { display: flex; justify-content: space-between; gap: 8px; font: 13px var(--font); color: var(--white); margin-top: var(--p); }
-#wevent .loud { color: var(--ink); background: var(--orange); padding: 0 calc(2 * var(--p)); font: 11px var(--label); letter-spacing: 1px; }
-#wevent .hunt { color: var(--red); }
+#wevent .row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: calc(2 * var(--p)); font: calc(5.5 * var(--v3-type))/1.25 var(--font); color: var(--white); margin-top: var(--p); }
+#wevent .loud { color: var(--ink); background: var(--orange); padding: 0 calc(2 * var(--p)); font: calc(4 * var(--v3-type)) var(--label); letter-spacing: calc(0.25 * var(--p)); }
+#wevent .hunt { color: var(--orange); }
 #wevent .grab { height: var(--p); margin-top: var(--p); background: var(--ink); }
 #wevent .grab div { height: 100%; background: var(--cyan); }
 #wevent.pop { animation: wevpop 0.45s steps(3); }
 @keyframes wevpop { 0% { transform: translateY(calc(-2 * var(--p))) scale(1.08); } 100% { transform: none; } }
-#wevptr { position: absolute; left: 0; top: 0; pointer-events: none; font: 12px var(--label); color: var(--wc, var(--cyan)); text-shadow: var(--outline); text-align: center; }
+#wevptr { position: absolute; left: 0; top: 0; pointer-events: none; font: calc(4 * var(--v3-type)) var(--label); color: var(--wc, var(--cyan)); text-shadow: var(--outline); text-align: center; }
 #wevptr .a { position: absolute; left: -9px; top: -9px; width: 18px; height: 18px; background: var(--wc, var(--cyan)); clip-path: polygon(0 0, 100% 50%, 0 100%, 25% 50%); }
 #wevptr .m { position: absolute; left: -40px; top: 14px; width: 80px; }
 `;
@@ -76,6 +78,7 @@ const SEGS = 10;
 const HUD_COLOR: Record<string, string> = { collapse: 'var(--orange)', flood: 'var(--sky)', split: 'var(--yellow)', giant: 'var(--mist)', eclipse: 'var(--cyan)', flower: 'var(--lime)', volcano: 'var(--orange)', stealth: 'var(--cyan)' };
 
 export class WorldEventHud {
+  private alerts = new AlertMarkers();
   private el: HTMLElement | null = null;
   private ptr: HTMLElement | null = null;
   private last = '';
@@ -109,6 +112,7 @@ export class WorldEventHud {
   }
 
   update(g: Game, ev: WorldEvent | null): void {
+    if (ev?.stealth?.active) this.alerts.clearSightline(g);
     if (!this.mount()) return;
     const el = this.el!;
     const show = !!ev && g.isCombatMode && !(ev.done && ev.kind !== 'stealth') && !(ev.kind === 'stealth' && ev.done);
@@ -261,7 +265,7 @@ export class WorldEventHud {
     const y = cy + dy * k;
     p.toggleAttribute('hidden', false);
     p.style.setProperty('--wc', HUD_COLOR[ev.kind]);
-    p.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+    p.style.transform = `translate(${Math.round(x)}px, clamp(var(--pointer-ceiling, 0px), ${Math.round(y)}px, var(--pointer-floor, 100vh)))`;
     (p.firstElementChild as HTMLElement).style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
     const me = g.hero.player;
     const txt = `${Math.round(Math.hypot(tx - me.x, tz - me.z))}M`;

@@ -62,6 +62,9 @@ body.tm-cine #ingame { visibility: hidden; }
 .reduce-flash #tm-vhs .tag, .reduce-flash #tm-vhs .track { animation: none !important; }
 
 /* ---- Letterbox (bullet time, replay, clutch revive) */
+/* #hud is fixed, so a negative layer stays above the game canvas and
+   below every HUD anchor, including while the bars animate out. */
+body:not(.tm-cine) #hud #tm-bars { z-index: -1; }
 #tm-bars .bar {
   position: absolute; left: 0; right: 0; height: 0;
   background: var(--ink);
@@ -72,7 +75,7 @@ body.tm-cine #ingame { visibility: hidden; }
 #tm-bars.on .bar { height: 6vh; }
 #tm-bars.wide.on .bar { height: 11vh; }
 #tm-bars .cc {
-  position: absolute; left: 50%; bottom: calc(6vh + 120px);
+  position: absolute; left: 50%; bottom: max(19vh, calc(36 * var(--p) * var(--ui, 1)));
   transform: translateX(-50%);
   font: 40px/1 var(--display); color: var(--yellow);
   text-shadow: var(--outline);

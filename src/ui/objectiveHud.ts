@@ -81,7 +81,7 @@ const CSS = `
   left: 0;
   top: 0;
   pointer-events: none;
-  font: 12px var(--label);
+  font: calc(4 * var(--v3-type)) var(--label);
   color: var(--yellow);
   text-shadow: var(--outline);
   text-align: center;
@@ -149,15 +149,18 @@ export class ObjectiveHud {
     const on = Math.floor((Math.min(o.cur, o.max) / Math.max(1, o.max)) * segs + 1e-6);
     const hp = (o.kind === 'beacon' || o.kind === 'escort') && o.active ? Math.round(o.hp) : -1; // escort: the core's life
     const sub = o.state === 'done' ? 'COMPLETE! CHEST + GOLD' : o.state === 'failed' ? 'FAILED' : o.hint;
-    const key = `${o.kind}|${o.state}|${o.count}|${sub}|${on}|${hp}`;
+    const key = `${o.kind}|${o.state}|${o.title}|${o.count}|${sub}|${on}|${hp}`;
     if (key !== this.last) {
       this.last = key;
       let bar = '';
       for (let i = 0; i < segs; i++) bar += `<i class="${i < on ? 'on' : ''}"></i>`;
+      // Preserve the side objective even on frames where this runs after Hud.update.
+      const side = el.querySelector(':scope > .challenge, :scope > .done');
       el.innerHTML =
         localizeHtml(`<div class="h"><span>★ OBJECTIVE</span><span>${o.count}</span></div>` +
         `<div class="t">${o.title}</div><div class="s">${sub}</div><div class="bar">${bar}</div>` +
         (hp >= 0 ? `<div class="hp"><div style="width:${hp}%"></div></div>` : ''));
+      if (side) el.appendChild(side);
       el.className = o.state === 'active' ? '' : o.state;
       if (o.state !== this.lastState && this.lastState) {
         el.classList.add('pop');
@@ -167,7 +170,7 @@ export class ObjectiveHud {
     el.toggleAttribute('hidden', false);
     if (ptr && o.active) {
       p.toggleAttribute('hidden', false);
-      p.style.transform = `translate(${Math.round(ptr.x)}px, ${Math.round(ptr.y)}px)`;
+      p.style.transform = `translate(${Math.round(ptr.x)}px, clamp(var(--pointer-ceiling, 0px), ${Math.round(ptr.y)}px, var(--pointer-floor, 100vh)))`;
       (p.firstElementChild as HTMLElement).style.transform = `rotate(${ptr.ang}rad)`;
       const m = p.lastElementChild as HTMLElement;
       const txt = `${ptr.dist}M`;

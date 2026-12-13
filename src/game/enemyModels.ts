@@ -225,8 +225,20 @@ function pairEyes(
  * Returning false after adding a biome ornament deliberately keeps the
  * native body underneath it. All pieces use the same instanced draw.
  */
-export function buildRefreshedEnemyModel(def: EnemyDef, add: EnemyPartAdder): boolean {
+export function buildRefreshedEnemyModel(def: EnemyDef, emit: EnemyPartAdder): boolean {
   const r = def.radius;
+  // Keep the eye, wing tips and tail inside the contact footprint. Leave
+  // the vertical profile intact so each biome's headgear still fits.
+  const swarm = def.model === 'swarmer' || def.armour === 'swarm';
+  const add: EnemyPartAdder = swarm ? (g, color, x, y, z) => {
+    const pos = g.getAttribute('position');
+    let extent = 0;
+    for (let i = 0; i < pos.count; i++) {
+      extent = Math.max(extent, Math.hypot(x + pos.getX(i), z + pos.getZ(i)));
+    }
+    const k = Math.min(0.8, 1.1 * r / extent);
+    emit(g.scale(k, 1, k), color, x * k, y, z * k);
+  } : emit;
   const B = def.bodyColor;
   const A = def.accentColor;
 
@@ -251,17 +263,17 @@ export function buildRefreshedEnemyModel(def: EnemyDef, add: EnemyPartAdder): bo
       add(new THREE.SphereGeometry(r, 9, 6).scale(1.05, 0.99, 0.96), B, 0, y, 0);
       add(trim(lathe([[r * 0.38, -r * 0.91], [r * 0.92, -r * 0.48], [r * 0.97, -r * 0.31]], 8)), '#f898bf', 0, y, 0);
       for (const side of [-1, 1]) {
-        add(sail(side, r).scale(0.9, 1, 1), A, 0, y, 0);
+        add(sail(side, r).scale(0.53, 1.32, 0.86), A, 0, y, 0);
         // Top-edge stripe and a little trailing vane. Keep the wing web
         // uninterrupted in the compact tier.
-        add(trim(taperBox(r * 0.88, r * 0.16, r * 0.76, r * 0.13, r * 0.105)
-          .rotateY(side * 0.15).rotateZ(side * 0.1)), '#ffdfb5', side * r * 1.34, y + r * 0.61, r * 0.433);
+        add(trim(taperBox(r * 0.42, r * 0.16, r * 0.38, r * 0.13, r * 0.105)
+          .rotateY(side * 0.15).rotateZ(side * 0.1)), '#ffdfb5', side * r * 0.83, y + r * 0.82, r * 0.39);
         add(new THREE.ConeGeometry(r * 0.32, r * 0.92, 5).rotateX(-0.37).rotateZ(-side * 0.41), B, side * r * 0.615, y + r * 0.797, -r * 0.08);
         add(trim(new THREE.OctahedronGeometry(r * 0.187).scale(0.9, 1.86, 0.61).rotateZ(-side * 0.4)), '#ffc051', side * r * 0.65, y + r * 0.84, r * 0.062);
         add(new THREE.ConeGeometry(r * 0.107, r * 0.252, 4).rotateX(Math.PI * 0.87), IVORY, r * side * 0.305, y - r * 0.449, r * 0.916);
       }
       add(new THREE.ConeGeometry(r * 0.28, r * 0.74, 5).rotateX(-Math.PI / 2), A, 0, y, -r * 1.025);
-      cyclopsEye(add, r, y + r * 0.16, r * 0.742, 1.21, -0.27);
+      cyclopsEye(add, r, y + r * 0.16, r * 0.70, 1.09, -0.27);
       return true;
     }
 
@@ -830,11 +842,35 @@ export function shadeEnemyGeometry(geo: THREE.BufferGeometry): void {
   orderTrim(geo);
   let minY = Infinity;
   let maxY = -Infinity;
+  let radiusSq = 0;
   for (let i = 0; i < pos.count; i++) {
     const y = pos.getY(i);
+    radiusSq = Math.max(radiusSq, pos.getX(i) ** 2 + pos.getZ(i) ** 2);
     if (y < minY) minY = y;
     if (y > maxY) maxY = y;
   }
+  let radius = Math.sqrt(radiusSq);
+  // Seasonal models (Candy Bat) bypass buildRefreshedEnemyModel. The merged
+  // mesh has no def, but unskinned swarms end in the three brood cubes added
+  // by enemyGeometry. Match all three centres and both edges of each cube
+  // before using their spacing as a ruler. Leave the vertical pose intact.
+  const cube = 36; // unindexed box
+  const start = pos.count - 3 * cube;
+  if (start >= 0) {
+    const r = Math.abs(pos.getZ(start)) / 0.13;
+    let brood = r > 0 && radius > 1.1 * r;
+    for (let i = start; brood && i < pos.count; i++) {
+      const x = (Math.floor((i - start) / cube) - 1) * 0.34 * r;
+      brood = Math.abs(Math.abs(pos.getX(i) - x) - 0.105 * r) < 1e-5 &&
+        Math.abs(Math.abs(pos.getZ(i)) - 0.13 * r) < 1e-5;
+    }
+    if (brood) {
+      const k = 1.1 * r / radius;
+      geo.scale(k, 1, k);
+      radius *= k;
+    }
+  }
+  geo.userData.drawRadius = radius;
   const span = Math.max(0.25, maxY - minY);
   for (let i = 0; i < pos.count; i++) {
     const r = col.getX(i);

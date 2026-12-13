@@ -15,27 +15,71 @@ export const V3_HUD_CSS = `
  * ====================================================================== */
 
 /* ---- Shared contrast & calm transitions (all viewports) ---- */
+#hud {
+  --v3-type: calc(var(--p) * var(--text-scale, 1));
+}
 #hud #ingame {
-  --v3-edge: 18px;
-  --v3-gap: 12px;
-  --v3-face: 64px;
-  --v3-lv-w: 62px;
-  --v3-hp-w: 248px;
-  --v3-scrim: rgba(26, 28, 44, 0.90);
+  --v3-edge: calc(6 * var(--p));
+  --v3-gap: calc(4 * var(--p));
+  --v3-face: calc(64 / 3 * var(--p));
+  --v3-lv-w: calc(20 * var(--p));
+  --v3-hp-w: calc(80 * var(--p));
+  --v3-scrim: color-mix(in srgb, var(--ink) 93%, transparent);
+  --v3-clock: calc(29 * var(--v3-type));
+  --v3-life-start: calc(var(--v3-edge) + var(--v3-lv-w) + var(--v3-gap));
+}
+#hud #ingame.has-face {
+  --v3-life-start: calc(var(--v3-edge) + var(--v3-face) + 2 * var(--v3-gap) + var(--v3-lv-w));
+}
+@media (min-width: 1600px) and (min-height: 900px) {
+  #hud #ingame { --v3-face: calc(24 * var(--p)); }
 }
 
-@media (min-width: 1600px) and (min-height: 900px) {
-  #hud #ingame {
-    --v3-edge: 24px;
-    --v3-gap: 16px;
-    --v3-face: 96px;
-    --v3-lv-w: 76px;
-    --v3-hp-w: 320px;
-  }
+/* Onboarding holds its countdown during the boss entrance.
+   After the reveal the dock keeps it on the right, outside the boss approach. */
+#hud.cinematic > #ob-tip, #hud:has(#bossintro:not([hidden])) > #ob-tip { display: none; }
+#hud:not(.menu-open) > #ob-tip {
+  left: auto; right: calc(6 * var(--p));
+  top: calc(30 * var(--p));
+  width: min(calc(86 * var(--p) / var(--hf, 1)), 24%);
 }
+#hud:not(.menu-open) #ob-tip p { font: calc(5.5 * var(--v3-type))/1.2 var(--font); }
+[lang=ar] #hud:not(.menu-open) #ob-tip p { line-height: 1.55; }
+#hud #ingame #objective > :is(.challenge, .done) {
+  grid-column: 1 / -1;
+  padding-block-start: calc(1.5 * var(--p));
+  margin-block-start: calc(2 * var(--p));
+  border-block-start: var(--p) solid var(--slate);
+  background: none; box-shadow: none;
+  font: calc(5.25 * var(--v3-type))/1.2 var(--font);
+  color: var(--yellow);
+}
+#hud #ingame #objective > .done { color: var(--lime); }
 
 /* ---- Desktop & TV layout (>= 901x501) ---- */
 @media (min-width: 901px) and (min-height: 501px) {
+  /* When both accessibility controls are above 100%, temper only
+     the extra panel zoom. Text still grows at every step. Resolve on
+     :root so the inherited value uses the original preference. */
+  :root {
+    --combat-zoom: calc(var(--ui) - max(0, var(--ui) - 1) * (var(--text-scale, 1) - 1) * 1.2);
+  }
+  #hud:not(.menu-open) { --ui: var(--combat-zoom); }
+  /* Edge arrows use unzoomed world coordinates. Keep the distance
+     below the arrow clear of the meter keycaps at every panel scale. */
+  #hud #ingame {
+    --pointer-floor: calc(100vh - (26 * var(--p) + 10 * var(--v3-type)) * var(--ui) - 12 * var(--v3-type));
+    --pointer-ceiling: calc((13 * var(--p) + 24 * var(--v3-type)) * var(--ui) + 3 * var(--p));
+  }
+  #hud #ingame :is(#objptr, #wevptr) .m {
+    left: 0;
+    top: calc(3.5 * var(--p));
+    transform: translateX(-50%);
+    width: max-content;
+    padding: var(--p) calc(2 * var(--p));
+    background: var(--ink);
+    text-shadow: none;
+  }
   /* Top-edge XP bar: crisp, lean progress ribbon */
   #hud #ingame > #xpbar {
     height: calc(4 * var(--p));
@@ -61,12 +105,12 @@ export const V3_HUD_CSS = `
     left: var(--v3-edge);
     right: auto;
     width: var(--v3-lv-w);
-    height: calc(18.5 * var(--p));
+    height: calc(19 * var(--v3-type));
     --bg: var(--ink);
     --hi: var(--blue);
     --lo: var(--navy);
     --ring: var(--cyan);
-    gap: 2px;
+    gap: calc(0.5 * var(--p));
   }
   #hud #ingame.has-face #xpbar .lv {
     left: calc(var(--v3-edge) + var(--v3-face) + var(--v3-gap));
@@ -74,19 +118,19 @@ export const V3_HUD_CSS = `
     top: calc(7 * var(--p));
   }
   #hud #ingame #xpbar .lv span {
-    font: calc(3.2 * var(--p))/1.1 var(--label);
-    letter-spacing: 1px;
+    font: calc(4 * var(--v3-type))/1.1 var(--label);
+    letter-spacing: calc(0.25 * var(--p));
     color: var(--cyan);
   }
   #hud #ingame #xpbar .lv b {
-    font: calc(11.5 * var(--p))/0.88 var(--display);
+    font: calc(11.5 * var(--v3-type))/0.88 var(--display);
     color: var(--white);
   }
   html[lang=ar] #hud #ingame #xpbar .lv {
     gap: calc(1.5 * var(--p));
   }
   html[lang=ar] #hud #ingame #xpbar .lv span {
-    font-size: calc(3.8 * var(--p));
+    font-size: calc(3.8 * var(--v3-type));
     line-height: 1.15;
     letter-spacing: 0;
   }
@@ -95,6 +139,11 @@ export const V3_HUD_CSS = `
   }
 
   /* Life Bar: primary focal vital with dark-ink backed couch numeral */
+  /* Percentages refer to the zoomed containing block. The number keeps
+     its intrinsic width and only the green track gives way to the clock. */
+  #hud #ingame > :is(#hp, #runinfo) {
+    max-width: calc(50% - var(--v3-clock) - var(--v3-life-start) - 3 * var(--p));
+  }
   #hud #ingame > #hp {
     top: calc(7 * var(--p));
     left: calc(var(--v3-edge) + var(--v3-lv-w) + var(--v3-gap));
@@ -107,6 +156,7 @@ export const V3_HUD_CSS = `
   }
   #hud #ingame > #hp .bar {
     width: var(--v3-hp-w);
+    min-width: calc(6 * var(--p));
     height: calc(8 * var(--p));
     --ring: var(--night);
   }
@@ -116,8 +166,8 @@ export const V3_HUD_CSS = `
   #hud #ingame > #hp .num {
     padding: var(--p) calc(3 * var(--p));
     background: var(--v3-scrim);
-    font: calc(7.5 * var(--p))/1 var(--display);
-    letter-spacing: 1px;
+    font: calc(7.5 * var(--v3-type))/1 var(--display);
+    letter-spacing: calc(0.25 * var(--p));
     color: var(--white);
     text-shadow: none;
     white-space: nowrap;
@@ -127,23 +177,25 @@ export const V3_HUD_CSS = `
       0 var(--p) 0 0 var(--ink),
       calc(-1 * var(--p)) 0 0 0 var(--ink),
       var(--p) 0 0 0 var(--ink),
-      calc(2 * var(--p)) calc(2 * var(--p)) 0 0 rgba(26, 28, 44, 0.55);
+      calc(2 * var(--p)) calc(2 * var(--p)) 0 0 color-mix(in srgb, var(--ink) 55%, transparent);
   }
+  html[lang=ar] #hud #ingame > #hp .num { font-family: var(--logo); }
   #hud #ingame > #hp.low .num {
     color: var(--orange);
   }
 
   /* Run Telemetry (Kills / Gold / Gears): framed dark-ink strip directly under Life */
   #hud #ingame > #runinfo {
-    top: calc(17.5 * var(--p));
+    top: calc(9.5 * var(--p) + 8.5 * var(--v3-type));
+    flex-wrap: wrap;
     left: calc(var(--v3-edge) + var(--v3-lv-w) + var(--v3-gap));
     right: auto;
-    gap: calc(4.5 * var(--p));
+    gap: var(--p) calc(4.5 * var(--p));
     align-items: center;
     padding: var(--p) calc(3.5 * var(--p)) calc(1.5 * var(--p));
     background: var(--v3-scrim);
-    font: calc(5.5 * var(--p))/1 var(--font);
-    letter-spacing: 1px;
+    font: calc(5.5 * var(--v3-type))/1 var(--font);
+    letter-spacing: calc(0.25 * var(--p));
     text-shadow: none;
     box-shadow:
       inset var(--p) var(--p) 0 0 var(--night),
@@ -151,7 +203,7 @@ export const V3_HUD_CSS = `
       0 var(--p) 0 0 var(--ink),
       calc(-1 * var(--p)) 0 0 0 var(--ink),
       var(--p) 0 0 0 var(--ink),
-      calc(2 * var(--p)) calc(2 * var(--p)) 0 0 rgba(26, 28, 44, 0.5);
+      calc(2 * var(--p)) calc(2 * var(--p)) 0 0 color-mix(in srgb, var(--ink) 50%, transparent);
   }
   #hud #ingame.has-face > #runinfo {
     left: calc(var(--v3-edge) + var(--v3-face) + var(--v3-gap) + var(--v3-lv-w) + var(--v3-gap));
@@ -167,7 +219,9 @@ export const V3_HUD_CSS = `
     top: calc(6.5 * var(--p));
     padding: var(--p) calc(5 * var(--p)) calc(2 * var(--p));
     background: var(--v3-scrim);
-    min-width: calc(46 * var(--p));
+    min-width: calc(46 * var(--v3-type));
+    max-width: calc(2 * var(--v3-clock));
+    overflow-wrap: anywhere;
     box-shadow:
       inset var(--p) var(--p) 0 0 var(--slate),
       inset calc(-1 * var(--p)) calc(-1 * var(--p)) 0 0 var(--ink),
@@ -175,28 +229,31 @@ export const V3_HUD_CSS = `
       0 var(--p) 0 0 var(--ink),
       calc(-1 * var(--p)) 0 0 0 var(--ink),
       var(--p) 0 0 0 var(--ink),
-      calc(2 * var(--p)) calc(3 * var(--p)) 0 0 rgba(26, 28, 44, 0.55);
+      calc(2 * var(--p)) calc(3 * var(--p)) 0 0 color-mix(in srgb, var(--ink) 55%, transparent);
   }
   #hud #ingame > #timer .clock {
-    font-size: calc(16 * var(--p));
+    white-space: nowrap;
+    font-size: calc(16 * var(--v3-type));
     line-height: 0.92;
     color: var(--white);
   }
   html[lang=ar] #hud #ingame > #timer .clock {
-    font-size: calc(13.5 * var(--p));
+    font-size: calc(13.5 * var(--v3-type));
     line-height: 1.12;
   }
   #hud #ingame > #timer .stage {
     margin-top: calc(1.2 * var(--p));
-    font: calc(3.6 * var(--p))/1.15 var(--label);
-    letter-spacing: 1px;
-    color: var(--cyan);
+    font: calc(4.2 * var(--v3-type))/1.15 var(--label);
+    letter-spacing: calc(0.25 * var(--p));
+    color: var(--meta-accent, var(--cyan));
     text-shadow: none;
   }
   html[lang=ar] #hud #ingame > #timer .stage {
-    font-size: calc(4.5 * var(--p));
+    font-size: calc(4.5 * var(--v3-type));
     letter-spacing: 0;
   }
+  #hud #ingame > #timer.urgent .clock { color: var(--orange); }
+  #hud #ingame > #timer.urgent .stage { color: var(--yellow); }
   #hud #ingame > #timer.urgent {
     box-shadow:
       inset var(--p) var(--p) 0 0 var(--red),
@@ -214,7 +271,7 @@ export const V3_HUD_CSS = `
   /* Pause button: crisp companion tile beside timer plaque */
   #hud #ingame > #pausebtn {
     top: calc(7.5 * var(--p));
-    left: calc(50% + 31 * var(--p));
+    left: calc(50% + var(--v3-clock) + 3 * var(--p));
     right: auto;
     width: calc(12 * var(--p));
     height: calc(12 * var(--p));
@@ -222,14 +279,14 @@ export const V3_HUD_CSS = `
 
   /* Boss Bar: commanding framed dreadnought banner */
   #hud #ingame > #bossbar:not([hidden]) {
-    top: calc(33 * var(--p));
-    width: min(calc(168 * var(--p)), 62vw);
+    top: calc(12 * var(--p) + 23 * var(--v3-type));
+    width: min(calc(168 * var(--p)), 46%);
     display: grid;
     grid-template-columns: 1fr auto;
     align-items: center;
     column-gap: calc(4 * var(--p));
-    row-gap: calc(1.5 * var(--p));
-    padding: calc(2.5 * var(--p)) calc(4 * var(--p)) calc(3 * var(--p));
+    row-gap: var(--p);
+    padding: calc(2 * var(--p)) calc(4 * var(--p));
     background: var(--v3-scrim);
     text-align: start;
     box-shadow:
@@ -243,10 +300,21 @@ export const V3_HUD_CSS = `
       0 calc(2 * var(--p)) 0 0 var(--plum),
       calc(-2 * var(--p)) 0 0 0 var(--plum),
       calc(2 * var(--p)) 0 0 0 var(--plum),
-      calc(2 * var(--p)) calc(3 * var(--p)) 0 0 rgba(26, 28, 44, 0.6);
+      calc(2 * var(--p)) calc(3 * var(--p)) 0 0 color-mix(in srgb, var(--ink) 60%, transparent);
+  }
+  #hud #ingame > #bossbar:not([hidden]) ~ #toast {
+    left: auto;
+    right: var(--v3-edge);
+    top: calc(30 * var(--p));
+    max-width: min(22%, calc(84 * var(--p)));
+    white-space: normal;
+    text-align: start;
+    font: calc(5.5 * var(--v3-type))/1.25 var(--font);
+    transform: none;
+    animation: none;
   }
   #hud #ingame > #bossbar.mini:not([hidden]) {
-    width: min(calc(112 * var(--p)), 46vw);
+    width: min(calc(112 * var(--p)), 44%);
     box-shadow:
       inset var(--p) var(--p) 0 0 var(--sky),
       inset calc(-1 * var(--p)) calc(-1 * var(--p)) 0 0 var(--ink),
@@ -254,13 +322,13 @@ export const V3_HUD_CSS = `
       0 var(--p) 0 0 var(--ink),
       calc(-1 * var(--p)) 0 0 0 var(--ink),
       var(--p) 0 0 0 var(--ink),
-      calc(2 * var(--p)) calc(3 * var(--p)) 0 0 rgba(26, 28, 44, 0.55);
+      calc(2 * var(--p)) calc(3 * var(--p)) 0 0 color-mix(in srgb, var(--ink) 55%, transparent);
   }
   #hud #ingame > #bossbar .name {
     grid-column: 1;
     grid-row: 1;
-    font: calc(5 * var(--p))/1.15 var(--label);
-    letter-spacing: 2px;
+    font: calc(5 * var(--v3-type))/1.15 var(--label);
+    letter-spacing: calc(0.5 * var(--p));
     color: var(--yellow);
     text-shadow: none;
   }
@@ -273,8 +341,8 @@ export const V3_HUD_CSS = `
     grid-row: 1;
     padding: calc(0.5 * var(--p)) calc(2 * var(--p));
     background: var(--plum);
-    font: calc(3.5 * var(--p))/1.15 var(--label);
-    letter-spacing: 1px;
+    font: calc(4 * var(--v3-type))/1.15 var(--label);
+    letter-spacing: calc(0.25 * var(--p));
     color: var(--yellow);
     text-shadow: none;
     white-space: nowrap;
@@ -289,6 +357,7 @@ export const V3_HUD_CSS = `
     height: calc(7 * var(--p));
   }
   #hud #ingame > #bossbar .enrage {
+    font-size: calc(4 * var(--v3-type));
     grid-column: 1 / -1;
     grid-row: 3;
     margin-top: calc(0.5 * var(--p));
@@ -297,11 +366,11 @@ export const V3_HUD_CSS = `
     display: none;
   }
   html[lang=ar] #hud #ingame > #bossbar .name {
-    font-size: calc(6 * var(--p));
+    font-size: calc(6 * var(--v3-type));
     letter-spacing: 0;
   }
   html[lang=ar] #hud #ingame > #bossbar .ph {
-    font-size: calc(4.5 * var(--p));
+    font-size: calc(4.5 * var(--v3-type));
     letter-spacing: 0;
   }
 
@@ -312,9 +381,9 @@ export const V3_HUD_CSS = `
     left: auto;
     padding: var(--p) calc(4 * var(--p)) calc(1.5 * var(--p));
     background: var(--v3-scrim);
-    font-size: calc(15 * var(--p));
+    font-size: calc(15 * var(--v3-type));
     line-height: 0.94;
-    color: var(--yellow);
+    color: var(--meta-accent, var(--yellow));
     box-shadow:
       inset var(--p) var(--p) 0 0 var(--slate),
       inset calc(-1 * var(--p)) calc(-1 * var(--p)) 0 0 var(--ink),
@@ -322,10 +391,10 @@ export const V3_HUD_CSS = `
       0 var(--p) 0 0 var(--ink),
       calc(-1 * var(--p)) 0 0 0 var(--ink),
       var(--p) 0 0 0 var(--ink),
-      calc(2 * var(--p)) calc(3 * var(--p)) 0 0 rgba(26, 28, 44, 0.55);
+      calc(2 * var(--p)) calc(3 * var(--p)) 0 0 color-mix(in srgb, var(--ink) 55%, transparent);
   }
   #hud #ingame > #combo {
-    top: calc(27 * var(--p));
+    top: calc(11 * var(--p) + 17 * var(--v3-type));
     right: var(--v3-edge);
     left: auto;
   }
@@ -340,7 +409,7 @@ export const V3_HUD_CSS = `
       var(--p) 0 0 0 var(--ink);
   }
   #hud #ingame > #combo .num {
-    font-size: calc(3.6 * var(--p));
+    font-size: calc(4.2 * var(--v3-type));
   }
   #hud #ingame #stylemeter .side {
     padding: var(--p) calc(2.5 * var(--p));
@@ -357,10 +426,11 @@ export const V3_HUD_CSS = `
     gap: calc(3 * var(--p));
   }
   #hud #ingame.has-face > #goals {
-    top: calc(var(--v3-face) + 11 * var(--p));
+    /* The dock may compact this stack independently of the vitals above it. */
+    top: calc((max(var(--v3-face), 20 * var(--v3-type)) + 11 * var(--p)) / var(--hf, 1));
   }
   #hud #ingame #goals #objective {
-    min-width: calc(56 * var(--p));
+    min-width: min(100%, calc(66 * var(--p)));
     width: 100%;
     padding: calc(2 * var(--p)) calc(3 * var(--p));
     --bg: var(--v3-scrim);
@@ -368,85 +438,88 @@ export const V3_HUD_CSS = `
     --lo: var(--ink);
   }
   #hud #ingame #goals #objective .h {
-    font: calc(3.2 * var(--p))/1.2 var(--label);
+    flex-wrap: wrap;
+    font: calc(4 * var(--v3-type))/1.2 var(--label);
     color: var(--yellow);
     text-shadow: none;
   }
   #hud #ingame #goals #objective .t {
-    font: calc(6 * var(--p))/1.15 var(--font);
+    font: calc(6 * var(--v3-type))/1.15 var(--font);
     color: var(--white);
     text-shadow: none;
   }
   #hud #ingame #goals #objective .s {
-    font: calc(4.4 * var(--p))/1.2 var(--font);
+    font: calc(5.5 * var(--v3-type))/1.2 var(--font);
     color: var(--mist);
     text-shadow: none;
   }
   html[lang=ar] #hud #ingame #goals #objective .h {
-    font-size: calc(4 * var(--p));
+    flex-wrap: wrap;
+    font-size: calc(4 * var(--v3-type));
     letter-spacing: 0;
   }
   html[lang=ar] #hud #ingame #goals #objective .t {
-    font-size: calc(5.5 * var(--p));
+    font-size: calc(5.5 * var(--v3-type));
     line-height: 1.45;
   }
   #hud #ingame #goals #spice > div {
     --bg: var(--v3-scrim);
     min-width: calc(52 * var(--p));
-    font: calc(5.5 * var(--p))/1.15 var(--font);
+    font: calc(5.5 * var(--v3-type))/1.15 var(--font);
     text-shadow: none;
   }
-  #hud #ingame #goals[data-v3-quiet="1"] {
-    opacity: 0.76;
+  #hud #ingame #goals[data-v3-quiet="1"]:not([data-hf-open]) :is(#objective, #spice > .challenge):not([data-hf-hot]) {
+    opacity: 0.9;
   }
-  #hud #ingame #goals[data-v3-quiet="1"] #objective .s,
-  #hud #ingame #goals[data-v3-quiet="1"] #spice > div:not(.event) > i {
+  #hud #ingame #goals[data-v3-quiet="1"]:not([data-hf-open]) #objective:not([data-hf-hot]) .s,
+  #hud #ingame #goals[data-v3-quiet="1"]:not([data-hf-open]) #spice > .challenge:not([data-hf-hot]) > i {
     display: none;
   }
+  #hud #ingame #goals #objective.done :is(.h,.s) { color: var(--lime); }
+  #hud #ingame #goals #objective.failed :is(.h,.s) { color: var(--orange); }
 
-  /* Bottom-Center Ability Tiles: large, couch-readable, solid dark-ink label footer
-     so the rising charge fill NEVER cuts through REWIND / DASH / BOMB / ULT text! */
+  /* The tank paints only its content box. Reserve a separate footer below
+     it, so the ten fill steps cover exactly the visible tank, including 10%. */
   #hud #ingame > #meters {
     bottom: calc(6 * var(--p));
-    gap: calc(5.5 * var(--p));
+    gap: calc(4.5 * var(--p));
   }
   #hud #ingame #meters .pip {
-    width: calc(21 * var(--p));
-    height: calc(21 * var(--p));
-    padding: var(--p);
+    --footer: calc(7.5 * var(--v3-type));
+    flex: none;
+    min-width: calc(24 * var(--v3-type));
+    width: max-content;
+    height: calc(16 * var(--p) + var(--footer));
+    padding: var(--p) var(--p) var(--footer);
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: flex-end;
     position: relative;
   }
+  #hud #ingame #meters .pip[hidden] { display: none; }
   #hud #ingame #meters .pip > kbd.prompt {
     z-index: 3;
     transform: translate(-50%, -62%);
   }
   #hud #ingame #meters .pip kbd.prompt .kc {
-    padding: 2px 6px 3px;
-    font: calc(3.2 * var(--p))/1.1 var(--label);
+    padding: calc(0.5 * var(--p)) calc(1.5 * var(--p)) var(--p);
+    font: calc(4.25 * var(--v3-type))/1.1 var(--label);
   }
   #hud #ingame #meters .pip > span {
-    position: relative;
     z-index: 2;
-    width: 100%;
-    margin: 0;
-    padding: calc(0.8 * var(--p)) 2px;
-    background: var(--ink);
-    font: calc(3.2 * var(--p))/1.15 var(--label);
-    letter-spacing: 1px;
+    flex: none;
+    margin: 0 0 calc(-1 * var(--footer));
+    padding-inline: var(--p);
+    font: calc(5.5 * var(--v3-type))/var(--footer) var(--font);
+    letter-spacing: 0;
     color: var(--white);
     text-align: center;
     text-shadow: none;
     white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
   html[lang=ar] #hud #ingame #meters .pip > span {
-    font-size: calc(3.8 * var(--p));
-    letter-spacing: 0;
+    font-size: calc(4.5 * var(--v3-type));
   }
   #hud #ingame #meters #dashpip.stamina .dash-cells {
     top: 28%;
@@ -467,7 +540,14 @@ export const V3_HUD_CSS = `
     bottom: calc(6 * var(--p));
     gap: calc(3 * var(--p));
   }
+  /* Reserve the centred bank on both sides. A seventh slot can wrap
+     at large zoom without shrinking its numeral or covering a keycap. */
+  #hud #ingame > :is(#loadout, #mods) {
+    max-width: calc(50% - var(--v3-edge) - 69 * var(--v3-type));
+    flex-wrap: wrap;
+  }
   #hud #ingame > #loadout .row {
+    flex-wrap: wrap;
     gap: calc(3 * var(--p));
   }
   #hud #ingame > #loadout .slot {
@@ -480,8 +560,8 @@ export const V3_HUD_CSS = `
   }
   #hud #ingame > #loadout .slot i,
   #hud #ingame > #mods .mod i {
-    font-size: calc(3.2 * var(--p));
-    padding: 1px 4px;
+    font: normal calc(5.5 * var(--v3-type))/1 var(--display);
+    padding: 0 var(--p);
   }
   #hud #ingame > #mods {
     right: var(--v3-edge);
@@ -505,13 +585,13 @@ export const V3_HUD_CSS = `
     bottom: calc(25 * var(--p));
     width: calc(34 * var(--p));
     height: calc(34 * var(--p));
-    --bg: rgba(26, 28, 44, 0.86);
+    --bg: color-mix(in srgb, var(--ink) 86%, transparent);
     --hi: var(--slate);
     --lo: var(--ink);
     opacity: 0.94;
   }
   #hud #ingame > #minimap[data-v3-quiet="1"] {
-    opacity: 0.36;
+    opacity: 0.78;
   }
 
   /* Arabic RTL Mirroring (exact parity with LTR formulas) */
@@ -539,7 +619,7 @@ export const V3_HUD_CSS = `
   }
   html[lang=ar] #hud #ingame > #pausebtn {
     left: auto;
-    right: calc(50% + 31 * var(--p));
+    right: calc(50% + var(--v3-clock) + 3 * var(--p));
   }
   html[lang=ar] #hud #ingame > #score,
   html[lang=ar] #hud #ingame > #combo {
@@ -547,17 +627,18 @@ export const V3_HUD_CSS = `
     left: var(--v3-edge);
     text-align: left;
   }
+  html[lang=ar] #hud #ingame > #combo { transform-origin: left top; }
   html[lang=ar] #hud #ingame > #combo .cbar {
-    margin: 8px auto 0 0;
+    margin-block-start: calc(2 * var(--p)); margin-inline-end: auto;
   }
   html[lang=ar] #hud #ingame > #goals {
     left: auto;
     right: var(--v3-edge);
-    align-items: flex-end;
-    text-align: right;
+    align-items: flex-start;
+    text-align: start;
   }
   html[lang=ar] #hud #ingame > #goals > #spice {
-    align-items: flex-end;
+    align-items: flex-start;
   }
   html[lang=ar] #hud #ingame > #loadout {
     left: auto;
@@ -576,9 +657,9 @@ export const V3_HUD_CSS = `
 /* Playable-title hint chip: ink-backed so it reads crisply over grass */
 #hud #cine .cn-tp {
   width: fit-content;
-  max-width: calc(100vw - 32px);
+  max-width: calc(100vw - 8 * var(--p));
   padding: var(--p) calc(3.5 * var(--p));
-  background: rgba(26, 28, 44, 0.90);
+  background: color-mix(in srgb, var(--ink) 90%, transparent);
   color: var(--white);
   text-shadow: none;
   box-shadow: inset var(--p) var(--p) 0 0 var(--night), 0 0 0 var(--p) var(--ink);
@@ -591,6 +672,69 @@ export const V3_MENU_CSS = `
  * Play Hub, Run Setup, Level-Up, Shop, Pause, and Game Over.
  * Strict Sweetie 16 variables, --p pixel grid, zero radii/blur/gradients.
  * ====================================================================== */
+
+/* Keep the checker backdrop as part of the optional retro look. */
+body:not(.retro-look) #hud .screen.dim {
+  background: color-mix(in srgb, var(--ink) 73%, transparent);
+}
+body:not(.retro-look) #hud #scr-title::before {
+  background: color-mix(in srgb, var(--ink) 20%, transparent);
+  mask: none;
+}
+#hud #scr-consent:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+  gap: calc(12 * var(--p));
+  padding-inline: 7%;
+  align-items: center;
+  align-content: safe center;
+}
+
+#hud #scr-consent .consent-brand {
+  display: grid;
+  justify-items: center;
+  gap: calc(8 * var(--p));
+  zoom: 1;
+}
+#hud #scr-consent .logo {
+  font-size: min(8vw, calc(28 * var(--p)));
+  line-height: 1;
+  direction: ltr;
+}
+#hud #scr-consent figure {
+  width: 92%;
+  margin: 0;
+  padding: var(--p);
+  background: var(--ink);
+  box-shadow: 0 0 0 var(--p) var(--yellow), 0 0 0 calc(3 * var(--p)) var(--ink);
+}
+#hud #scr-consent img { display: block; width: 100%; height: auto; }
+#hud #scr-consent .playtest-card {
+  width: 100%; max-height: none;
+  zoom: min(var(--ui), 1.15);
+  padding: calc(6 * var(--p));
+  border-color: var(--sky);
+  box-shadow: 0 0 0 calc(2 * var(--p)) var(--ink);
+  background: var(--ink);
+  text-shadow: none;
+}
+#hud #scr-consent h1 { font-size: calc(12 * var(--v3-type)); line-height: 1.15; }
+#hud #scr-consent p { font: calc(6.5 * var(--v3-type))/1.3 var(--font); }
+#hud #scr-consent .menu {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: calc(5 * var(--p)); margin-block: calc(5 * var(--p)) 0;
+}
+#hud #scr-consent .menu button {
+  width: 100%;
+  min-height: calc(19 * var(--p));
+  font: calc(11 * var(--v3-type))/1.2 var(--display);
+}
+[lang=ar] #hud #scr-consent :is(h1, p, .menu button) { line-height: 1.65; }
+@media (max-width: 800px), (max-height: 500px) {
+  #hud #scr-consent:not([hidden]) { grid-template-columns: minmax(0, 1fr); gap: calc(3 * var(--p)); }
+  #hud #scr-consent figure { display: none; }
+  #hud #scr-consent .playtest-card { zoom: min(var(--ui), 1); }
+}
 
 /* ---- Title Screen: Heroic asymmetrical showcase over live 3D arena ---- */
 #hud #scr-title.menu-home .menu-masthead {
@@ -609,7 +753,7 @@ export const V3_MENU_CSS = `
     calc(2 * var(--p)) calc(4 * var(--p)) 0 0 var(--ink);
 }
 #hud #scr-title.menu-home .logo {
-  font-size: calc(28 * var(--p));
+  font-size: calc(28 * var(--v3-type));
   line-height: 0.92;
   gap: 0.16em;
 }
@@ -618,8 +762,8 @@ export const V3_MENU_CSS = `
   padding: calc(1.5 * var(--p)) calc(3.5 * var(--p));
   background: var(--navy);
   color: var(--cyan);
-  font: calc(3.2 * var(--p))/1.2 var(--label);
-  letter-spacing: 2px;
+  font: calc(4 * var(--v3-type))/1.2 var(--label);
+  letter-spacing: calc(0.5 * var(--p));
   box-shadow:
     inset var(--p) 0 0 0 var(--yellow),
     0 calc(-1 * var(--p)) 0 0 var(--ink),
@@ -628,7 +772,7 @@ export const V3_MENU_CSS = `
     var(--p) 0 0 0 var(--ink);
 }
 [lang=ar] #hud #scr-title.menu-home .tagline {
-  font-size: calc(4.2 * var(--p));
+  font-size: calc(4.2 * var(--v3-type));
   letter-spacing: 0;
 }
 #hud #scr-title.menu-home .menu-primary {
@@ -653,7 +797,7 @@ export const V3_MENU_CSS = `
   --lo: var(--ink);
   min-height: calc(13.5 * var(--p));
   padding: calc(2.5 * var(--p)) calc(5 * var(--p));
-  font-size: calc(8.5 * var(--p));
+  font-size: calc(8.5 * var(--v3-type));
 }
 #hud #scr-title.menu-home .menu-primary > .menu > button.focused {
   --bg: var(--orange);
@@ -675,17 +819,17 @@ export const V3_MENU_CSS = `
   --ring: var(--yellow);
 }
 #hud #scr-title.menu-home .menu-play b {
-  font-size: calc(14 * var(--p));
+  font-size: calc(14 * var(--v3-type));
 }
 #hud #scr-title.menu-home .menu-play small {
-  font-size: calc(4.8 * var(--p));
+  font-size: calc(4.8 * var(--v3-type));
   color: var(--white);
 }
 [lang=ar] #hud #scr-title.menu-home .menu-play b {
-  font-size: calc(10 * var(--p));
+  font-size: calc(10 * var(--v3-type));
 }
 [lang=ar] #hud #scr-title.menu-home .menu-primary > .menu > button {
-  font-size: calc(7 * var(--p));
+  font-size: calc(7 * var(--v3-type));
 }
 
 /* Title Collector Key Art Plaque */
@@ -724,13 +868,13 @@ export const V3_MENU_CSS = `
   padding: calc(2 * var(--p)) calc(4 * var(--p));
   background: var(--ink);
   color: var(--white);
-  font: calc(4.2 * var(--p))/1.2 var(--label);
+  font: calc(4.2 * var(--v3-type))/1.2 var(--label);
   box-shadow:
     inset var(--p) var(--p) 0 0 var(--night),
     0 0 0 var(--p) var(--ink);
 }
 [lang=ar] #hud #scr-title.menu-home .menu-footer {
-  font-size: calc(4.6 * var(--p));
+  font-size: calc(4.6 * var(--v3-type));
 }
 #hud #scr-title.menu-home > .credits {
   width: fit-content;
@@ -739,7 +883,7 @@ export const V3_MENU_CSS = `
   background: var(--ink);
   color: var(--mist);
   opacity: 1;
-  font-size: calc(2.6 * var(--p));
+  font-size: calc(3.5 * var(--v3-type));
   line-height: 1.5;
   box-shadow: 0 0 0 var(--p) var(--night);
 }
@@ -761,7 +905,7 @@ export const V3_MENU_CSS = `
 @media (min-width: 1000px) and (min-height: 600px) {
   #hud #scr-title.menu-home:not([hidden]) {
     display: grid;
-    grid-template-columns: minmax(0, calc(114 * var(--p))) 1fr minmax(0, clamp(300px, 30vw, 500px));
+    grid-template-columns: minmax(0, calc(114 * var(--p))) 1fr minmax(0, clamp(calc(85 * var(--p)), 30vw, calc(125 * var(--p))));
     grid-template-rows: auto auto auto auto;
     align-content: center;
     align-items: center;
@@ -808,7 +952,7 @@ export const V3_MENU_CSS = `
     padding-block: calc(4 * var(--p));
   }
   #hud #scr-title.menu-home .logo {
-    font-size: calc(24 * var(--p));
+    font-size: calc(24 * var(--v3-type));
   }
   #hud #scr-title.menu-home .tagline {
     margin-top: calc(3 * var(--p));
@@ -878,18 +1022,18 @@ export const V3_MENU_CSS = `
 }
 #hud #scr-play .v3-run-hero .run-summary {
   margin: 0;
-  font: calc(6.5 * var(--p))/1.25 var(--font);
+  font: calc(6.5 * var(--v3-type))/1.25 var(--font);
   color: var(--white);
 }
 [lang=ar] #hud #scr-play .v3-run-hero .run-summary {
-  font-size: calc(5.5 * var(--p));
+  font-size: calc(5.5 * var(--v3-type));
   line-height: 1.6;
 }
 #hud #scr-play .run-card > .continue {
   --bg: var(--green);
   --hi: var(--lime);
   --lo: var(--teal);
-  font-size: calc(11 * var(--p));
+  font-size: calc(11 * var(--v3-type));
   min-height: calc(17 * var(--p));
   text-align: center;
 }
@@ -945,13 +1089,22 @@ export const V3_MENU_CSS = `
 }
 #hud #scr-play .run-modes button b {
   grid-column: 2;
-  font: calc(7.5 * var(--p))/1.1 var(--display);
+  font: calc(7.5 * var(--v3-type))/1.1 var(--display);
   color: var(--white);
 }
 #hud #scr-play .run-modes button small {
   grid-column: 2;
-  font: calc(5 * var(--p))/1.2 var(--font);
+  font: calc(5 * var(--v3-type))/1.2 var(--font);
   color: var(--mist);
+}
+[lang=ar] #hud #scr-play .run-modes button :is(b, small) {
+  line-height: 1.65;
+  letter-spacing: 0;
+}
+@media (max-width: 549px) {
+  #hud #scr-play .run-layout { grid-template-columns: minmax(0, 1fr); }
+  #hud #scr-play .v3-run-hero { grid-template-columns: calc(18 * var(--p)) minmax(0, 1fr); }
+  #hud #scr-play .v3-run-hero .v3-hero-art { width: calc(18 * var(--p)); height: calc(18 * var(--p)); }
 }
 #hud #scr-play .run-modes button[aria-pressed=true] {
   --bg: var(--navy);
@@ -1023,21 +1176,21 @@ export const V3_MENU_CSS = `
   min-width: 0;
 }
 #hud #scr-modes .v3-hero-spotlight .v3-hero-name {
-  font: calc(8 * var(--p))/1 var(--display);
+  font: calc(8 * var(--v3-type))/1 var(--display);
   color: var(--yellow);
 }
 #hud #scr-modes .v3-hero-spotlight .hero-note {
-  font: calc(5 * var(--p))/1.25 var(--font);
+  font: calc(5 * var(--v3-type))/1.25 var(--font);
   color: var(--white);
   margin: 0;
   text-align: start;
 }
 [lang=ar] #hud #scr-modes .v3-hero-spotlight .v3-hero-name {
-  font-size: calc(6.5 * var(--p));
+  font-size: calc(6.5 * var(--v3-type));
   line-height: 1.3;
 }
 [lang=ar] #hud #scr-modes .v3-hero-spotlight .hero-note {
-  font-size: calc(4.6 * var(--p));
+  font-size: calc(4.6 * var(--v3-type));
   line-height: 1.5;
 }
 #hud #scr-modes .hero-row button {
@@ -1077,7 +1230,7 @@ export const V3_MENU_CSS = `
   --bg: var(--green);
   --hi: var(--lime);
   --lo: var(--teal);
-  min-width: calc(56 * var(--p));
+  min-width: min(100%, calc(66 * var(--p)));
 }
 #hud #scr-modes [data-act=play].focused {
   --bg: var(--orange);
@@ -1117,6 +1270,48 @@ export const V3_MENU_CSS = `
   padding: 0 calc(4 * var(--p)) calc(4 * var(--p));
   gap: calc(2.5 * var(--p));
 }
+/* The lock owns a row above the last ribbon even when its label wraps.
+   Keep that row's space after unlocking so neither card nor pointer moves. */
+#hud #scr-levelup .card .lock {
+  display: block;
+  position: static;
+  order: 1;
+  width: 92%;
+  height: calc(1.5 * var(--p));
+  flex: none;
+  background: transparent;
+}
+#hud #scr-levelup .card.locked .lock { position: relative; inset: auto; background: var(--mist); }
+#hud #scr-levelup .card .slot-ribbon {
+  order: 2;
+  margin: 0 calc(-4 * var(--p)) calc(-4 * var(--p));
+  padding-block: calc(1.5 * var(--p));
+  line-height: 1.25;
+}
+#hud #scr-levelup .card.rolling :is(.name, .desc) {
+  color: var(--ink);
+  background: none;
+}
+#hud #scr-levelup .card.land :is(.name, .desc) { animation: none; }
+#hud #scr-levelup .card .name { overflow-wrap: anywhere; }
+@media (min-width: 901px) {
+  #hud #scr-levelup > * { zoom: min(var(--ui), 1.1); }
+  /* These side panels use viewport coordinates. Keep the gutters stable
+     while menu contents zoom or a queued tip arrives during the deal. */
+  #hud #scr-levelup > .ft-help { zoom: min(var(--ui), 1); text-align: start; }
+  #hud.menu-open[data-screen=levelup] > #ob-tip { zoom: 1; }
+  #hud #scr-levelup > h1 { margin-block-end: calc(4 * var(--p)); }
+}
+@media (min-width: 1600px) and (min-height: 900px) {
+  #hud #scr-levelup .ft-help { font: calc(5.5 * var(--v3-type))/1.2 var(--font); }
+  #hud #scr-levelup .ft-help :is(.ft-chip, small),
+  #hud #scr-levelup .card :is(.kind, .slot-ribbon) {
+    font-size: calc(4 * var(--v3-type));
+    line-height: 1.3;
+    letter-spacing: 0;
+  }
+  [lang=ar] #hud #scr-levelup .ft-help { line-height: 1.6; }
+}
 /* Pull NEW ribbon & number keycap inside card top corners so adjacent cards NEVER collide */
 #hud #scr-levelup .card .key {
   top: calc(-3 * var(--p));
@@ -1124,7 +1319,7 @@ export const V3_MENU_CSS = `
   inset-inline-start: calc(2 * var(--p));
   width: calc(8 * var(--p));
   height: calc(8 * var(--p));
-  font: calc(6 * var(--p))/1 var(--display);
+  font: calc(6 * var(--v3-type))/1 var(--display);
   --bg: var(--ink);
   --hi: var(--blue);
   --lo: var(--ink);
@@ -1135,10 +1330,10 @@ export const V3_MENU_CSS = `
   right: auto;
   inset-inline-end: calc(2 * var(--p));
   padding: calc(1 * var(--p)) calc(2.5 * var(--p));
-  font: calc(3.2 * var(--p))/1.1 var(--label);
+  font: calc(4 * var(--v3-type))/1.1 var(--label);
 }
 [lang=ar] #hud #scr-levelup .card .ribbon {
-  font-size: calc(4 * var(--p));
+  font-size: calc(4 * var(--v3-type));
 }
 /* Replace 1-line ellipsis clipping with crisp balanced 3-line wrap */
 #hud #scr-levelup .card > .desc {
@@ -1148,19 +1343,19 @@ export const V3_MENU_CSS = `
   -webkit-line-clamp: 3;
   overflow: hidden;
   text-wrap: balance;
-  font-size: calc(5.8 * var(--p));
+  font-size: calc(5.8 * var(--v3-type));
   line-height: 1.25;
 }
 [lang=ar] #hud #scr-levelup .card > .desc {
-  font-size: calc(4.8 * var(--p));
+  font-size: calc(4.8 * var(--v3-type));
   line-height: 1.5;
 }
 #hud #scr-levelup .card .name {
-  font-size: calc(7.8 * var(--p));
+  font-size: calc(7.8 * var(--v3-type));
   line-height: 1.1;
 }
 [lang=ar] #hud #scr-levelup .card .name {
-  font-size: calc(6 * var(--p));
+  font-size: calc(6 * var(--v3-type));
   line-height: 1.35;
 }
 #hud #scr-levelup .reroll-row {
@@ -1181,8 +1376,8 @@ export const V3_MENU_CSS = `
     gap: calc(7 * var(--p));
   }
   #hud #scr-levelup .card > .desc {
-    font-size: calc(5.4 * var(--p));
-    -webkit-line-clamp: 3;
+    font-size: calc(5.4 * var(--v3-type));
+    -webkit-line-clamp: 4;
   }
 }
 
@@ -1239,16 +1434,13 @@ export const V3_MENU_CSS = `
   #hud #scr-shop .owned-mod > .name {
     grid-column: 2;
     text-align: start;
-    font-size: calc(4.8 * var(--p));
+    font-size: calc(4.8 * var(--v3-type));
     line-height: 1.15;
-  }
-  [lang=ar] #hud #scr-shop .owned-mod > .name {
-    text-align: right;
   }
   #hud #scr-shop .owned-mod > .desc,
   #hud #scr-shop .owned-mod > .mod-next {
     text-align: start;
-    font-size: calc(3.6 * var(--p));
+    font-size: calc(4.2 * var(--v3-type));
     line-height: 1.18;
     -webkit-line-clamp: 2;
   }
@@ -1259,7 +1451,7 @@ export const V3_MENU_CSS = `
     width: 100%;
     min-height: 0;
     padding: calc(1 * var(--p)) calc(2 * var(--p));
-    font-size: calc(4.2 * var(--p));
+    font-size: calc(4.2 * var(--v3-type));
     line-height: 1.15;
   }
   #hud #scr-shop .owned-mod > .ctrl {
@@ -1273,15 +1465,15 @@ export const V3_MENU_CSS = `
   #hud #scr-shop .owned-mod > .ctrl button {
     min-height: 0;
     padding: var(--p) calc(2 * var(--p));
-    font-size: calc(4 * var(--p));
+    font-size: calc(4 * var(--v3-type));
     line-height: 1.15;
   }
   [lang=ar] #hud #scr-shop .owned-mod > .name {
-    font-size: calc(4.5 * var(--p));
+    font-size: calc(4.5 * var(--v3-type));
     line-height: 1.25;
   }
   [lang=ar] #hud #scr-shop .owned-mod > :is(.desc, .mod-next) {
-    font-size: calc(3.6 * var(--p));
+    font-size: calc(4.2 * var(--v3-type));
     line-height: 1.3;
   }
 }

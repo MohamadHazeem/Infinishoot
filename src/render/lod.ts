@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Game } from '../game/game';
 
 /**
  * Presentation LOD for big co-op teams (eightp lane). Nothing here touches
@@ -62,6 +63,9 @@ export const characterTuning = {
   restoreCrowd: 96,
   trimAbove: 72,
   restoreBelow: 55,
+  contactReach: 3,
+  contactPush: 0.72,
+  smallRadius: 0.55,
 };
 
 export function closeHero(level: number, team: number, local: boolean): boolean {
@@ -87,6 +91,50 @@ function restoreInk(this: THREE.InstancedMesh): void {
   this.userData.inkInstances = undefined;
 }
 
+const centres: THREE.Object3D[] = [];
+
+/** Reuse RigOverlay's animated hull and player colour, including at night.
+ * Only rebind uniforms on the hero's own material. The shared ink uniform
+ * still belongs to the enemy batches. No references to replaceable meshes. */
+function playerRim(root: THREE.Object3D): void {
+  if (root.userData.playerRim) return;
+  type Pass = THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  const hull = root.children.find(m => m.name === 'heroOutline') as Pass | undefined;
+  const ring = root.children.find(m => m.name === 'heroRing') as Pass | undefined;
+  if (!hull || !ring) return;
+  const u = hull.material.uniforms;
+  u.uOutlineColor = u.uNightColor = ring.material.uniforms.uColor;
+  root.userData.playerRim = true;
+}
+
+/** Spread only the live draw matrices. Enemies.render has already marked
+ * this range for upload. Held frames reuse the version, so never push twice.
+ * Pick the nearest living hero, including remote heroes on a client. */
+function separateContacts(mesh: THREE.InstancedMesh): void {
+  const attr = mesh.instanceMatrix;
+  if (mesh.userData.contactVersion === attr.version) return;
+  mesh.userData.contactVersion = attr.version;
+  const a = attr.array;
+  const { contactReach, contactPush } = characterTuning;
+  for (let i = 12; i < mesh.count * 16; i += 16) {
+    let best = contactReach * contactReach, dx = 0, dz = 0;
+    for (let j = 0; j < centres.length; j++) {
+      const p = centres[j].position;
+      const x = a[i] - p.x, z = a[i + 2] - p.z;
+      const d2 = x * x + z * z;
+      if (d2 >= best || Math.abs(a[i + 1] - p.y) > 1.5) continue;
+      best = d2;
+      dx = x;
+      dz = z;
+    }
+    if (!dx && !dz) continue;
+    const d = Math.sqrt(best);
+    const k = contactPush * Math.min(1, (contactReach - d) / (contactReach - 1)) / Math.max(0.25, d);
+    a[i] += dx * k;
+    a[i + 2] += dz * k;
+  }
+}
+
 /**
  * Enemy batches are created lazily and can replace their geometry on biome changes.
  * The builder marks only character geometry, so scenery with instanceFlash (barrels)
@@ -95,18 +143,29 @@ function restoreInk(this: THREE.InstancedMesh): void {
  */
 export function presentCrowd(scene: THREE.Scene, level: number, active = 0): void {
   const t = characterTuning;
+  centres.length = 0;
+  for (const root of scene.children) {
+    if (root.visible && root.userData.crowdCentre) {
+      playerRim(root);
+      centres.push(root);
+    }
+  }
   for (let i = 0; i < scene.children.length; i++) {
     const mesh = scene.children[i] as THREE.InstancedMesh;
     if (!mesh.isInstancedMesh || !mesh.count) continue;
     const g = mesh.geometry;
     const base = g.userData.characterIndices as number | undefined;
     if (base === undefined || !g.attributes.instanceFlash) continue;
+    const small = g.userData.drawRadius <= t.smallRadius;
+    if (centres.length && small) separateContacts(mesh);
     const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
     if (mesh.userData.major === undefined) {
-      mesh.userData.major = mesh.castShadow;
+      // outlineInstanced can run first and sets castShadow even on swarmers.
+      // Never promote a small crowd shell to permanent boss shadows and paint.
+      mesh.userData.major = mesh.castShadow && !small;
       mesh.onBeforeShadow = skipInkShadow;
       mesh.onAfterShadow = restoreInk;
-      mat.userData.v3 ??= mesh.castShadow
+      mat.userData.v3 ??= mesh.userData.major
         ? { rim: 0.76, roughness: 0.32, metal: 0.29, outline: true, toon: 4, emissive: '#ffac64', emissiveIntensity: 0.045 }
         : { rim: 0.48, roughness: 0.43, metal: 0.12, outline: true, toon: 4, emissive: '#bfceff', emissiveIntensity: 0.034 };
     }
@@ -118,5 +177,69 @@ export function presentCrowd(scene: THREE.Scene, level: number, active = 0): voi
     const trim = level < t.closeLevel || active >= (full ? t.crowd : t.restoreCrowd)
       || mesh.count > (full ? t.trimAbove : t.restoreBelow);
     g.drawRange.count = trim && base > 0 ? base : Infinity;
+  }
+  centres.length = 0;
+}
+
+/** Layout for the world-space Night Raid alerts, owned by each WorldEventHud. */
+export class AlertMarkers {
+  private markers?: THREE.InstancedMesh[];
+  private point = new THREE.Vector3();
+  private heroPoints: THREE.Vector3[] = [];
+  private occupied = new Set<number>();
+
+  /** WorldEventView submits the three camera-facing, depth-disabled marker
+   * pools immediately before the HUD. Keep the chest/head area clear and
+   * draw one alert per cell, hunting first. The HUD still counts all hunters. */
+  clearSightline(g: Game): void {
+    if (!this.markers) {
+      this.markers = [];
+      for (const group of g.scene.children) {
+        if (group.type !== 'Group') continue;
+        const marks = group.children.filter((m): m is THREE.InstancedMesh =>
+          m instanceof THREE.InstancedMesh && m.geometry instanceof THREE.PlaneGeometry &&
+          m.renderOrder === 6 && m.material.depthTest === false && m.instanceMatrix.count === 96);
+        if (marks.length === 3) {
+          this.markers = marks.reverse();
+          break;
+        }
+      }
+    }
+    const cam = g.cam.camera;
+    const point = this.point;
+    let heroes = 0;
+    for (const h of g.heroes) {
+      if (h.left || h.player.dead) continue;
+      const hero = this.heroPoints[heroes++] ??= new THREE.Vector3();
+      hero.copy(h.player.rig.root.position);
+      hero.y += 1;
+      hero.applyMatrix4(cam.matrixWorldInverse);
+    }
+    this.occupied.clear();
+    for (const mesh of this.markers) {
+      const a = mesh.instanceMatrix.array;
+      let count = 0;
+      for (let i = 0; i < mesh.count; i++) {
+        const offset = i * 16;
+        point.fromArray(a, offset + 12).applyMatrix4(cam.matrixWorldInverse);
+        let hidden = false;
+        for (let j = 0; j < heroes; j++) {
+          const hero = this.heroPoints[j];
+          const k = point.z / hero.z;
+          if (Math.abs(point.x - hero.x * k) < 1.35 && Math.abs(point.y - hero.y * k) < 1.8) {
+            hidden = true;
+            break;
+          }
+        }
+        if (hidden) continue;
+        const cell = Math.round(point.x / 0.85) + 1024 * Math.round(point.y);
+        if (this.occupied.has(cell)) continue;
+        this.occupied.add(cell);
+        if (count !== i) a.copyWithin(count * 16, offset, offset + 16);
+        count++;
+      }
+      // The marker pool has already queued the live range for upload.
+      mesh.count = count;
+    }
   }
 }
