@@ -6,20 +6,20 @@ export type ModelPart = (g: THREE.BufferGeometry, color: string, x: number, y: n
 
 /** Vertex paint is baked only at arena changes; white eyes and telegraph colours stay untouched. */
 export const BIOME_SKINS = {
-  candy: { body: '#ff7eb6', trim: '#a7f070', mix: 0.48 },
-  ruins: { body: '#38b7a1', trim: '#73eff7', mix: 0.42 },
-  meadow: { body: '#a7f070', trim: '#ffcd75', mix: 0.18 },
-  'meadow:haunted': { body: '#b13eec', trim: '#a7f070', mix: 0.32 },
-  'meadow:autumn': { body: '#ef7d57', trim: '#ffcd75', mix: 0.36 },
-  dunes: { body: '#efb77a', trim: '#ffcd75', mix: 0.35 },
-  'dunes:night': { body: '#8f9edb', trim: '#73eff7', mix: 0.36 },
-  peaks: { body: '#8dd9ee', trim: '#f4f4f4', mix: 0.38 },
-  'peaks:aurora': { body: '#77d6bb', trim: '#f4f4f4', mix: 0.4 },
-  magma: { body: '#753d4b', trim: '#ff9b55', mix: 0.4 },
-  'magma:ashen': { body: '#566c86', trim: '#ffcd75', mix: 0.48 },
-  neon: { body: '#6466bb', trim: '#73eff7', mix: 0.3 },
-  factory: { body: '#f9a64c', trim: '#41a6f6', mix: 0.44 },
-  sky: { body: '#b8d7ec', trim: '#ffcd75', mix: 0.4 },
+  candy: { body: '#6e334c', trim: '#ffe287', mix: 0.64 },
+  ruins: { body: '#e68439', trim: '#ffdf81', mix: 0.69 },
+  meadow: { body: '#ff6830', trim: '#ffe27c', mix: 0.83 },
+  'meadow:haunted': { body: '#cee348', trim: '#ffdf8f', mix: 0.72 },
+  'meadow:autumn': { body: '#813653', trim: '#ffeea3', mix: 0.75 },
+  dunes: { body: '#982e4c', trim: '#ffcd75', mix: 0.66 },
+  'dunes:night': { body: '#ffc15d', trim: '#fff69a', mix: 0.78 },
+  peaks: { body: '#ba341a', trim: '#ffac24', mix: 0.83 },
+  'peaks:aurora': { body: '#d54c24', trim: '#ffa728', mix: 0.77 },
+  magma: { body: '#b4ef43', trim: '#ffe693', mix: 0.91 },
+  'magma:ashen': { body: '#f5b53f', trim: '#fff3aa', mix: 0.71 },
+  neon: { body: '#ffc331', trim: '#fff581', mix: 0.94 },
+  factory: { body: '#c13b53', trim: '#ffe399', mix: 0.74 },
+  sky: { body: '#ef4516', trim: '#ffcc35', mix: 0.86 },
 } as const;
 export type BiomeSkinKey = keyof typeof BIOME_SKINS;
 
@@ -37,8 +37,13 @@ export function hasBiomeSkin(def: EnemyDef): boolean {
 
 export function biomePaint(color: string, def: EnemyDef, key: BiomeSkinKey): string {
   const skin = BIOME_SKINS[key];
-  if (color === def.bodyColor) return '#' + new THREE.Color(color).lerp(new THREE.Color(skin.body), skin.mix).getHexString();
-  if (color === def.accentColor) return '#' + new THREE.Color(color).lerp(new THREE.Color(skin.trim), 0.55).getHexString();
+  // Alternate the solid shell and band on walkers. A second silhouette
+  // colour keeps mixed packs readable without touching eyes or status tells.
+  const walker = def.model === 'bopper';
+  const shell = walker && key === 'meadow' ? '#ffbe1f'
+    : walker && key === 'magma' ? '#ffbc36' : skin.body;
+  if (color === def.bodyColor) return '#' + new THREE.Color(color).lerp(new THREE.Color(shell), walker ? skin.mix * 0.76 : skin.mix).getHexString();
+  if (color === def.accentColor) return '#' + new THREE.Color(color).lerp(new THREE.Color(skin.trim), 0.83).getHexString();
   return color;
 }
 

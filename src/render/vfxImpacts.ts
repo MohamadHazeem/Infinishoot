@@ -29,11 +29,12 @@ export function blastRadius(o: BurstOptions): number {
   // have a fast launch AND sparks or shattered casing.
   if (!o.smoke || o.speed[1] < 6 || !(o.sparks || o.debris)) return 0;
   const size = 0.62 + 0.17 * o.smoke + o.size[1] * 0.85;
-  // Standard missile bursts already carry orange, smoke and sparks on the bus.
-  const missile = o.color === '#ff7a2f' && o.sparks && o.smoke >= 2;
+  // The replicated blast template requests sparks and smoke. Apply a
+  // consistent floor to that tier, including reskinned missile salvos.
+  const salvo = o.sparks && o.smoke >= 2;
   return Math.min(
     impactTuning.peakRadius,
-    missile ? Math.max(size, impactTuning.salvoRadius) : size,
+    salvo ? Math.max(size, impactTuning.salvoRadius) : size,
   );
 }
 
@@ -202,7 +203,7 @@ export class ImpactView {
         const x = this.jets[i],
           y = this.jets[i + 1],
           z = this.jets[i + 2];
-        const a = t * noise.alpha(x, z);
+        const a = t * Math.max(0.5, noise.alpha(x, z));
         glow.push(x, y, z, 1.2 + t, 1, 0.26, 0.025, 0.52 * a, 0, Cell.Halo);
         glow.push(x, y, z, 0.4 + 0.26 * t, 1, 0.72, 0.23, a, 0.2, Cell.Star);
       }
@@ -216,7 +217,7 @@ export class ImpactView {
         const boost = detail && size >= impactTuning.salvoRadius ? 1.09 : 1;
         const sc = size * boost * (1 - 0.6 * (1 - k) ** 5);
         const rise = y + size * (0.12 + 0.44 * k);
-        const fade = a * Math.min(1, (1 - k) * 4);
+        const fade = Math.max(a, detail ? 0.42 : 0) * Math.min(1, (1 - k) * 4);
         if (detail && size >= impactTuning.salvoRadius) {
           // Hot lip around the cooling central cavity.
           glow.push(x, rise, z, sc * (1.62 + 0.42 * k), 1, 0.41, 0.025, fade * 0.95, angle, Cell.Crown);
@@ -280,9 +281,9 @@ export class ImpactView {
       }
       if (detail && !crit && !phase && !reward && k < 0.55) {
         // A short split-second glint as the coloured fragments break away.
-        const pop = a * (1 - k / 0.55);
-        glow.push(x, y, z, size * (1.25 + e), c.r, c.g, c.b, pop, angle, Cell.Crown);
-        glow.push(x, y, z, size * 1.8, 1, 0.91, 0.66, pop, angle, Cell.Star);
+        const pop = Math.max(a, 0.64 - 0.35 * noise.pressure) * (1 - k / 0.55);
+        glow.push(x, y, z, size * (1.5 + 1.35 * e), c.r, c.g, c.b, pop, angle, Cell.Crown);
+        glow.push(x, y, z, size * 2.2, 1, 0.84, 0.38, pop, angle, Cell.Star);
       }
       const n = detail ? (phase ? 14 : reward ? 10 : crit ? 7 : 4) : 3;
       for (let j = 0; j < n; j++) {

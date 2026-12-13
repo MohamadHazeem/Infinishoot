@@ -53,17 +53,7 @@ function makePool(scene: THREE.Scene, geo: THREE.BufferGeometry, warning = false
   mesh.frustumCulled = false;
   mesh.renderOrder = 2;
   if (warning) {
-    // Friendly meteors and safe gaps also shrink. Preserve their colours
-    // while converting legacy magenta count-ins to carmine at draw time.
     mat.forceSinglePass = true;
-    mat.onBeforeCompile = shader => {
-      shader.vertexShader = shader.vertexShader.replace('#include <color_vertex>', `
-        #include <color_vertex>
-        #ifdef USE_INSTANCING_COLOR
-          if (vColor.r > 0.95 && vColor.b > 0.85 && vColor.g < 0.29)
-            vColor.rgb = vec3(1.0, 0.09, 0.19);
-        #endif`);
-    };
     mat.opacity = 0.82;
     mat.blending = THREE.CustomBlending;
     mat.blendSrc = THREE.SrcAlphaFactor;
@@ -83,13 +73,17 @@ function makePool(scene: THREE.Scene, geo: THREE.BufferGeometry, warning = false
   return { mesh, x: f(), y: f(), z: f(), t: f(), life: f(), size: f(), grow: f(), rot: f(), colors, count: 0 };
 }
 
+export type RingStyle = 'friendly' | 'countdown' | 'danger';
+function ringStyle(grow: number, color: THREE.ColorRepresentation): RingStyle {
+  if (color === '#ff3df0' || color === '#ff2d4a') return 'danger';
+  return grow < 1 ? 'countdown' : 'friendly';
+}
+
 const sceneFx = new WeakMap<THREE.Scene, Fx>();
 export const fxFor = (scene: THREE.Scene): Fx | undefined => sceneFx.get(scene);
 
 export class Fx {
   readonly impact: ImpactView;
-  /** A replicated hit marks a new chain, even if star admission is exhausted. */
-  chainHit = false;
   private stars: FxPool;
   private rings: FxPool;
   private warnings: FxPool;
@@ -113,7 +107,7 @@ export class Fx {
     this.beams = makePool(scene, new THREE.CylinderGeometry(0.2, 0.5, 1, 8, 1, true).translate(0, 0.5, 0));
     this.stars = makePool(scene, starGeometry(6, 0.29));
     this.rings = makePool(scene, new THREE.RingGeometry(0.463, 0.5, 48).rotateX(-Math.PI / 2));
-    this.warnings = makePool(scene, new THREE.RingGeometry(0.467, 0.5, 24).rotateX(-Math.PI / 2), true);
+    this.warnings = makePool(scene, new THREE.RingGeometry(0.45, 0.5, 24).rotateX(-Math.PI / 2), true);
     this.pools = [this.stars, this.rings, this.warnings, this.beams];
     this.groundPools = [this.rings, this.warnings];
   }
@@ -136,19 +130,17 @@ export class Fx {
 
   /** Camera-facing comic star burst. */
   star(x: number, y: number, z: number, size: number, color: THREE.ColorRepresentation = '#ffffff', life = 0.12) {
-    const zap = color === '#fff35c' && Math.abs(size - 1.2) < .01 && Math.abs(life - .1) < .01;
-    if (zap) this.chainHit = true;
     const accent = renderQuality.worldEffects && !this.noise.calm && life <= 0.14;
-    this.add(this.stars, x, y, z, accent ? size * 1.22 : size,
-      accent ? life * (zap ? 2.2 : 1.35) : life, zap ? 0x54dcff : color);
+    this.add(this.stars, x, y, z, accent ? size * 1.22 : size, accent ? life * 1.35 : life, color);
   }
 
-  /** Expanding ground shockwave from `size` to `size * grow`. */
-  ring(x: number, z: number, size: number, grow: number, color: THREE.ColorRepresentation, life = 0.3) {
-    const protectedRing = grow < 1 || color === '#ff3df0' || color === '#ff2d4a';
-    // King Bopper's shockwave count-in (systems/bossFight.ts).
-    const tint = grow === 0.7 && color === '#ffcd75' ? 0xff2d4a : color;
-    this.add(protectedRing ? this.warnings : this.rings, x, 0.06, z, size, life, tint, grow);
+  /** The legacy wire has no style byte. Preserve countdown and hazard
+   * semantics, then resolve shockwave identity from the mirrored field. */
+  ring(x: number, z: number, size: number, grow: number, color: THREE.ColorRepresentation, life = 0.3,
+    style: RingStyle = ringStyle(grow, color)) {
+    const warning = style !== 'friendly';
+    this.add(warning ? this.warnings : this.rings, x, 0.06, z, size, life,
+      style === 'danger' ? 0xff2d4a : color, grow);
   }
 
   /** A narrow rising reward column; lower quality keeps just the ground cue. */
@@ -162,7 +154,6 @@ export class Fx {
   }
 
   clear(): void {
-    this.chainHit = false;
     this.impact.clear();
     this.beams.count = 0;
     this.stars.count = this.rings.count = this.warnings.count = 0;
@@ -218,7 +209,22 @@ export class Fx {
         const sc = rg.size[i] * (1 + (rg.grow[i] - 1) * e);
         this.m4.makeScale(sc, 1, sc).setPosition(rg.x[i], rg.y[i], rg.z[i]);
         rg.mesh.setMatrixAt(i, this.m4);
-        rg.mesh.setColorAt(i, this.c.copy(rg.colors[i]).multiplyScalar(rg === this.warnings ? 1 : 1 - k));
+        this.c.copy(rg.colors[i]);
+        if (rg !== this.warnings) this.c.multiplyScalar(1 - k);
+        else if (game?.bossField) {
+          // Both snapshots and the effects bus round positions. Match the
+          // delayed front at the same point, irrespective of palette or size.
+          for (const wave of game.bossField.waves) {
+            if (wave.delay > 0 && Math.abs(wave.x - rg.x[i]) < 0.05 && Math.abs(wave.z - rg.z[i]) < 0.05) {
+              this.c.setHex(0xff2d4a);
+              break;
+            }
+          }
+        } else if (this.c.getHex() === 0xffcd75) {
+          // Standalone legacy ring previews have no BossField.
+          this.c.setHex(0xff2d4a);
+        }
+        rg.mesh.setColorAt(i, this.c);
       }
     }
     const bm = this.beams;
@@ -543,7 +549,7 @@ export function muzzleGeometry(family: MuzzleFamily): THREE.BufferGeometry {
   else if (family === 'arc') g = starGeometry(4, 0.26).rotateZ(0.36);
   else if (family === 'spread') g = starGeometry(7, 0.34).scale(1.35, 0.8, 1);
   else if (family === 'explosive') g = new THREE.OctahedronGeometry(0.48).translate(0, 0, 0.29);
-  else g = new THREE.ConeGeometry(0.37, 1.05, 4).rotateX(Math.PI / 2).translate(0, 0, 0.4);
+  else g = new THREE.ConeGeometry(0.51, 1.38, 5).rotateX(Math.PI / 2).translate(0, 0, 0.58);
   muzzleGeometries.set(family, g);
   return g;
 }

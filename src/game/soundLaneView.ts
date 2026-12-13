@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { noiseFor, type NoiseGovernor } from '../render/noiseGovernor';
 import { createRetroMaterial } from '../render/retroMaterial';
 import { makeTexture } from '../render/textures';
 import { commit, instanceMatrix } from '../render/instancing';
@@ -60,8 +61,8 @@ class Marks {
   private s = new THREE.Vector3(1, 1, 1);
   constructor(kind: 0 | 1, parent: THREE.Object3D, readonly cap = 64) {
     const mat = createRetroMaterial({ map: tellTex(kind), unlit: 1, transparent: true, alphaTest: 0.5 });
-    mat.depthTest = false;
-    this.mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.8, 0.8), mat, cap);
+    mat.depthWrite = false;
+    this.mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.54, 0.54), mat, cap);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 6;
@@ -95,8 +96,10 @@ export class SoundLaneView {
   private kind = -1;
   private time = 0;
   private marks: [Marks, Marks];
+  private readonly noise: NoiseGovernor;
 
   constructor(scene: THREE.Scene) {
+    this.noise = noiseFor(scene);
     scene.add(this.root);
     // A chunky eighth note: head, stem, flag (one material per instrument colour, made on demand).
     const head = new THREE.SphereGeometry(0.34, 8, 6);
@@ -141,10 +144,19 @@ export class SoundLaneView {
       this.ring.scale.setScalar(1.5 + 0.3 * Math.sin(this.time * 4));
     } else this.note.visible = this.ring.visible = false;
     const q = cam.quaternion;
+    // One hint per sector, outside the melee. Keep it attached to its
+    // source instead of building a wall of glyphs over the target.
+    let occupied = 0;
     for (const t of tells) {
       if (t.state !== 1 && t.state !== 2) continue;
+      const dx = t.x - this.noise.x, dz = t.z - this.noise.z;
+      if (dx * dx + dz * dz < 4.8 ** 2) continue;
+      const bit = 1 << ((dx < 0 ? 1 : 0) + (dz < 0 ? 2 : 0) + (Math.abs(dx) > Math.abs(dz) ? 4 : 0));
+      if (occupied & bit) continue;
+      occupied |= bit;
       const y = 1.4 + t.radius * 1.4 + (t.state === 1 ? Math.abs(Math.sin(this.time * 8 + t.x)) * 0.25 : Math.sin(this.time * 2 + t.z) * 0.1);
       this.marks[t.state - 1].add(t.x + (t.state === 2 ? 0.25 : 0), y, t.z, q);
+      if (occupied === 0xff) break;
     }
     this.marks[0].end();
     this.marks[1].end();
