@@ -479,13 +479,16 @@ export function createRetroMaterial(opts: RetroMaterialOptions = {}): RetroMater
   return mat as RetroMaterial;
 }
 
-/** Only opaque non-scrolling plates (plain or painted with a static map) share a pose draw. */
+/** Only opaque non-scrolling plates (plain or painted with a static map) share a pose draw.
+ * v3 surface hints are fine: the batch copies them and shares the source's uniforms.
+ * Wind sway is not, because it needs a per-vertex attribute the merged batch drops. */
 export function plainRigMaterial(m: THREE.Material): m is RetroMaterial {
   const s = m as RetroMaterial;
   const hasMap = !!s.uniforms?.uMap?.value;
   const expectedDefines = hasMap ? 3 : 2;
   const scroll = s.uniforms?.uUvScroll?.value;
-  return !s.userData.v3 && s.vertexShader === vertexShader && s.fragmentShader === fragmentShader &&
+  const hints = s.userData.v3 as V3Hints | undefined;
+  return !hints?.wind && s.vertexShader === vertexShader && s.fragmentShader === fragmentShader &&
     !s.transparent && !s.vertexColors && s.side === THREE.FrontSide &&
     (!hasMap || (s.defines.RETRO_MAP !== undefined && (s.uniforms.uAlphaTest?.value ?? 0) === 0 && (!scroll || (scroll.x === 0 && scroll.y === 0)))) &&
     s.defines.RETRO_EMISSIVE_ALPHA !== undefined && Object.keys(s.defines).length === expectedDefines;

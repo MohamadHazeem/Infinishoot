@@ -152,7 +152,9 @@ export function outlineInstanced(mesh: THREE.InstancedMesh): boolean {
   const geo = mesh.geometry;
   const mat = mesh.material;
   if (Array.isArray(mat) || geo.groups.length > 0 || !geo.attributes.instanceFlash || !geo.attributes.normal) return false;
-  mesh.castShadow = true; // The directional map is only active on HIGH.
+  // The directional map is only active on HIGH. Character crowds are left to
+  // presentCrowd(), which turns their shadows on only at shadowLevel and up.
+  if (geo.userData.characterIndices === undefined) mesh.castShadow = true;
   if (mat.userData.v3?.outline === false) return false;
   geo.addGroup(0, Infinity, 0);
   geo.addGroup(0, geo.userData.modelOutlineCount ?? Infinity, 1);
