@@ -284,9 +284,9 @@ export function stealthLure(g: Game, st: StealthState, e: Enemy): typeof lure | 
   if (a.wt > 6 || (e.x - a.wx) ** 2 + (e.z - a.wz) ** 2 < 1) {
     a.wt = 0;
     a.wn++;
-    const k = hash01(e.uid * 131 + a.wn * 7);
+    const k = hash01(e.ordinal * 131 + a.wn * 7);
     const ang = k * Math.PI * 2;
-    const r = 2 + hash01(e.uid * 17 + a.wn) * 6;
+    const r = 2 + hash01(e.ordinal * 17 + a.wn) * 6;
     const lim = g.arena.halfSize - 3;
     a.wx = Math.max(-lim, Math.min(lim, a.hx + Math.cos(ang) * r));
     a.wz = Math.max(-lim, Math.min(lim, a.hz + Math.sin(ang) * r));

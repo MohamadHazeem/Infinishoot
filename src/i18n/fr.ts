@@ -1794,6 +1794,7 @@ export const fr = {
   "text.life_speed_hit_bb517b": "VIE ⟪3⟫ · VITESSE ⟪4⟫ · DÉGÂTS ⟪5⟫ · ⟪6⟫",
   "text.unlock_7428ec": "Débloquer : ⟪0⟫",
   "text.locked_500851": "VERROUILLÉ: ⟪0⟫",
+  "daily.reset": "⟪date⟫ UTC · NOUVEAU DÉFI DANS ⟪time⟫ · ⟪result⟫",
   "text.today_s_seed_14ffdd": "GRAINE DU JOUR (⟪0⟫). ⟪1⟫",
   "text.no_run_yet_today_c5e6b0": "PARTIE DU JOUR: AUCUNE",
   "text.your_best_today_ee925f": "TON RECORD DU JOUR : ⟪0⟫",

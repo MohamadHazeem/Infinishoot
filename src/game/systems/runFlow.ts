@@ -163,15 +163,17 @@ export function pickDifficulty(this: Game): DifficultyDef {
 }
 
 /** Start a run (solo or online host). */
-export function startRun(this: Game, fixed?: { seed: number; difficulty: string }): void {
+export function startRun(this: Game, fixed?: { seed: number; difficulty: string; date?: number; season?: string | null; bossCodes?: string[] }): void {
   this.paused = false;
   if (this.role !== 'solo' && this.lobbyKind !== 'weekly' && this.lobbyKind !== 'raid') this.runMode = 'standard'; // online weekly co-op keeps 'weekly'
   this.difficulty = fixed ? DIFF_BY_ID[fixed.difficulty as DifficultyId] ?? DIFF_BY_ID.normal : this.pickDifficulty();
   if (this.runMode === 'abyss' && !abyssUnlocked()) this.runMode = 'standard';
   if (this.runMode === 'abyss') this.difficulty = DIFF_BY_ID.normal;
-  this.runDate = today();
+  this.enemies.spawned = 0;
+  this.runDate = today(fixed?.date);
+  const calendar = new Date(this.runDate);
   this.seed = fixed ? fixed.seed : this.runMode === 'daily' ? dailySeed(this.runDate) : randomSeed();
-  const descentWeek = this.runMode === 'abyss' ? isoWeek() : '';
+  const descentWeek = this.runMode === 'abyss' ? isoWeek(calendar) : '';
   if (descentWeek) this.seed = dailySeed('abyss:' + descentWeek);
   this.rng = new Rng(this.seed);
   this.stage = 1;
@@ -187,8 +189,12 @@ export function startRun(this: Game, fixed?: { seed: number; difficulty: string 
   resetSecrets(this);
   this.curses = [];
   resetHalloween.call(this);
-  selectSeason.call(this, typeof location === 'undefined' || ['daily', 'weekly', 'raid'].includes(this.runMode) || this.pvp || this.versus ? null : seasonAt(new Date(), typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('season'))?.id);
+  const season = fixed?.season !== undefined ? fixed.season
+    : typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('season');
+  selectSeason.call(this, ['daily', 'weekly', 'raid'].includes(this.runMode) || this.pvp || this.versus
+    ? null : seasonAt(calendar, season)?.id);
   this.runEvents.reset();
+  this.bossMaker.freezeRotation(calendar, fixed?.bossCodes);
   this.routeReset();
   this.director.players = this.heroes.length;
   // Everyone keeps the loadout they picked; this machine's comes from its settings.

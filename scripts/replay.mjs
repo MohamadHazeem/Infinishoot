@@ -29,6 +29,9 @@ export async function harness({ angle = 'swiftshader' } = {}) {
   return {
     async page(query = '', epoch = 1792454400000, timezoneId = 'UTC') {
       const page = await browser.newPage({ viewport: { width: 960, height: 540 }, locale: 'en-US', timezoneId });
+      // Allow cold Vite loads and software screenshots on a busy baseline builder.
+      // Normal verification keeps Playwright's defaults.
+      if (process.argv.includes('--update')) page.setDefaultTimeout(120_000);
       page.on('pageerror', e => errors.push(e.message));
       // No broker, score submission or remote assets in regression runs.
       await page.route('**/*', route => { const u = new URL(route.request().url()); return ['127.0.0.1', 'localhost'].includes(u.hostname) || u.protocol === 'data:' ? route.continue() : route.abort(); });
@@ -44,7 +47,21 @@ export async function harness({ angle = 'swiftshader' } = {}) {
       params.set('ci2', '');
       await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/?${params}`);
       await page.waitForFunction(() => window.replay && window.botRun && window.renderer, null, { timeout: 90000 });
-      await page.evaluate(() => document.fonts.ready);
+      await page.evaluate(() => {
+        // Scene extends Object3D. Probe the exact Three copy Vite served to the game,
+        // including a stale prebundle if one ever slips back into the dependency graph.
+        const Object3D = Object.getPrototypeOf(window.game.scene.constructor);
+        const random = Math.random;
+        let draws = 0;
+        Math.random = () => { draws++; return 0.25; };
+        try {
+          if (!new Object3D().isObject3D) throw new Error('Cannot identify the game’s Three Object3D');
+        } finally {
+          Math.random = random;
+        }
+        if (draws) throw new Error(`Three Object3D used Math.random ${draws} times. Check the UUID patch and Vite cache.`);
+        return document.fonts.ready;
+      });
       return page;
     },
     errors,

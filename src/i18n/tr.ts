@@ -1794,6 +1794,7 @@ export const tr = {
   "text.life_speed_hit_bb517b": "CAN ⟪3⟫ · HIZ ⟪4⟫ · VURUŞ ⟪5⟫ · ⟪6⟫",
   "text.unlock_7428ec": "Açmak için: ⟪0⟫",
   "text.locked_500851": "KİLİTLİ: ⟪0⟫",
+  "daily.reset": "⟪date⟫ UTC · YENİ GÜNLÜK MÜCADELEYE ⟪time⟫ KALDI · ⟪result⟫",
   "text.today_s_seed_14ffdd": "BUGÜNÜN TOHUMU (⟪0⟫). ⟪1⟫",
   "text.no_run_yet_today_c5e6b0": "BUGÜN HENÜZ KOŞU YOK",
   "text.your_best_today_ee925f": "BUGÜNKÜ EN İYİN: ⟪0⟫",

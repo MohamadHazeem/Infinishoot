@@ -30,6 +30,7 @@ import type { Enemy } from '../enemies';
 import { BULLET_Y, Team } from '../bullets';
 import { type DamageOpts } from '../weapons';
 import { settings } from '../settings';
+import { onBeat } from '../modes/rhythm';
 import { music } from '../../audio/music';
 import { sfx } from '../../audio/sfx';
 import { PAD_PARRY, PAD_ULT } from '../../core/keybinds';
@@ -59,10 +60,6 @@ interface SkillWorld {
   /** No new hit-stop before this sim step (keeps rapid hits from stuttering). */
   stopStep: number;
   perfectSlowEnd: number;
-  /** Music beat tracking (wall-clock seconds). */
-  beats: number;
-  beatAt: number;
-  beatPeriod: number;
   hud: SkillHud | null;
   preloaded: boolean;
   /** Last rank each hero announced (index -> rank). */
@@ -75,7 +72,7 @@ const worlds = new WeakMap<Game, SkillWorld>();
 function world(g: Game): SkillWorld {
   let w = worlds.get(g);
   if (!w) {
-    w = { seq: 0, events: [], stopStep: 0, perfectSlowEnd: 0, beats: -1, beatAt: -9, beatPeriod: 0.5, hud: null, preloaded: false, ranks: [], heroStop: [] };
+    w = { seq: 0, events: [], stopStep: 0, perfectSlowEnd: 0, hud: null, preloaded: false, ranks: [], heroStop: [] };
     worlds.set(g, w);
   }
   return w;
@@ -87,15 +84,6 @@ const r2 = (v: number) => Math.round(v * 100) / 100;
 /** Kills with the clicks (left/right weapons) can land on the beat. */
 function isClick(source: string): boolean {
   return !!WEAPONS[source]?.slot || source === 'charge';
-}
-
-/** True within ~0.09 s of a music beat (either side). */
-function onBeat(w: SkillWorld): boolean {
-  if (w.beatAt < 0) return false;
-  const t = now();
-  const since = t - w.beatAt;
-  const until = w.beatPeriod - since;
-  return since < 0.09 || (until > 0 && until < 0.09);
 }
 
 // Enemy and bullet slots are reused independently. Both generation IDs must
@@ -644,7 +632,9 @@ export function skillKill(this: Game, e: Enemy, source: string, by: Hero | null)
     const thin = Math.min(1, dropTuning.dropRef / Math.max(1, this.director.targetAlive)) * lootMul(this.director.players);
     if (this.rng.chance(bonus * thin)) this.pickups.spawn(PickupType.Bolt, e.x, e.z, 1);
   }
-  by.skill.style.kill({ source, elite: e.elite, boss: !!e.def.boss, beat: isClick(source) && onBeat(world(this)) });
+  // Style affects XP. Use the host's combat grid even when music is muted or no frames render.
+  const { beat, bpm } = this.beatCombat;
+  by.skill.style.kill({ source, elite: e.elite, boss: !!e.def.boss, beat: isClick(source) && onBeat(beat, bpm, 0.09, 0.09) });
 }
 
 /** A hero got hit: the style meter drops. */
@@ -802,16 +792,6 @@ export function renderSkill(this: Game, frameDt: number, frozen: boolean): void 
   if (!w.preloaded && this.mode !== 'title' && sfx.output('sfx')) {
     w.preloaded = true;
     preloadSkillAudio();
-  }
-  // Beat clock from the music (local on every machine).
-  if (music.beats !== w.beats) {
-    const t = now();
-    if (w.beats >= 0) {
-      const per = t - w.beatAt;
-      if (per > 0.2 && per < 1.2) w.beatPeriod = per;
-    }
-    w.beats = music.beats;
-    w.beatAt = t;
   }
   const h = this.hero;
   // Buffed and ultimate-running heroes shimmer on every machine.

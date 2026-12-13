@@ -237,7 +237,7 @@ export class Mastery {
       g.hero.setPet('none');
       settings.loadout = { primary: 'buster', secondary: 'charge', special: 'bomb' };
       g.hero.loadoutPick = { ...settings.loadout };
-      g.startRun({ seed: this.speed?.seed ?? randomSeed(), difficulty: 'normal' });
+      g.startRun({ seed: this.speed?.seed ?? randomSeed(), difficulty: 'normal', date: this.speed?.date });
       if (mode === 'hardcore') {
         g.hero.phoenixUsed = true;
         timeState(g).rewindsUsed = 1;
