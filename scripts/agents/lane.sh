@@ -13,7 +13,8 @@ export CODEX_UNSANDBOXED=${CODEX_UNSANDBOXED:-1}
 # The owner's Mac is shared with other projects (user, 13 Dec 2026): at most MAX_LANES lanes at once (default 2), each
 # under a background QoS clamp with small worker pools (see lite.sh); scripts/agents/budget.sh shows the share used.
 export TEST_JOBS=${TEST_JOBS:-2} SKILLBOT_JOBS=${SKILLBOT_JOBS:-2} UV_THREADPOOL_SIZE=${UV_THREADPOOL_SIZE:-2}
-L=$1; K=$2; ROOT="$(cd "$(dirname "$0")/../.." && pwd)"; BASE=${3:-$(git -C "$ROOT" branch --show-current)}
+# ROOT is the main checkout (also when this script runs from a worktree), so lanes and briefs live in one place.
+L=$1; K=$2; ROOT="$(cd "$(dirname "$0")" && cd "$(dirname "$(git rev-parse --git-common-dir)")" && pwd)"; BASE=${3:-$(git -C "$ROOT" branch --show-current)}
 WT="$ROOT/.agent-logs/wt/$L"
 cd "$ROOT"
 live=0; for f in .agent-logs/*.pid; do [ -f "$f" ] && kill -0 "$(cat "$f")" 2>/dev/null && live=$((live + 1)); done
