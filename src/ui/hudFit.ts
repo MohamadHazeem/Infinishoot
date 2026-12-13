@@ -149,7 +149,7 @@ export function overflowing(boxes: DockBox[], cols: (-1 | 0 | 1)[], n: number, v
     const b = boxes[i];
     if (!b.dir) continue;
     const ci = cols[i];
-    if (ci >= 0 && area(b, mid)) out[ci] = true;
+    if (ci >= 0 && (area(b, mid) || (b.avoid && area(b, b.avoid)))) out[ci] = true;
     for (let j = 0; j < i; j++) {
       if (!area(b, boxes[j])) continue;
       if (ci >= 0) out[ci] = true;
@@ -246,6 +246,7 @@ export class FitEngine {
       t.h = b.h + (k?.h ?? 0);
       t.dir = b.dir;
       t.free = b.free;
+      t.avoid = b.avoid;
       t.off = 0;
       cs[i] = this.cols[i];
     }
@@ -253,7 +254,7 @@ export class FitEngine {
     let m = n;
     for (const k of d.values()) if (k.gone) {
       const t = (s[m] ??= { x: 0, y: 0, w: 0, h: 0, dir: 0, off: 0 });
-      Object.assign(t, { x: k.x, y: k.y, w: k.w, h: k.h, dir: k.dir ?? 1, off: 0, free: false });
+      Object.assign(t, { x: k.x, y: k.y, w: k.w, h: k.h, dir: k.dir ?? 1, off: 0, free: false, avoid: undefined });
       cs[m++] = c as 0 | 1;
     }
     resolveDock(s, m, gap + fitTuning.margin, viewH, centreBox(viewW, viewH, midBox));

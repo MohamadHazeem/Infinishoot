@@ -466,7 +466,7 @@ export const dockTuning = {
 };
 
 /** A panel box in screen px at its CSS (un-nudged) spot; `dir` 0 = anchored, 1 = may move down, -1 = up. `off` is the result. */
-export interface DockBox { x: number; y: number; w: number; h: number; dir: -1 | 0 | 1; off: number; free?: boolean }
+export interface DockBox { x: number; y: number; w: number; h: number; dir: -1 | 0 | 1; off: number; free?: boolean; avoid?: DockBox }
 
 /** hudfit: top-middle banners and toasts that may sit over the middle of the field; every other panel keeps out of it. */
 export const DOCK_FREE: ReadonlySet<string> = new Set(['#ingame > #toast', '#ingame > #chestreveal', '#pvp2-hud', '#s2-duel']);
@@ -507,6 +507,10 @@ export function resolveDock(boxes: DockBox[], n: number, gap: number, viewH: num
         consider(boxes, i, keep.y + keep.h + gap, viewH);
         consider(boxes, i, keep.y - gap - b.h, viewH);
       }
+      if (b.avoid) {
+        consider(boxes, i, b.avoid.y + b.avoid.h + gap, viewH);
+        consider(boxes, i, b.avoid.y - gap - b.h, viewH);
+      }
       consider(boxes, i, 0, viewH);
       consider(boxes, i, viewH, viewH);
     }
@@ -525,6 +529,7 @@ function consider(boxes: DockBox[], i: number, y: number, viewH: number): void {
   let area = 0;
   // Covering an anchor (life, clock, sticks, buttons) counts 4x: crowded panels rather overlap each other.
   for (let j = 0; j < i; j++) area += overlap(b, y, boxes[j]) * (boxes[j].dir ? 1 : 4);
+  if (b.avoid) area += overlap(b, y, b.avoid) * 8;
   if (keep && !b.free) area += overlap(b, y, keep) * 4;
   const d = y - b.y;
   const cost = Math.abs(d) * (d * b.dir < 0 ? 6 : 1);
@@ -539,6 +544,9 @@ interface DockEl { el: HTMLElement; dir: -1 | 0 | 1; free: boolean }
 
 /** The live dock: call `tick(dt)` once per frame (src/ui/hud.ts does). */
 export class HudDock {
+  // Projected head and body, in CSS pixels. Only the goals stack needs
+  // this extra constraint. Keep the boss bar and other anchors stationary.
+  readonly boss: DockBox = { x: 0, y: 0, w: 0, h: 0, dir: 0, off: 0 };
   private items: DockEl[] = [];
   private boxes: DockBox[] = [];
   private live: HTMLElement[] = [];
@@ -615,6 +623,7 @@ export class HudDock {
       b.h = r.height;
       b.dir = dir;
       b.free = free;
+      b.avoid = el.id === 'goals' && this.boss.w > 0 ? this.boss : undefined;
       this.zooms[n] = zoom;
       this.live[n++] = el;
     }

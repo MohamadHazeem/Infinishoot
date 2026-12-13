@@ -2,6 +2,16 @@ import * as THREE from 'three';
 import { retroGlobals, createRetroMaterial, plainRigMaterial, type RetroMaterial } from './retroMaterial';
 import { outlineState, outlineTuning, outlineUniforms } from './outlines';
 import { makeTexture } from './textures';
+import type { Player } from '../game/player';
+
+/** Player.render hides the entire rig on alternate invulnerability beats.
+ * Substitute a cyan pulse in combat, before cinematic and mech overrides. */
+export function showBlinkingHero(player: Player, calm: boolean): void {
+  const rig = player.rig;
+  if (rig.root.visible || player.dead || player.invuln <= 0) return;
+  rig.root.visible = true;
+  if (!calm) for (const m of rig.materials) m.uniforms.uFlash.value.set(0.24, 0.84, 1, 0.24);
+}
 
 /**
  * Hero readability overlay (readability lane), one per hero rig:
@@ -33,9 +43,9 @@ export const heroMarkerTuning = {
   /** How far (m, toward the camera) something must stand in front before the x-ray shows (no flicker on the ground). */
   xrayBias: 0.25,
   /** Bright silhouette tone: player colour mixed toward white. */
-  xrayLight: 0.39,
+  xrayLight: 0.55,
   /** Dark silhouette tone: player colour scaled down. */
-  xrayDark: 0.31,
+  xrayDark: 0.38,
   ring: true,
   /** Ground ring radius (m). */
   ringRadius: 1.08,
@@ -255,7 +265,7 @@ export class RigOverlay {
       vertexShader: vert,
       fragmentShader: hullFrag,
       side: THREE.BackSide,
-      uniforms: { ...shared, uPx: outlineUniforms.uOutlinePx, uBias: { value: 0 } },
+      uniforms: { ...shared, uPx: { value: 1 }, uBias: { value: 0 } },
     });
     this.xrayMat = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
@@ -363,6 +373,7 @@ export class RigOverlay {
     r.uLight.value.set(T.xrayRim);
     r.uDark.value.set(T.xrayRim);
     this.xrayMat.visible = this.xrayRimMat.visible = T.xray && this.detail;
+    this.hullMat.uniforms.uPx.value = outlineUniforms.uOutlinePx.value * 1.32;
     this.hullMat.visible = outlineState.on && this.detail;
     this.ringMat.uniforms.uColor.value.copy(c);
     this.ringMat.uniforms.uUnlit.value = T.ringUnlit;
