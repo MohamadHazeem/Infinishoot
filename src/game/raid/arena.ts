@@ -1,3 +1,6 @@
+import { bevelPlate } from '../heroModelParts';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { paint } from '../../render/geometry';
 import { commit } from '../../render/instancing';
 import * as THREE from 'three';
 import type { Arena } from '../../world/fieldArena';
@@ -96,7 +99,8 @@ export function createRaidArena(seed: number): Arena {
 }
 export class RaidView {
   readonly root = new THREE.Group();
-  private heads: THREE.Group[][] = [];
+  private heads: THREE.Mesh[][] = [];
+  private necks: THREE.Mesh[] = [];
   private stumps: THREE.Mesh[] = [];
   private ghosts: THREE.Group[] = [];
   private cells: THREE.Mesh[] = [];
@@ -113,31 +117,71 @@ export class RaidView {
     materials = new Map();
     scene.add(this.root);
     // Huge riveted torso and three articulated necks: the floor targets stay at readable ground height.
-    box(this.root, 0, 3, -14, 12, 6, 7, '#29366f');
-    box(this.root, 0, 5.2, -10.4, 9, 2, 0.5, '#3b5dc9');
-    for (let x = -5; x <= 5; x += 2) box(this.root, x, 3, -10.35, 0.5, 0.5, 0.4, '#ffcd75');
-    this.heart = box(this.root, 0, 3.5, -10, 3, 3, 0.8, '#b13e53');
+    const enamel = createRetroMaterial({ vertexColors: true });
+    enamel.userData.v3 = { rim: 0.63, outline: true, roughness: 0.36, metal: 0.35 };
+    const parts: THREE.BufferGeometry[] = [];
+    const part = (geo: THREE.BufferGeometry, color: string, x: number, y: number, z: number) => {
+      const g = geo.index ? geo.toNonIndexed() : geo;
+      parts.push(paint(g.translate(x, y, z), color));
+      if (geo !== g) geo.dispose();
+    };
+    const finish = () => {
+      const mesh = new THREE.Mesh(mergeGeometries(parts)!, enamel);
+      mesh.castShadow = true;
+      this.root.add(mesh);
+      for (const g of parts) g.dispose();
+      parts.length = 0;
+      return mesh;
+    };
+    part(bevelPlate(12, 7, 11, 6.8, 6), '#29366f', 0, 3, -14);
+    part(bevelPlate(9.4, 1.9, 8.9, 1.7, 2), '#3b5dc9', 0, 5.2, -10.84);
+    part(new THREE.TorusGeometry(2.09, 0.184, 6, 20), '#ffcd75', 0, 3.5, -9.84);
+    for (let x = -5; x <= 5; x += 2)
+      part(new THREE.OctahedronGeometry(0.681).scale(1, 1.934, 1), '#ffcd75', x, 6, -13.224);
+    finish();
+    this.heart = new THREE.Mesh(new THREE.OctahedronGeometry(2.09).scale(1, 1, 0.56), material('#b13e53'));
+    this.heart.position.set(0, 3.5, -10);
+    this.root.add(this.heart);
     for (let i = 0; i < 3; i++) {
       const x = HEAD_X[i];
-      for (let k = 0; k < 4; k++)
-        box(this.root, (x * (k + 1)) / 4, 2.8 + k * 0.3, -12 + k * 1.8, 2.1, 1.8, 2.4, '#566c86');
-      this.stumps.push(box(this.root, x, 0.4, HEAD_Z, 2.5, 0.8, 2.5, '#ef7d57'));
-      const copies: THREE.Group[] = [];
-      for (let j = 0; j < 4; j++) {
-        const head = new THREE.Group();
-        this.root.add(head);
-        copies.push(head);
-        box(head, 0, 0, 0, 3.3, 2.6, 3, '#3b5dc9');
-        box(head, 0, -0.7, 1.5, 3.6, 1.1, 2.5, C[i]);
-        box(head, 0, 0.3, 2, 2.5, 0.5, 0.5, '#1a1c2c');
-        for (const side of [-1, 1]) {
-          box(head, side * 1.25, 0.7, 1.45, 0.6, 0.55, 0.4, C[i]);
-          box(head, side * 1.5, 1.7, -0.5, 0.55, 1.5, 0.55, '#ffcd75');
-        }
-        for (let tooth = -1; tooth <= 1; tooth++)
-          box(head, tooth, -0.2, 2.5, 0.35, 0.6, 0.4, '#f4f4f4');
+      for (let k = 0; k < 5; k++) {
+        const t = k / 4;
+        const h = 3.07 + 1.23 * Math.sin(t * Math.PI);
+        const yaw = Math.atan2(x * 0.66, 5.8);
+        const z = -11.9 + t * 5.8;
+        const dx = x * (0.34 + t * 0.66);
+        part(bevelPlate(2.02, 2.332, 1.958, 2.17, 1.852).rotateY(yaw), '#566c86', dx, h, z);
+        part(bevelPlate(2.1, 0.466, 1.99, 0.354, 1.98).rotateY(yaw), k % 2 ? C[i] : '#29366f', dx, h, z);
+        part(new THREE.ConeGeometry(0.436, 1.183, 5).rotateX(-0.52),
+          k % 2 ? '#ffcd75' : C[i], dx, h + 1.21, z - 0.216);
       }
-      for (const m of copies) mergeStatic(m);
+      this.necks.push(finish());
+      this.stumps.push(box(this.root, x, 0.4, HEAD_Z, 2.5, 0.8, 2.5, '#ef7d57'));
+      part(bevelPlate(3.24, 3, 3.438, 3, 2.62), '#3b5dc9', 0, 0, 0);
+      part(bevelPlate(3.39, 2.479, 3.56, 2.41, 1.228), C[i], 0, -0.72, 1.426);
+      part(bevelPlate(2.44, 1.033, 2.82, 0.89, 0.681), '#1a1c2c', 0, 0.249, 2.019);
+      for (const side of [-1, 1]) {
+        part(new THREE.SphereGeometry(0.584, 10, 7), '#1a1c2c', side * 1.04, 0.875, 1.686);
+        part(new THREE.SphereGeometry(0.377, 9, 5), C[i], side * 1.04, 0.891, 2.06);
+        part(new THREE.OctahedronGeometry(0.225).scale(0.775, 1.33, 0.89), '#1a1c2c', side * 1.019, 0.947, 2.389);
+        part(new THREE.OctahedronGeometry(0.113), '#fff1da', side * 1.019 - 0.08, 1.071, 2.496);
+        part(bevelPlate(1.348, 1.621, 1.191, 1.428, 0.43).rotateZ(side * 0.302), C[i], side * 1.083, 1.472, 1.375);
+        part(new THREE.ConeGeometry(0.497, 2.034, 7).rotateX(-0.507).rotateZ(-side * (0.126 + i*0.311)),
+          '#ffcd75', side*1.411, 1.907, -0.567);
+      }
+      for (let k = -i; k <= i; k += 2)
+        part(new THREE.OctahedronGeometry(0.487).scale(0.76, 0.944, 1.73), C[i], k * 0.485, 1.432, 0.175);
+      for (let tooth = -1; tooth <= 1; tooth++)
+        part(new THREE.ConeGeometry(0.254, 0.775, 5), '#f4f4f4', tooth, -0.06, 2.55);
+      const head = finish();
+      // The three split copies share geometry and the same enamel material.
+      const copies = [head];
+      for (let j = 1; j < 4; j++) {
+        const twin = new THREE.Mesh(head.geometry, enamel);
+        twin.castShadow = true;
+        this.root.add(twin);
+        copies.push(twin);
+      }
       this.heads.push(copies);
     }
     for (let i = 0; i < 8; i++) {
@@ -178,6 +222,8 @@ export class RaidView {
     bm.fragmentShader =
       'uniform float uRaidAlpha;\n' +
       bm.fragmentShader.replace('vec4(col, base.a)', 'vec4(col, base.a * uRaidAlpha)');
+    (this.heart.material as THREE.Material).userData.v3 = { emissive: '#ff5857', emissiveIntensity: 0.66, rim: 0.56, outline: true };
+    this.heart.castShadow = true;
     this.plate = ring(this.root, PLATE.x, PLATE.z, 2.6, '#a7f070');
   }
   render(s: RaidState | null, visible: boolean): void {
@@ -188,11 +234,14 @@ export class RaidView {
     for (let i = 0; i < 3; i++) {
       const h = s.heads[i];
       this.stumps[i].visible = h.stump > 0;
+      // Clear the centreline as the core opens, including on guests.
+      this.necks[i].visible = !h.sealed && h.stump <= 0 && s.phase !== 'core' && s.phase !== 'won';
       for (let j = 0; j < 4; j++) {
         const m = this.heads[i][j];
         m.visible =
           !h.sealed && h.stump <= 0 && j < h.copies && s.phase !== 'core' && s.phase !== 'won';
         m.position.set(HEAD_X[i] + (j - (h.copies - 1) / 2) * 1.8, 2.5, HEAD_Z);
+        m.rotation.x = -0.142 + 0.072 * Math.sin(s.time * 2.62 + i * 2.09 + j);
         m.scale.setScalar(h.copies === 1 ? 1 : 0.62);
       }
     }
