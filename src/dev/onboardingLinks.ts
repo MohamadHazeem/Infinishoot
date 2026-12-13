@@ -16,6 +16,7 @@ import { drawBuildCard } from '../ui/buildCard';
  *   &cxtab=powerups    open that Arsenal tab (tips2 lane); &codexall: every Codex & Lore entry discovered
  *   &recap             a sample 4-stage run timeline, then game over (unlock progress + recap + BUILD CARD)
  *   &offer             the title screen with the first-time training offer
+ *   &notips            every first-time tip already seen (clean showcase and trailer shots)
  *   &recap&card        ...and the BUILD CARD drawn on top (what the PNG looks like)
  *   ?test&screen=arsenal opens the Arsenal (any screen name works with &screen)
  */
@@ -38,6 +39,7 @@ export function onboardingLinks(game: Game, q: URLSearchParams): void {
   }
   // &lvlup: a level-up now (with &tip=levelup, the level-up tip over the cards).
   if (q.has('lvlup')) game.debugLevelUp();
+  if (q.has('notips')) save.tips = Object.keys(TIPS) as TipId[];
   const tip = q.get('tip') as TipId | null;
   if (tip && TIPS[tip]) {
     save.tips = save.tips.filter((t) => t !== tip);

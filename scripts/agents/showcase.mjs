@@ -19,7 +19,7 @@ const [w, h] = opt('--size', '1920x1080').split('x').map(Number);
 const wait = Number(opt('--wait', '5'));
 const only = opt('--only', '');
 const outDir = args[0] ?? 'shots/v3-int';
-const base = '?test&seed=42&god&quality=high';
+const base = '?test&notips&seed=42&god&quality=high';
 const scenes = {
   'meadow-crowd': `${base}&stage=1&swarm=60&day`,
   'boss-king': `${base}&stage=1&bossnow&nointro`,
@@ -28,7 +28,7 @@ const scenes = {
   'peaks-snow': `${base}&stage=3&swarm=40`,
   'sky-fortress': `${base}&biome=sky&swarm=40`,
   'weapons-fx': `${base}&weapons=lightning:4,missiles:4&swarm=30`,
-  title: '?screen=title',
+  title: '?test&notips&screen=title',
 };
 const pick = only ? only.split(',') : Object.keys(scenes);
 mkdirSync(outDir, { recursive: true });
