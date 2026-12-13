@@ -32,6 +32,7 @@ uniform vec4 uWeather; // dusk, skyline (-1 alpine / 1 neon), mist width, coast 
 uniform sampler2D uCloudMap;
 uniform float uTime;
 uniform float uNight;
+uniform bool uDetail;
 in vec2 vScreen;
 layout(location = 0) out vec4 outColor;
 
@@ -49,7 +50,8 @@ void main() {
   vec3 col = mix(uHorizon, uZenith, smoothstep(-0.012, 0.069, y));
   float wisps = cloud(vec2(x * 0.46 + t, y * 4.7));
   float clouds = smoothstep(0.60, 0.78, bank + 0.29 * (wisps - 0.5));
-  col = mix(col, uHorizon * 1.32, clouds * 0.55);
+  // Break the cloud bank into a shaded belly and a sunlit upper edge.
+  col = mix(col, uHorizon * (.81 + .68 * wisps), clouds * .83);
 
   // Art-directed solar disc, with a soft aureole in the haze. The second
   // light is cool and falls on the opposite flank during night stages.
@@ -58,7 +60,7 @@ void main() {
   float rad = length(ray);
   vec3 sun = mix(vec3(1.0,0.76,0.42), vec3(0.43,0.78,1.0), uNight);
   col += sun * (exp(-rad * 14.0) * 0.82 + 5.0 * (1.0 - smoothstep(0.018,0.020,rad)));
-  if (uNight > 0.0) {
+  if (uDetail && uNight > 0.0) {
     vec2 star = vec2(x + drift, y) * 116.0;
     float spark = max(0.0, 1.0 - 7.0 * length(fract(star) - 0.5));
     col += vec3(spark * step(0.93,hash(floor(star))) * uNight);
@@ -66,12 +68,17 @@ void main() {
 
   // Two parallax ranges, with vertical towers and window lights in Neon.
   float u = x + drift * 2.4 + uWeather.w;
-  float hills = cloud(vec2(u * 0.53 + 0.23, 0.7));
+  float shoreU = u + drift * 1.7;
+  float hills = cloud(vec2(shoreU * 0.53 + 0.23, 0.7));
   float ridge = (cloud(vec2(u * 0.76, 0.16)) - 0.40) * 0.084 + 0.011;
-  float coast = (hills - 0.56) * 0.118;
-  float peaks = 1.0 - abs(fract(u * 7.2) * 2.0 - 1.0);
-  ridge += 0.019 * peaks + (cloud(vec2(u * 3.1,0.8)) - 0.65) * 0.032;
-  coast += (cloud(vec2(u * 2.5,0.23)) - 0.45) * 0.037;
+  float coast = (hills - 0.50) * 0.107;
+  float slope = fract(u * 7.2) * 2.0 - 1.0;
+  float peaks = 1.0 - abs(slope);
+  ridge += 0.019 * peaks;
+  if (uDetail) {
+    ridge += (cloud(vec2(u * 3.1,0.8)) - 0.65) * 0.032;
+    coast += (cloud(vec2(shoreU * 2.5,0.23)) - 0.45) * 0.037;
+  }
   // Open up the valley against the disc. Snow catches the light near
   // the jagged upper faces of the alpine range.
   float alpine = max(-uWeather.y, 0.0);
@@ -79,7 +86,7 @@ void main() {
   float valley = smoothstep(0.015,0.21,abs(x - sunX));
   ridge = mix(0.004, ridge, valley);
   coast = mix(-0.008, coast, valley);
-  float building = floor(u * 68.0);
+  float building = floor(shoreU * 68.0);
   if (city > 0.5) {
     ridge = 0.015 + 0.035 * hash(vec2(floor(u * 104.0),3.0));
     coast = 0.002 + 0.057 * hash(vec2(building,7.0));
@@ -90,26 +97,31 @@ void main() {
   float a = smoothstep(y - edge, y + edge, ridge);
   float b = smoothstep(y - edge, y + edge, coast);
   float snow = alpine * smoothstep(0.022,0.044,y + 0.026 * (wisps - 0.54));
-  vec3 face = mix(uHorizon,uDistant,0.66 + 0.1 * peaks);
-  face = mix(face,vec3(0.52,0.79,1.0),snow);
+  // Cut a light-facing plane into the distant hills and the alpine snow line.
+  // Taper to zero at both ends of each triangle so the sawtooth wrap
+  // can't leave a vertical stripe on the face of a distant hill.
+  float flank = slope * peaks * clamp((sunX - x) * 6., -1., 1.);
+  float plane = smoothstep(-.14,.14, flank + .36 * (wisps - .5));
+  vec3 face = mix(uHorizon,uDistant,0.84 - 0.28 * plane);
+  face = mix(face,vec3(0.52,0.79,1.0) * (.49 + plane * .51),snow);
   col = mix(col, face, a);
   vec3 land = uDistant * (0.68 + 0.54 * hills + 0.19 * peaks);
   land += 0.05 * sun * smoothstep(coast - 0.008,coast,y);
   if (city > 0.5) {
-    vec2 cells = vec2(u * 340.0, y * 165.0);
+    vec2 cells = vec2(shoreU * 340.0, y * 165.0);
     float lamp = step(0.76, hash(floor(cells))) * step(0.42,fract(cells.x)) * step(0.54,fract(cells.y));
     land += mix(vec3(1.1,0.07,0.44),vec3(0.03,0.88,1.1),hash(vec2(building,2.0))) * lamp;
   }
   col = mix(col, land, b);
   float sea = 1.0 - smoothstep(-0.003,0.002,y);
   float ripples = cloud(vec2(u * 1.3, y * 18.0 - t));
-  float path = exp(-abs(x - sunX) * 10.0) * smoothstep(0.42,0.72,ripples);
+  float path = (1. - smoothstep(.01,.22,abs(x - sunX))) * smoothstep(.47,.63,ripples);
   float glitter = smoothstep(0.62,0.71,cloud(vec2(u * 2.9, y * 23.0 + t)));
-  vec3 water = mix(uDistant, uHorizon, 0.12 + 0.37 * ripples) + sun * (path + 0.22 * glitter);
+  vec3 water = mix(uDistant, uHorizon, 0.08 + 0.27 * ripples) + sun * (path + 0.22 * glitter);
   col = mix(col, water, sea);
   // A broken low cloud bank softens the transition into the playable island.
   float mist = smoothstep(0.0,0.05, -y + 0.038 * (bank - 0.52));
-  col = mix(col, uHorizon, mist * 0.5);
+  col = mix(col, uHorizon, mist * 0.31);
   float coverage = smoothstep(-uWeather.z, -0.006, y + 0.058 * (bank - 0.52));
   coverage *= smoothstep(1. - uVista.y - uWeather.z, 1. - uVista.y, vScreen.y);
   outColor = vec4(col, coverage);
@@ -119,12 +131,17 @@ void main() {
 // sRGB at rest, decoded once as uniforms. Day, dusk and night share phase
 // with the directional light and grade, including forced time-of-day links.
 const palettes: Record<string, readonly [number, number, number]> = {
-  meadow: [0x0761d6, 0xb7edff, 0x20668a],
+  meadow: [0x1063df, 0xacebff, 0x176a88],
+  'meadow:autumn': [0x315cbd, 0xffde98, 0xa4514a],
+  'meadow:haunted': [0x371f69, 0xad6987, 0x4c2f6c],
+  'dunes:night': [0x28236c, 0xb882a9, 0x653c78],
+  'peaks:aurora': [0x234199, 0x77f4df, 0x376799],
+  'magma:ashen': [0x33173d, 0xd37862, 0x5e344b],
   dunes: [0x60acfc, 0xffdfac, 0xbb7865],
   peaks: [0x123dc4, 0xe8fbff, 0x4261b5],
   magma: [0x72245b, 0xff9c52, 0x732245],
   neon: [0x5813ac, 0xf0529c, 0x191b57],
-  sky: [0x073bcc, 0xfff5d9, 0x2262b5],
+  sky: [0x0940c9, 0xa4e9ff, 0x2875c1],
   factory: [0x7756cf, 0xffe29e, 0x7851a0],
   candy: [0x8f58da, 0xffcee0, 0xc56fb3],
   ruins: [0x0c919e, 0xa6ffff, 0x246382],
@@ -140,6 +157,7 @@ export class Horizon {
     uDistant: { value: new THREE.Color() },
     uTime: retroGlobals.uTime,
     uNight: retroGlobals.uNight,
+    uDetail: { value: true },
     uCloudMap: retroGlobals.uCloudMap,
   };
   private readonly tint = new THREE.Color();
@@ -182,13 +200,14 @@ export class Horizon {
     if (!this.mesh.visible) return;
     if (this.mesh.parent !== scene) scene.add(this.mesh);
     const u = this.u;
+    u.uDetail.value = renderQuality.level >= 2;
     const biome = currentBiome()?.id ?? 'meadow';
-    const paint = palettes[biome] ?? palettes.meadow;
+    const paint = palettes[scene.userData.skyBiome] ?? palettes[biome] ?? palettes.meadow;
     const night = u.uNight.value;
     const dusk = daylight.dusk;
     const neon = biome === 'neon';
     const tint = this.tint;
-    const n = neon ? night * 0.38 : night;
+    const n = neon ? night * 0.38 : currentBiome()?.variant ? night * 0.60 : night;
     u.uZenith.value
       .setHex(paint[0])
       .lerp(tint.setHex(0x89378a), dusk)

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { biomeByKey, type BiomeDef } from '../data/biomes';
 import { Rng } from '../core/rng';
 import { commit } from './instancing';
 import { skyDome } from './terrainSky';
@@ -37,9 +38,9 @@ export const skyTuning = {
   reflect: 0.6,
   /** Sun shafts: how many, peak opacity, from which time of day (0 midday .. 1 sunset). */
   shafts: 7,
-  shaftAlpha: 0.32,
+  shaftAlpha: 0.21,
   shaftFrom: 0.3,
-  moonbeamAlpha: 0.14,
+  moonbeamAlpha: 0.08,
   /** Sky light over the field: the glow of the sky toward the sun (up-screen) and the cool side opposite. Peak opacity by day, at sunset and at night. */
   hazeDay: 0.08,
   hazeSunset: 0.34,
@@ -156,6 +157,11 @@ skies['dunes:night'] = { ...skies.dunes, nightZenith: '#110d32', nightHorizon: '
 skies['peaks:aurora'] = { ...skies.peaks, zenith: '#5866b0', horizon: '#93f5e4', nightHorizon: '#269397', cloud: '#befff6' };
 skies['magma:ashen'] = { ...skies.magma, zenith: '#241934', horizon: '#b96265', duskHorizon: '#ab5358', cloud: '#795268' };
 
+/** One clock for the key, grade, sky reflections and shafts. */
+export function daylightPhase(b: BiomeDef, k: number): number {
+  return Math.max(b.duskFrom ?? 0, Math.min(1, k)) * (b.dusk ?? 1);
+}
+
 const smooth = (a: number, b: number, x: number) => {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
@@ -166,9 +172,11 @@ const smooth = (a: number, b: number, x: number) => {
  * sunset): the sun goes gold first (`gold` peaks around k 0.55), then the
  * sunset (`dusk`) takes over toward the end of the stage.
  */
-export function sunsetWeights(k: number): { gold: number; dusk: number } {
+export function sunsetWeights(k: number, out = { gold: 0, dusk: 0 }) {
   const c = Math.max(0, Math.min(1, k));
-  return { gold: smooth(0.08, 0.55, c), dusk: smooth(0.5, 1, c) };
+  out.gold = smooth(0.08, 0.55, c);
+  out.dusk = smooth(0.5, 1, c);
+  return out;
 }
 
 export interface TimeOfDayColors {
@@ -179,6 +187,7 @@ export interface TimeOfDayColors {
 }
 
 const tc = new THREE.Color();
+const weights = { gold: 0, dusk: 0 };
 
 /**
  * Day light colours for a biome at time of day `k`, written into `out`:
@@ -187,7 +196,7 @@ const tc = new THREE.Color();
  */
 export function timeOfDay(biomeId: string, day: { sun: RGB; sky: RGB; ground: RGB }, dayFog: string, k: number, out: TimeOfDayColors): TimeOfDayColors {
   const P = SKY_PALETTES[biomeId] ?? SKY_PALETTES.meadow;
-  const { gold, dusk } = sunsetWeights(k);
+  const { gold, dusk } = sunsetWeights(k, weights);
   out.sun.setRGB(...day.sun).lerp(tc.setRGB(...P.goldSun), gold).lerp(tc.setRGB(...P.duskSun), dusk * 0.9);
   out.sky.setRGB(...day.sky).lerp(tc.setRGB(...P.goldSun).multiplyScalar(0.62), gold * 0.25).lerp(tc.setRGB(...P.duskSky), dusk * 0.85);
   out.ground.setRGB(...day.ground).lerp(tc.setRGB(...P.duskGround), dusk * 0.8);
@@ -357,7 +366,7 @@ void main() {
   float edge = 1.0;
   #ifdef POND
     // Ponds keep more of their own water colour: a lighter touch of sky.
-    edge = smoothstep(0.5, 0.36, length(vUv - 0.5)) * 0.6;
+    edge = (1.0 - smoothstep(0.36, 0.5, length(vUv - 0.5))) * 0.52;
   #endif
   // Far water still mirrors the sky (it isn't simply fogged out), so the sunset glows on the sea.
   col = mix(col, uFogColor, vFog * 0.35);
@@ -600,7 +609,8 @@ export class SkyFx {
     const low = f.quality <= 0;
     const T = skyTuning;
     const P = skies[this.scene.userData.skyBiome] ?? skies[f.biomeId] ?? skies.meadow;
-    const k = skyOverrides.tod ?? f.dayK;
+    const biome = biomeByKey(this.scene.userData.skyBiome ?? f.biomeId);
+    const k = daylightPhase(biome, skyOverrides.tod ?? f.dayK);
     const n = f.night;
     this.time += f.dt;
     this.uni.uSkyTime.value = this.time;
@@ -616,7 +626,7 @@ export class SkyFx {
     retroGlobals.uCloudCut.value.set(T.cloudCut - f.rain * T.rainCut, T.cloudSoft, T.cloudHeight);
 
     // --- Sky colours for the reflections.
-    const { gold, dusk } = sunsetWeights(k);
+    const { gold, dusk } = sunsetWeights(k, weights);
     skySunDir(k, this.sunVis);
     this.uni.uSunVis.value.copy(this.sunVis);
     const z = this.uni.uZenith.value.set(P.zenith).lerp(this.c1.set(P.duskZenith), dusk * 0.9);

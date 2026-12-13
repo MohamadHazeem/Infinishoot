@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { fullscreenVert } from './postfx';
 import { renderQuality } from './quality';
 import { shadowUniforms } from './shadows';
-import { retroGlobals } from './retroMaterial';
+import { filterPaint, retroGlobals } from './retroMaterial';
 
 // The primary renderer folds contact shading into its light buffer and adds
 // distance haze at the material. Standalone renderers still use the opaque pass.
@@ -11,14 +11,15 @@ export const integratedLighting = new WeakSet<THREE.RenderTarget>();
 // The clear radius is measured on the playfield, so zoom and screen aspect do
 // not move a bank of mist across the hero. Night and rain bring the bank closer.
 export const lightTuning = {
-  key: 1.12,
-  skyFill: 0.78,
-  bounce: 0.69,
+  key: 1.25,
+  skyFill: 0.83,
+  bounce: 0.58,
   sunShadow: 0.99,
   contact: 0.21,
   rim: 0.18,
-  actorRim: 0.35,
+  actorRim: 0.56,
   shafts: 0.12,
+  fogReach: 14,
   dayClear: 11,
   nightClear: 6.5,
   rainReach: 1.5,
@@ -31,14 +32,19 @@ export class KeyLight {
   private sky = new THREE.Color();
   private ground = new THREE.Color();
   private shadow = 0;
+  private far = 0;
 
   apply(): void {
     const g = retroGlobals, t = lightTuning, night = g.uNight.value;
     this.sun.copy(g.uSunColor.value);
     this.sky.copy(g.uSkyColor.value);
     this.ground.copy(g.uGroundColor.value);
+    // Extend the ordinary aerial perspective for bodies and outlines together.
+    // Leave the event's 33 m fog wall intact and restore the camera value below.
+    this.far = g.uFogFar.value;
+    g.uFogFar.value += t.fogReach * THREE.MathUtils.smoothstep(this.far, 33, 70);
     this.shadow = shadowUniforms.uGfxShadow.value.x;
-    g.uSunColor.value.multiplyScalar(t.key + .19 * night);
+    g.uSunColor.value.multiplyScalar(t.key + .36 * night);
     g.uSkyColor.value.multiplyScalar(t.skyFill - .08 * night);
     g.uGroundColor.value.multiplyScalar(t.bounce - .12 * night);
     if (this.shadow > 0 && renderQuality.level === 4) shadowUniforms.uGfxShadow.value.x = t.sunShadow;
@@ -48,6 +54,7 @@ export class KeyLight {
     retroGlobals.uSunColor.value.copy(this.sun);
     retroGlobals.uSkyColor.value.copy(this.sky);
     retroGlobals.uGroundColor.value.copy(this.ground);
+    retroGlobals.uFogFar.value = this.far;
     shadowUniforms.uGfxShadow.value.x = this.shadow;
   }
 }
@@ -149,6 +156,30 @@ function screenMaterial(fragmentShader: string, uniforms: Record<string, THREE.I
   });
 }
 
+// Player and GroundDecals submit textures.blob() on order-one planes.
+// Replace the two-step purple ink (which adds light on dark ground) in
+// place on creation, including late joins. Keep the owning texture's lifetime.
+function softenContact(mesh: THREE.InstancedMesh): void {
+  const mat = mesh.material;
+  if (mesh.renderOrder !== 1 || !(mat instanceof THREE.MeshBasicMaterial) ||
+      !mat.transparent || mat.depthWrite || !(mat.map instanceof THREE.CanvasTexture) ||
+      !(mesh.geometry instanceof THREE.PlaneGeometry)) return;
+  const { width, height } = mesh.geometry.parameters;
+  if (width !== height || width !== (mesh.isInstancedMesh ? 1 : 1.4)) return;
+  const canvas = mat.map.image as HTMLCanvasElement;
+  if (canvas.width !== 16 || canvas.height !== 16) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const ink = ctx.createImageData(16, 16);
+  for (let i = 0; i < 256; i++) {
+    const r2 = ((i % 16 - 7.5) ** 2 + ((i >> 4) - 7.5) ** 2) / 64;
+    ink.data[i * 4 + 3] = Math.round(187 * Math.max(0, 1 - r2) ** 2);
+  }
+  ctx.putImageData(ink, 0, 0);
+  mat.map.needsUpdate = true;
+  filterPaint(mat.map, retroGlobals.uRetro.value);
+}
+
 export class StylisedLight {
   biome = 'meadow';
   rain = 0;
@@ -178,9 +209,11 @@ export class StylisedLight {
     // Enemy batches are created lazily as enemy types first enter the arena.
     const watchBatch = (object: THREE.Object3D) => {
       const mesh = object as THREE.InstancedMesh;
+      if (mesh.isMesh) softenContact(mesh);
+      const paint = mesh.material;
       if (!mesh.isInstancedMesh || !mesh.geometry.hasAttribute('instanceFlash')) return;
-      const mat = mesh.material as THREE.ShaderMaterial;
-      if (mat.isShaderMaterial && mat.uniforms.uUnlit) this.rimMaterial(mat);
+      const mat = (Array.isArray(paint) ? paint[0] : paint) as THREE.ShaderMaterial;
+      if (mat?.isShaderMaterial && mat.uniforms.uUnlit) this.rimMaterial(mat);
     };
     for (const object of scene.children) watchBatch(object);
     scene.addEventListener('childadded', (e) => watchBatch(e.child));
@@ -200,7 +233,7 @@ export class StylisedLight {
         this.tint.r,
         this.tint.g,
         this.tint.b,
-        renderQuality.level >= 2 ? lightTuning.actorRim * (1 - 0.35 * night) : 0,
+        renderQuality.level >= 2 ? lightTuning.actorRim * (1 - 0.12 * night) : 0,
       );
       if (active && !this.pass) {
         this.pass = new StylisedLightPass(this);

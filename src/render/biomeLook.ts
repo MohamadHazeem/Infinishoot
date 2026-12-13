@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { biomeForStage, type BiomeDef } from '../data/biomes';
 import { retroGlobals } from './retroMaterial';
 import { mixGrade, NEUTRAL_GRADE, postfx, setGradeTarget, type Grade } from './postfx';
-import { skyTuning, SUNSET_GRADE, sunsetWeights, timeOfDay } from './sky';
+import { daylightPhase, skyTuning, SUNSET_GRADE, sunsetWeights, timeOfDay } from './sky';
 
 // The linear depth fog and horizon replace the full-screen additive sky wash.
 // Keep the existing cloud, shaft and reflection passes.
@@ -11,13 +11,14 @@ skyTuning.hazeDay = skyTuning.hazeSunset = skyTuning.hazeNight = 0;
 let current: BiomeDef | null = null;
 let dayK = 0;
 export const daylight = { dusk: 0 };
-const SUN_DAY = new THREE.Vector3(0.62, 0.79, -0.44).normalize();
-const SUN_DUSK = new THREE.Vector3(0.84, 0.39, -0.43).normalize();
+const SUN_DAY = new THREE.Vector3(0.74, 0.78, -0.28).normalize();
+const SUN_DUSK = new THREE.Vector3(0.85, 0.48, -0.32).normalize();
 const tmp2 = new THREE.Color();
+const weights = { gold: 0, dusk: 0 };
 const todOut = { sun: retroGlobals.uSunColor.value, sky: retroGlobals.uSkyColor.value, ground: retroGlobals.uGroundColor.value, fog: retroGlobals.uFogColor.value };
 
 /**
- * Night stages: a cool moon, a dark tinted ambient and a dark fog. The
+ * Night stages: a cool moon, a dark tinted ambient and a soft sky-tinted fog. The
  * biome's own colours still tint the night a little so each area keeps its
  * identity. Light comes from hero lanterns, shots and explosions
  * (src/render/lights.ts) and enemy eyes glow.
@@ -28,10 +29,10 @@ export const nightTuning = {
   moon: new THREE.Color(0.13, 0.16, 0.32),
   sky: new THREE.Color(0.09, 0.11, 0.23),
   ground: new THREE.Color(0.05, 0.04, 0.1),
-  fog: new THREE.Color('#141833'),
+  fog: new THREE.Color('#435697'),
   /** How much of the biome's own day colours mixes into the night. */
-  biomeTint: 0.12,
-  moonDir: new THREE.Vector3(-0.55, 0.78, -0.42).normalize(),
+  biomeTint: 0.16,
+  moonDir: new THREE.Vector3(-0.72, 0.76, -0.27).normalize(),
 };
 
 /**
@@ -49,15 +50,17 @@ export function isNightStage(arenaStage: number): boolean {
 
 /** Colour grade per area: cheerful, a touch of contrast and an identity tint. */
 export const BIOME_GRADES: Record<string, Grade> = {
-  candy: { lift: [0.015, 0, 0.015], gamma: [1, 1, 1], gain: [1.02, 0.98, 1], saturation: 1.1 },
-  ruins: { lift: [0, 0.02, 0.035], gamma: [1, 1, 1], gain: [0.94, 1.03, 1.05], saturation: 1.08 },
-  meadow: { lift: [0.0, 0.0, 0.025], gamma: [1, 1, 1], gain: [1.02, 1.03, 0.99], saturation: 1.04 },
-  dunes: { lift: [0.03, 0.0, 0.045], gamma: [0.97, 0.97, 0.98], gain: [1.0, 0.99, 0.96], saturation: 1.02 },
-  peaks: { lift: [0.0, 0.015, 0.05], gamma: [1, 1, 1.02], gain: [0.96, 1.0, 1.04], saturation: 1.06 },
-  magma: { lift: [0.03, 0.0, 0.03], gamma: [1, 0.98, 1], gain: [1.06, 0.99, 0.95], saturation: 1.1 },
-  factory: { lift: [0.02, 0.01, 0.03], gamma: [1, 1, 1], gain: [1.03, 1.01, 0.99], saturation: 1.08 },
-  neon: { lift: [0.025, 0.0, 0.06], gamma: [1, 1.02, 0.97], gain: [1.06, 0.98, 1.08], saturation: 1.12 },
-  sky: { lift: [0.0, 0.012, 0.035], gamma: [0.98, 0.98, 0.97], gain: [1.03, 1.03, 1.05], saturation: 1.08 },
+  // Cool shadows and warm highlights are complementary to the local pigments.
+  // Keep the near-white end close to neutral for telegraphs and hit flashes.
+  candy: { lift: [0.034, 0.009, 0.029], gamma: [1.035, 0.96, 1.015], gain: [1.035, 0.98, 1], saturation: 1.08 },
+  ruins: { lift: [0.002, 0.025, 0.047], gamma: [0.96, 1.035, 1.01], gain: [0.98, 1.04, 1.01], saturation: 1.10 },
+  meadow: { lift: [0.007, 0.014, 0.043], gamma: [1.025, 1.015, 0.975], gain: [1.04, 1.025, 0.975], saturation: 1.075 },
+  dunes: { lift: [0.026, 0.006, 0.06], gamma: [1.025, 0.99, 0.935], gain: [1.045, 1, 0.95], saturation: 1.065 },
+  peaks: { lift: [0.008, 0.024, 0.052], gamma: [0.945, 1, 1.04], gain: [0.965, 1.02, 1.035], saturation: 1.085 },
+  magma: { lift: [0.018, 0.012, 0.046], gamma: [1.01, 0.995, 1.04], gain: [1.04, 1.015, 0.96], saturation: 1.075 },
+  factory: { lift: [0.018, 0.011, 0.038], gamma: [1.025, 1.005, 0.955], gain: [1.04, 1.035, 0.985], saturation: 1.11 },
+  neon: { lift: [0.02, 0.006, 0.053], gamma: [1.045, 0.99, 1.045], gain: [1.035, 1.005, 1.05], saturation: 1.13 },
+  sky: { lift: [0.004, 0.021, 0.048], gamma: [0.97, 1.02, 1.025], gain: [1.035, 1.02, 1.005], saturation: 1.12 },
 };
 const DEFAULT_EYES = new THREE.Color('#fff2a8');
 export const NIGHT_GRADE: Grade = { lift: [0.0, 0.012, 0.045], gamma: [1, 1, 1.03], gain: [1.0, 1.0, 1.06], saturation: 1.08 };
@@ -88,11 +91,11 @@ export function applyTimeOfDay(k: number): void {
   if (!b) return;
   dayK = k;
   // Twilight remixes (Ashen Magma) never get brighter than their dusk; `dusk` scales how far the shift goes.
-  const t = Math.max(b.duskFrom ?? 0, Math.min(1, k)) * 0.75 * (b.dusk ?? 1);
+  const phase = daylightPhase(b, k);
   const n = postfx.night;
   // Midday -> golden hour -> sunset, per biome (src/render/sky.ts).
-  timeOfDay(b.id, b.light, b.fog, k, todOut);
-  retroGlobals.uSunDir.value.copy(SUN_DAY).lerp(SUN_DUSK, t).normalize();
+  timeOfDay(b.id, b.light, b.fog, phase, todOut);
+  retroGlobals.uSunDir.value.copy(SUN_DAY).lerp(SUN_DUSK, phase * 0.75).normalize();
   if (n > 0) {
     const N = nightTuning;
     const bt = N.biomeTint;
@@ -107,9 +110,9 @@ export function applyTimeOfDay(k: number): void {
     retroGlobals.uSunDir.value.lerp(N.moonDir, n).normalize();
   }
   retroGlobals.uNight.value = n;
-  daylight.dusk = sunsetWeights(k).dusk;
-  mixGrade(b.grade ?? BIOME_GRADES[b.id] ?? NEUTRAL_GRADE, SUNSET_GRADE, daylight.dusk * 0.85, sunsetGraded);
-  setGradeTarget(mixGrade(sunsetGraded, NIGHT_GRADE, n * 0.65, graded));
+  daylight.dusk = sunsetWeights(phase, weights).dusk;
+  mixGrade(b.grade ?? BIOME_GRADES[b.id] ?? NEUTRAL_GRADE, SUNSET_GRADE, daylight.dusk * 0.56, sunsetGraded);
+  setGradeTarget(mixGrade(sunsetGraded, NIGHT_GRADE, n * 0.32, graded));
 }
 
 /** Re-apply the current time of day (after the night factor changed). */

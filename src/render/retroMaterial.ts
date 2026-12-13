@@ -20,9 +20,9 @@ export const retroGlobals = {
   uSunColor: { value: new THREE.Color(0.72, 0.66, 0.52) },
   uSkyColor: { value: new THREE.Color(0.5, 0.56, 0.78) },
   uGroundColor: { value: new THREE.Color(0.36, 0.3, 0.4) },
-  uToonSteps: { value: 3 }, // 0 = smooth Gouraud
-  /** Half-width of the soft edge between cel bands (0.15 default; ANIME LOOK makes it hard). */
-  uCelSoft: { value: 0.15 },
+  uToonSteps: { value: 2 }, // 0 = smooth Gouraud
+  /** Half-width of the soft edge between cel bands (0.11 default; ANIME LOOK makes it hard). */
+  uCelSoft: { value: 0.11 },
   uFogColor: { value: new THREE.Color('#9fd8ff') },
   uFogNear: { value: 28 },
   uFogFar: { value: 70 },
@@ -38,7 +38,7 @@ export const retroGlobals = {
   /** Night readability (instance-flash meshes: enemies, barrels): moonlit rim strength, rim colour, and a floor on how dark lit colours get. */
   uNightRim: { value: 0.55 },
   uNightRimColor: { value: new THREE.Color('#94b0c2') },
-  uNightLift: { value: 0.5 },
+  uNightLift: { value: 0.35 },
   /** Drifting cloud shadows (src/render/sky.ts): tileable noise map, (offset x, offset z, scale, strength), (cut, softness, height). */
   uCloudMap: { value: null as THREE.Texture | null },
   uCloud: { value: new THREE.Vector4(0, 0, 0.012, 0) },
@@ -98,7 +98,8 @@ void main() {
     float gust = sin(phase) + 0.36 * sin(phase * 2.4 - uTime);
     wp.xz += vec2(0.19, 0.085) * gust * wind * uV3Options.x;
   }
-  vOcclusion = mix(1.0, clamp(ao, 0.0, 1.0), uV3Options.z);
+  // Deepen baked contact at the foot of prop kits and in the joins.
+  vOcclusion = mix(1.0, clamp(ao * ao, 0.0, 1.0), uV3Options.z);
   // Inverse transpose for scaled (including instanced) rigid meshes.
   vec3 scale2 = vec3(dot(m[0].xyz,m[0].xyz), dot(m[1].xyz,m[1].xyz), dot(m[2].xyz,m[2].xyz));
   vec3 n = normalize(mat3(m) * (normal / max(scale2, vec3(0.00001))));
@@ -209,12 +210,14 @@ void main() {
   base.rgb = linearPaint(base.rgb);
   vec3 nrm = normalize(vNormal);
   vec3 eyeDir = normalize(cameraPosition - vWorld);
-  float steps = uV3Options.y < 0.0 ? uToonSteps : uV3Options.y;
+  // Two transitions give shadow, half-light and sun. Keep continuous
+  // normals for lacquer and skip quantization on painted ground.
+  float steps = uV3Options.y < 0.0 ? uToonSteps : min(uV3Options.y, 2.0);
   float d = max(0.0, dot(nrm, uSunDir));
   if (steps > 0.5) {
     float s = d * steps;
     float band = (floor(s) + smoothstep(0.5 - uCelSoft, 0.5 + uCelSoft, fract(s))) / steps;
-    d = mix(d, band, uCelSoft < 0.08 ? 1.0 : 0.58);
+    d = mix(d, band, uCelSoft < 0.08 ? 1.0 : 0.86);
   }
   float sun = 1.0;
   if (uCloud.w > 0.0 && uUnlit < 0.99) {
@@ -230,8 +233,8 @@ void main() {
   // Warm key, cool skylight, a small wrapped bounce and a broad lacquer highlight.
   float rough = uV3Surface.x;
   float metal = uV3Surface.y;
-  vec3 key = uSunColor * vec3(1.92, 1.62, 1.36) * sun;
-  vec3 ambient = vAmbient * vec3(0.52, 0.62, 0.82);
+  vec3 key = uSunColor * vec3(1.87, 1.62, 1.34) * sun;
+  vec3 ambient = vAmbient * vec3(0.42, 0.59, 0.88);
   vec3 lit = base.rgb * (ambient + key * d) * (1.0 - 0.46 * metal);
   float ndh = max(dot(nrm, normalize(uSunDir + eyeDir)), 0.0);
   float gloss = 1.0 - rough;
@@ -239,9 +242,11 @@ void main() {
   vec3 f0 = mix(vec3(0.028), base.rgb, metal);
   lit += key * f0 * (0.62 + gloss * 4.7) * spec;
   float facing = max(0.0, dot(nrm, eyeDir));
-  float rim = 1.0 - smoothstep(0.04, 0.62, facing);
-  vec3 back = mix(vec3(1.0,0.76,0.45),vec3(0.30,0.66,1.0),uNight);
-  lit += rim * uV3Surface.z * (back * (0.24 + 0.8 * d) + f0 * metal);
+  // A narrow reflected sky edge on the shadow side, a sun-coloured
+  // shoulder on the other. Avoid stacking a uniform halo over dark paint.
+  float rim = 1.0 - smoothstep(0.09, 0.43, facing);
+  vec3 back = mix(vec3(1.0,0.66,0.31),vec3(0.28,0.72,1.0),uNight);
+  lit += rim * uV3Surface.z * (back * (0.11 + 0.96 * d) + f0 * metal);
   // Explicit ink is also available to ordinary props without a hull draw.
   lit *= 1.0 - uV3Options.w * 0.82 * (1.0 - smoothstep(0.07,0.19,facing));
   lit *= vOcclusion;
@@ -272,7 +277,7 @@ void main() {
       float a = 1.0 - dd / r2;
       a *= a;
       float ndl = dot(nrm, dv) * inversesqrt(max(dd, 1e-4));
-      a *= 0.4 + 0.6 * max(ndl, 0.0);
+      a *= 0.19 + 0.81 * max(ndl, 0.0);
       a *= 0.55 + 0.45 * vOcclusion;
       dyn += rgb * a;
     }
@@ -283,9 +288,9 @@ void main() {
     #ifdef RETRO_INSTANCE_FLASH
       // Keep the albedo of small enemies legible in a bright lantern pool.
       // In particular their wings still need contrast against snow on LOW.
-      lit += dyn * (base.rgb * 0.79 + 0.048);
+      lit += dyn * (base.rgb * 0.74 + 0.022);
     #else
-      lit += dyn * (base.rgb * 1.33 + 0.14);
+      lit += dyn * (base.rgb * 1.06 + 0.075);
     #endif
   }
   // At night faint self-glow (water, ice, belts) dims; real glow (>= 0.5: lava, bullets, sparks) stays.
@@ -303,18 +308,15 @@ void main() {
     #endif
   #endif
   #ifdef RETRO_INSTANCE_FLASH
-    // Night: enemies keep a floor of their own colour and a hard moonlit rim, so dark
-    // (veteran) bodies still read against dark ground.
+    // Keep veteran paint visible at night without flattening the day bands.
     if (uNight > 0.0 && uUnlit < 0.5) {
       col = max(col, base.rgb * (uNightLift * uNight));
-      float moonRim = 1.0 - facing;
-      col += uNightRimColor * (smoothstep(0.52, 0.87, moonRim) * uNightRim * uNight);
+      col += uNightRimColor * (rim * uNightRim * uNight * 0.45);
     }
   #endif
   if (uActorRim.w > 0.0 && uUnlit < 0.5) {
-    float grazing = smoothstep(0.31, 0.80, 1.0 - facing);
-    col += base.rgb * (0.55 * facing * uActorRim.w);
-    col += uActorRim.rgb * (grazing * (0.58 + 0.67 * d) * uActorRim.w);
+    float grazing = smoothstep(0.52, 0.76, 1.0 - facing);
+    col += uActorRim.w * (base.rgb * 0.13 + uActorRim.rgb * grazing * (0.20 + 0.82 * d));
   }
   col = mix(col, uFlash.rgb, uFlash.a);
   #ifdef RETRO_INSTANCE_FLASH

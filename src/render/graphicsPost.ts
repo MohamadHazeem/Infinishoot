@@ -65,18 +65,20 @@ vec3 gfxPost(vec3 col, vec2 uv, vec2 texel, float aspect) {
     vec2 dir = (s.xy - uv);
     float dist = length(dir * vec2(aspect, 1.0));
     if (dist > s.w) continue;
-    vec2 stepv = dir / 10.0;
+    // Only radiating surfaces can scatter light. Sampling bare luminance
+    // here turns a lantern over pale snow into a second full-screen light.
+    vec2 stepv = dir / 8.0;
     vec2 p = uv;
     float acc = 0.0;
     float w = 1.0;
-    for (int k = 0; k < 10; k++) {
+    for (int k = 0; k < 8; k++) {
       p += stepv;
-      vec3 c = texture(tScene, p).rgb;
-      acc += clamp(max(c.r, max(c.g, c.b)) - 0.74, 0.0, 1.0) * w;
+      vec4 c = texture(tScene, p);
+      acc += clamp(max(c.r, max(c.g, c.b)) - 0.74, 0.0, 1.0) * clamp(c.a, 0.0, 1.0) * w;
       w *= 0.88;
     }
     float fall = 1.0 - smoothstep(0.0, s.w, dist);
-    col += min(texture(tScene, s.xy).rgb, vec3(1.0)) * acc * fall * s.z * 0.08;
+    col += min(texture(tScene, s.xy).rgb, vec3(1.0)) * acc * fall * s.z * 0.041;
   }
   // Ink edges from the depth buffer.
   if (uInk.x > 0.0) {

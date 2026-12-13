@@ -88,7 +88,13 @@ export class Scars {
     const mat = new THREE.MeshBasicMaterial({
       map: splatTexture(),
       transparent: true,
-      opacity: 0.8,
+      opacity: 0.66,
+      // Ground pigment must not write to the radiance mask.
+      blending: THREE.CustomBlending,
+      blendSrc: THREE.SrcAlphaFactor,
+      blendDst: THREE.OneMinusSrcAlphaFactor,
+      blendSrcAlpha: THREE.ZeroFactor,
+      blendDstAlpha: THREE.OneFactor,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -2,
@@ -116,11 +122,14 @@ export class Scars {
     this.used = Math.min(MAX, this.used + 1);
     this.x[i] = x;
     this.z[i] = z;
-    this.r[i] = r;
+    // Tiny swarmer splashes often coincide with XP. Keep the paint under
+    // the drop, with the same event stream and random orientation.
+    const small = r < 0.8;
+    this.r[i] = small ? r * 0.69 : r;
     this.rot[i] = Math.random() * Math.PI * 2;
     this.age[i] = 0;
-    this.life[i] = life;
-    this.c.set(color).toArray(this.colors, i * 3);
+    this.life[i] = small ? Math.min(life, 1.25) : life;
+    this.c.set(color).convertSRGBToLinear().multiplyScalar(small ? 0.16 : 0.8).toArray(this.colors, i * 3);
   }
 
   clear(): void {
@@ -145,7 +154,7 @@ export class Scars {
         this.q.setFromAxisAngle(this.up, -a);
         this.m4.compose(this.v.set(x, .026, z), this.q, this.s.set(r * .10, 1, r * (j ? .20 : .32)));
         instanceMatrix(this.mesh, i * 2 + j, this.m4);
-        this.mesh.setColorAt(i * 2 + j, this.c.setHex(marks.crater[i] && j ? 0xb19877 : 0x514653));
+        this.mesh.setColorAt(i * 2 + j, this.c.setHex(marks.crater[i] && j ? 0xb19877 : 0x514653).convertSRGBToLinear());
       }
     }
   }

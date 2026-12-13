@@ -7,16 +7,16 @@ import { createRetroMaterial, retroGlobals, type RetroMaterial } from './retroMa
 // Cool and warm planes of the native ground and of the worn route through it.
 // The last two colours are the local rock and the light catching its edge.
 const swatches: Record<string, string[]> = {
-  meadow: ['#247e65', '#99cb54', '#ac7049', '#ecc080', '#91725c', '#ffe0aa'],
+  meadow: ['#187358', '#a6d260', '#a56343', '#edbd78', '#91725c', '#ffe0aa'],
   'meadow:autumn': ['#965552', '#e9a535', '#925136', '#eebb78', '#9a5040', '#ffdd84'],
   'meadow:haunted': ['#302750', '#786397', '#613651', '#c37356', '#43365b', '#b4c577'],
   dunes: ['#ce7847', '#ffda88', '#ab5640', '#e5975f', '#ad5135', '#ffefc6'],
   'dunes:night': ['#635690', '#bea4cc', '#614778', '#d59097', '#69528d', '#edcdb7'],
-  peaks: ['#789dcc', '#fbffff', '#578ab7', '#a9dfea', '#546493', '#d4fbff'],
-  'peaks:aurora': ['#619ea9', '#e4fff8', '#586ba9', '#9bbded', '#426086', '#9effee'],
-  magma: ['#262339', '#664252', '#291f31', '#493245', '#36283c', '#a75a4b'],
+  peaks: ['#6d92c5', '#d5f0fa', '#3d74a8', '#78bed5', '#546493', '#d4fbff'],
+  'peaks:aurora': ['#619ea9', '#c8f3ed', '#586ba9', '#85afd9', '#426086', '#9effee'],
+  magma: ['#272943', '#795164', '#302a42', '#56425a', '#36283c', '#a75a4b'],
   'magma:ashen': ['#393447', '#8d8592', '#453d55', '#716079', '#322e45', '#d9a078'],
-  neon: ['#172140', '#525881', '#292249', '#564282', '#312852', '#5dfaff'],
+  neon: ['#132446', '#4b6695', '#25214c', '#51458e', '#312852', '#5dfaff'],
   sky: ['#517aa0', '#b2cbd9', '#356686', '#639db2', '#385375', '#ffce73'],
   factory: ['#365679', '#6295ab', '#8e4139', '#de7653', '#253c65', '#ffcd55'],
   candy: ['#db618e', '#ffb5bc', '#9f514d', '#ec996c', '#b7607e', '#fff2b2'],
@@ -88,6 +88,11 @@ export function terrainNoise(): THREE.DataTexture {
   return noise;
 }
 
+// Shared by land and water, including AUTO transitions during a stage.
+const detail = {
+  get value() { return renderQuality.level >= 2 ? 1 : 0; },
+};
+
 // Keep the shared material's sun, light clusters, shadow receiver, fog and weather.
 // Only substitute the authored pigment at the input, and hot seams in the bloom mask.
 export function paintSurface(
@@ -96,6 +101,7 @@ export function paintSurface(
   paint: string,
   glow = false,
 ): void {
+  mat.uniforms.uDetail = detail;
   mat.uniforms.uPaint = { value: terrainNoise() };
   mat.uniforms.uPaintTime = retroGlobals.uTime;
   const main = mat.fragmentShader.indexOf('void main()');
@@ -103,6 +109,7 @@ export function paintSurface(
   mat.fragmentShader =
     mat.fragmentShader.slice(0, main) +
     `
+    uniform float uDetail;
     uniform sampler2D uPaint;
     uniform float uPaintTime;
     ${declarations}
@@ -130,7 +137,7 @@ const organic = /* glsl */ `
   float broken = broad.g * .34 + stone.r * .33 + fine.g * .22 + fine.a * .11 - .5;
   float track = vLand.x + broken * 1.26;
   float worn = smoothstep(.34, .75, track);
-  float lip = smoothstep(.28, .54, track) * (1. - smoothstep(.54, .82, track));
+  float lip = smoothstep(.34, .52, track) * (1. - smoothstep(.52, .71, track));
   float planes = .42 * smoothstep(.32, .48, broad.r) + .29 * smoothstep(.48, .61, broad.r)
     + .29 * smoothstep(.46, .58, stone.g);
   float tone = clamp(planes * .57 + .28 * vLand.y + .15 * fine.a + broken * .35, 0., 1.);
@@ -139,7 +146,8 @@ const organic = /* glsl */ `
   float fleck = smoothstep(.69, .77, fine.g);
   float chip = smoothstep(.46, .58, fine.b) * smoothstep(.74, .88, fine.a);
   pigment = mix(turf, dust, worn);
-  pigment *= 1. - lip * .19 + fleck * .085 - chip * .095;
+  float stroke = smoothstep(.62,.73,bristle.g) - smoothstep(.63,.78,1. - bristle.g);
+  pigment *= 1. - lip * .24 + fleck * .075 - chip * .10 + stroke * (.052 + lip * .06);
   pigment += uSand * .05 * smoothstep(.71, .75, track) * (1. - smoothstep(.77, .88, track));
 `;
 
@@ -152,7 +160,12 @@ const strata: Record<string, string> = {
     float exposure = worn * smoothstep(.35,.74, broad.g + .24 * fine.g);
     pigment *= 1. - (ledge - laid) * .22 * exposure;
     vec3 slab = mix(uRock, uEdge, .39 + .28 * fine.r);
+    // A light bevel catches on one broken edge of each slab.
+    float bevel = (ledge - laid) * smoothstep(.37,.60,stone.g + .14 * bristle.g);
     pigment = mix(pigment, slab, laid * exposure * .82);
+    pigment += uEdge * exposure * bevel * .19;
+    float grit = smoothstep(.80,.92,bristle.a) * smoothstep(.42,.66,bristle.b);
+    pigment += grit * mix(vec3(-.08,-.07,-.05),vec3(.12,.10,.07),fine.g);
     pigment += vec3(.058,.053,.034) * (1. - smoothstep(.055,.16,abs(track - .31))) * fleck;
   `,
   dunes: `
@@ -165,17 +178,20 @@ const strata: Record<string, string> = {
     pigment = mix(pigment, uWarm, drift * .44 * (1. - worn));
     pigment *= 1. - .12 * (1. - drift) * smoothstep(.48,.73,stone.r);
     pigment += vec3(.055,.075,.09) * (1. - smoothstep(.02,.11,abs(drift - .62)));
-    pigment += vec3(.13, .2, .24) * (fault * worn + fleck * .42);
+    pigment += vec3(.07, .15, .19) * (fault * worn + fleck * .28);
     emission = vec3(.27, .54, .74) * (fault * worn * .32 + fleck * .07);
   `,
   magma: `
     float activeHeat = smoothstep(.40, .77, broad.r * .66 + fine.r * .22 + fine.a * .12);
     float hot = activeHeat * (.88 + .12 * sin(uPaintTime * 1.45 + p.y + 4. * stone.r));
-    float fissure = 1. - smoothstep(.012, .094, stone.b);
+    float fissure = 1. - smoothstep(.012, .075, stone.b);
+    // A chipped, cooled lip between the basalt crown and molten core.
+    float shelf = smoothstep(.085,.17,stone.b) * (1. - smoothstep(.17,.27,stone.b));
+    pigment += vec3(.22,.15,.19) * shelf * (.38 + .62 * fine.g);
     float rim = 1. - smoothstep(.04, .45, stone.b);
     pigment *= (.72 + stone.a * .44) * (1. - rim * .41);
-    emission = vec3(1.24, .155, .012) * hot * (rim * .53 + fissure * 1.15)
-      + vec3(.53, .66, .10) * fissure * hot * hot;
+    emission = vec3(1.17, .143, .008) * hot * (rim * .35 + fissure * 1.18)
+      + vec3(.73, .69, .095) * fissure * hot * hot;
   `,
   candy: `
     float swirl = sin(p.x * 2.3 + p.y * 2.8 + broad.r * 5.);
@@ -203,13 +219,16 @@ const deck = /* glsl */ `
   float lane = smoothstep(.32, .68, vLand.x);
   float sheen = smoothstep(.22, .82, broad.r + (fine.a - .5) * .16);
   vec3 panel = mix(mix(uCool, uWarm, .28 + .48 * sheen), mix(uRut, uSand, .45 + .42 * sheen), lane);
-  pigment = panel * (.93 + .07 * stone.r + .05 * fine.g);
+  // Brushed enamel catches a thin highlight across the grain. Expose
+  // short scratches near the worked edges using the same four samples.
+  float wear = (1. - smoothstep(.0,.12,bristle.b)) * smoothstep(.53,.78,fine.g);
+  pigment = panel * (.91 + .07 * stone.r + .09 * bristle.g + .13 * wear);
   pigment *= .65 + .35 * smoothstep(.025, .08, edge) + .125 * (1. - smoothstep(.01, .05, abs(edge - .11)));
   // Accumulated dirt below the bevel, burnished leading edges and inset
   // fasteners. All use the same three paint layers as the plate faces.
   float patina = (.53 + .52 * fine.g + .28 * stone.a) * (1. - smoothstep(.06,.54,edge));
   float facingLip = gap.x < gap.y ? sign(local.x) : -sign(local.y);
-  pigment *= 1. - .27 * patina + .18 * facingLip * (1. - smoothstep(.02,.068,abs(edge - .126)));
+  pigment *= 1. - .27 * patina + .18 * facingLip * (1. - smoothstep(.02,.068,abs(edge - .118)));
   pigment *= 1. - .46 * (1. - smoothstep(.07,.105,bolt)) - .22 * (1. - smoothstep(.08,.22,bolt));
   pigment += uEdge * .23 * (1. - smoothstep(.022,.065,bolt)) * (.5 + fine.r);
   float groove = (1. - smoothstep(.025, .06, abs(gap.y - .21))) * smoothstep(.45, .6, gap.x);
@@ -261,12 +280,22 @@ const inlay: Record<string, string> = {
     float channel = groove * (.25 + .75 * dash) + port * .32 + .6 * (1. - smoothstep(.02,.07,bolt));
     // Broken, shallow pools of reflected tube light. The old tall streaks
     // crossed several panels and read as a screen-space veil.
-    float streak = smoothstep(.53, .81, rain) * (.02 + .04 * fine.g)
+    float streak = smoothstep(.53, .81, rain) * (.034 + .065 * bristle.g)
       * smoothstep(.34,.59,stone.g) * (1. - smoothstep(.25,1.2,gap.y));
     float light = .012 + wet * streak + channel * .69 * (1. - dial) + .5 * outline + .4 * marks;
     emission = tube * light;
     float bevel = (1. - smoothstep(.012,.05,abs(edge - .115))) * (1. - dial);
     emission += vec3(.07,.20,.32) * (.18 + .6 * wet) * bevel;
+    // Rain picks out the far-facing lip. Break up the reflected bar so it
+    // cannot read as a continuous warning line or overlap the landing pad.
+    float reflection = smoothstep(.53,.69,bristle.g + .16 * fine.r) * wet;
+    emission += tube * reflection * (1. - dial) * (1. - smoothstep(.22,.86,gap.y)) * .068;
+    // Let the wet pad catch the cool skyline behind the crowd. The four
+    // inset cyan lamps reflect along the diagonals, clear of the exits.
+    float silver = .55 + .36 * rain + .32 * bristle.g - .055 * deck.y;
+    emission += vec3(.012,.038,.071) * dial * silver * uNight;
+    float lamp = (1. - smoothstep(.18,.97,axis.x - axis.y)) * (1. - smoothstep(.13,1.35,abs(radius - 4.49)));
+    emission += vec3(.014,.175,.21) * lamp * (.34 + .66 * bristle.g);
     pigment *= .9 + .2 * sheen;
   `,
 };
@@ -284,19 +313,15 @@ export function terrainMaterial(b: BiomeDef, seed: number): RetroMaterial {
   const mat = createRetroMaterial({ vertexColors: true, unlit: b.id === 'neon' ? 0.14 : 0.045 });
   // Snow is already near white. Keep stacked projectile lights from
   // erasing its brushwork, without dimming the projectiles themselves.
-  if (b.id === 'peaks') mat.uniforms.uLightMax = { value: 0.78 };
+  if (b.id === 'peaks') mat.uniforms.uLightMax = { value: 0.36 };
+  if (b.id === 'dunes' || b.id === 'candy' || b.id === 'sky') mat.uniforms.uLightMax = { value: 0.79 };
   const palette = terrainColors(b);
   const names = ['uCool', 'uWarm', 'uRut', 'uSand', 'uRock', 'uEdge'];
   names.forEach((n, i) => {
     mat.uniforms[n] = { value: new THREE.Color(palette[i]) };
   });
-  mat.uniforms.uDetail = {
-    get value() {
-      return renderQuality.level >= 2 ? 1 : 0;
-    },
-  };
   mat.uniforms.uOffset = { value: new THREE.Vector2((seed & 255) / 13, ((seed >>> 8) & 255) / 17) };
-  mat.userData.v3 = { roughness: metal ? 0.36 : 0.88, metal: metal ? 0.54 : 0, outline: false };
+  mat.userData.v3 = { toon: 0, roughness: metal ? 0.36 : 0.88, metal: metal ? 0.54 : 0, outline: false };
   mat.vertexShader = mat.vertexShader.replace(
     'void main() {',
     `
@@ -311,7 +336,6 @@ export function terrainMaterial(b: BiomeDef, seed: number): RetroMaterial {
     `
     in vec2 vLand;
     uniform vec2 uOffset;
-    uniform float uDetail;
     ${names.map((n) => 'uniform vec3 ' + n + ';').join('\n')}
   `,
     `
@@ -329,7 +353,10 @@ export function terrainMaterial(b: BiomeDef, seed: number): RetroMaterial {
       }
     } else {
       vec4 broad = texture(uPaint, p * .027);
-      vec2 warp = (broad.rg - .5) * .048 + .009 * texture(uPaint, p * .34).rg;
+      // The warp fetch doubles as sharp, diagonally combed surface grain.
+      // Mips attenuate the strokes as the ground recedes.
+      vec4 bristle = texture(uPaint, vec2(.27 * p.x + .08 * p.y, .59 * p.y - .12 * p.x));
+      vec2 warp = (broad.rg - .5) * .048 + .006 * bristle.rg;
       vec4 stone = texture(uPaint, p * .079 + warp);
       vec4 fine = texture(uPaint, p * vec2(.19,.36) + stone.rg * .05);
       ${metal ? deck + inlay[b.id] : organic + (strata[b.id] ?? '')}
