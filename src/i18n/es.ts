@@ -2,6 +2,12 @@ import type { en } from './en';
 
 /** es glossary (tú): partida = run; fase = stage; jefe = boss; élite = elite; impulso = dash; desvío = parry; combo = combo; bono de conjunto = set bonus; reliquia = relic; equipamiento = loadout; definitiva = ultimate; cañón de riel = railgun; meca = mech; rebobinar = rewind; último aliento = last stand; ascensión = ascension; engranaje = gear; Mod, Buster and Overdrive stay in English. See notes/lanes/g10-polish-es-pt.md. */
 export const es = {
+  "video.look": "ESTILO",
+  "video.modern": "MODERNO",
+  "video.retro": "CLÁSICO",
+  "video.lookHelp": "Elige gráficos suaves a resolución completa o píxeles grandes con la misma iluminación.",
+  "video.tilt": "EFECTO MINIATURA",
+  "video.tiltHelp": "Suaviza los bordes cercanos y lejanos con calidad ALTA.",
   "polish.twinTrouble": "¡Doble problema!",
   "polish.twinRevive": "¡Volvimos!",
   "polish.twinEvolve": "¡Evolución gemela!",

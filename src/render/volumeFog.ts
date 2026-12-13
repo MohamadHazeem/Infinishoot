@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { retroGlobals } from './retroMaterial';
+import { commit } from './instancing';
 import { MAX_LIGHTS } from './lights';
 
 /**
- * Volumetric ground fog for dark stages (graphics lane): a few stacked
- * horizontal fog layers that follow the camera, with drifting pixel-stepped
+ * Ground fog for dark stages. Camera-relative sheets with flowing
  * density, lit from inside by the frame's dynamic lights (hero lanterns,
  * explosions, neon signs, muzzle flashes), so every light glows as a dome of
  * lit mist and legs and bullets wade through it. Light shafts are the
@@ -13,19 +13,19 @@ import { MAX_LIGHTS } from './lights';
  * night stages, Neon City, the eclipse (other lanes set `fogForce`).
  */
 export const volumeFogTuning = {
-  /** Layer count (MEDIUM+; LOW+ uses 2) and their heights (m). */
-  layers: 3,
+  /** Maximum sheet count and heights (m). A single pass at native resolution. */
+  layers: 1,
   bottom: 0.12,
   spacing: 0.26,
   /** Size of the fog sheet around the camera focus (m). */
   width: 70,
   depth: 56,
   /** Base density per layer, colour, drift. */
-  density: 0.15,
+  density: 0.087,
   color: new THREE.Color('#29366f'),
   drift: 0.6,
   /** In-scattering: how strongly lights glow in the mist, and how far (x the light radius). */
-  scatter: 0.35,
+  scatter: 0.22,
   /** The mist parts around the local hero (m), so it never hides you. */
   clear: 2.8,
   reach: 1.1,
@@ -76,8 +76,8 @@ float noise(vec2 p) {
 }
 
 void main() {
-  // Chunky pixel-stepped wisps drifting with the wind, each layer its own offset.
-  vec2 p = floor(vWorld.xz * 2.0) / 2.0;
+  // Continuous wisps drift with the wind. Each layer has its own offset.
+  vec2 p = vWorld.xz;
   vec2 drift = uVolDrift * uTime * (1.0 + vLayer * 0.35);
   float n = noise(p * 0.11 + drift * 0.11 + vLayer * 7.3) * 0.65 + noise(p * 0.31 - drift * 0.2 + vLayer * 3.1) * 0.35;
   float dens = uVol.x * uVol.y * smoothstep(0.25, 0.85, n) * (1.0 - vLayer * 0.22);
@@ -88,19 +88,18 @@ void main() {
   // In-scattering: lights glow inside the mist (a lit dome around every light).
   vec3 lit = vec3(0.0);
   for (int i = 0; i < MAX_LIGHTS; i++) {
-    if (i >= uLightCount) break;
+    if (i >= uLightCount || i >= 6) break;
     vec4 lp = uLightPos[i];
     vec3 dv = lp.xyz - vWorld;
     float r = lp.w * uVol.w;
     float a = 1.0 - dot(dv, dv) / (r * r);
     if (a <= 0.0) continue;
     a = a * a;
-    a = floor(a * 5.0 + 0.5) / 5.0; // banded like the cel lighting
     lit += uLightCol[i].rgb * a;
   }
   float peak = max(lit.r, max(lit.g, lit.b));
   lit *= min(1.0, uLightMax / max(peak, 1e-4));
-  vec3 col = uVolColor * dens + lit * uVol.z * (dens + 0.04 * uVol.x);
+  vec3 col = uVolColor * uVolColor * dens + lit * uVol.z * (dens + 0.04 * uVol.x);
   float alpha = dens * (1.0 - vFogDist * 0.5);
   if (alpha < 0.003 && peak < 0.01) discard;
   // Premultiplied: the mist dims what's under it and adds its own glow.
@@ -169,7 +168,7 @@ export class VolumeFog {
       this.mesh.count = 0;
       return;
     }
-    const n = Math.min(4, layers);
+    const n = Math.min(T.layers, 4, layers);
     const w = T.width * zoom;
     const d = T.depth * zoom;
     for (let i = 0; i < n; i++) {
@@ -177,7 +176,7 @@ export class VolumeFog {
       this.mesh.setMatrixAt(i, this.m4);
     }
     this.mesh.count = n;
-    this.mesh.instanceMatrix.needsUpdate = true;
+    commit(this.mesh.instanceMatrix, n);
     const u = this.mat.uniforms;
     // Mist takes the fog's hue, deepened toward the night blue, so it reads on every biome.
     u.uVolColor.value.copy(fogColor).lerp(T.color, 0.5);

@@ -77,7 +77,12 @@ function expression(n: Statement, scope: Scope): any {
     );
   if (n instanceof A.FunctionCall) {
     const p = n.params.map((arg) => expression(arg!, scope));
-    if (n.name === 'texture') return p[0].sample(p[1]).level(0);
+    if (n.name === 'texture') {
+      // Material maps use implicit LOD for trilinear minification. Depth and
+      // post samplers may run in non-uniform branches and only have level 0.
+      const sample = p[0].sample(p[1]);
+      return p[0] === scope.uMap ? sample : sample.level(0);
+    }
     if (n.name === 'texelFetch') return p[0].load(p[1]).level(0);
     if (n.name === 'array') return nodes.array(p);
     return (scope[n.name] ?? nodes[n.name])(...p);
@@ -314,7 +319,11 @@ export function translateMaterial(mat: ShaderMaterial, mesh: Mesh): NodeMaterial
         : raw;
   }
   for (const d of vertex.inputs) {
-    if (d.kind === 'in') common[d.name] = nodes.attribute(d.name, d.type);
+    if (d.kind === 'in') {
+      const fallback = (mat.defaultAttributeValues as Record<string, number[]>)[d.name];
+      common[d.name] = fallback && !mesh.geometry.hasAttribute(d.name)
+        ? nodes[d.type](...fallback) : nodes.attribute(d.name, d.type);
+    }
     if (d.kind === 'out') common[d.name] = nodes.varyingProperty(d.type, d.name);
   }
   const material = new NodeMaterial();

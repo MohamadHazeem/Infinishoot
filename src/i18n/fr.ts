@@ -2,6 +2,12 @@ import type { en } from './en';
 
 /** fr glossary: registre = tu; partie = run; niveau = stage; boss = boss; élite = elite; esquive = dash; parade = parry; combo = combo; bonus de set = set bonus; Mod = Mod; relique = relic; équipement = loadout; clic gauche/droit = left/right click; spécial = special; ultime = ultimate; infliger des dégâts = deal damage; canon rail = railgun; mécha = mech; rembobinage = rewind; Dernier sursaut = last stand; Ascension = ascension; rouage = gear. */
 export const fr = {
+  "video.look": "STYLE",
+  "video.modern": "MODERNE",
+  "video.retro": "RÉTRO",
+  "video.lookHelp": "Choisis un rendu lisse en pleine résolution ou de gros pixels avec le même éclairage.",
+  "video.tilt": "EFFET MAQUETTE",
+  "video.tiltHelp": "Adoucit les bords proches et lointains en qualité ÉLEVÉE.",
   "polish.twinTrouble": "Double menace !",
   "polish.twinRevive": "Nous revoilà !",
   "polish.twinEvolve": "Évolution jumelle !",
