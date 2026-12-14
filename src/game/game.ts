@@ -287,7 +287,9 @@ export const REVIVE_RANGE = 2.4;
 /** XP needed to go from `level` to `level + 1`. */
 export function xpForLevel(level: number): number {
   const l = level - 1;
-  return Math.round((6 + 8 * l + 1.4 * l * l) * earlyXpMul(level)); // the first levels come quicker (src/game/firstten.ts)
+  // Front-load the extra cost. The old quadratic already paced later stages at ~10 picks.
+  const extra = Math.min(320, Math.max(0, l - 3) * 60);
+  return Math.round((6 + 8 * l + 1.4 * l * l + extra) * earlyXpMul(level));
 }
 
 /** PvP match state on this machine (see src/game/pvp.ts). Builds and progress are keyed by peer id ('' = host). */

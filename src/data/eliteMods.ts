@@ -47,8 +47,8 @@ export const ELITE_MODS: Record<EliteModId, EliteModDef> = {
     id: 'fast',
     name: 'Fast',
     desc: 'Much faster, a bit frailer, leaves a trail.',
-    color: '#ff5d3a',
-    glow: [1, 0.35, 0.2],
+    color: '#ffe66b',
+    glow: [1, 0.92, 0.32],
     weight: 1,
     hpMul: 0.75,
     speedMul: 1.75,
@@ -90,21 +90,23 @@ export const ELITE_MODS: Record<EliteModId, EliteModDef> = {
     weight: 1,
     split: { count: 4, hpMul: 3 },
   },
-  gravity: { id: 'gravity', name: 'Gravity', desc: 'Pulls heroes and bullets gently inward. Dash out of the violet ring.', color: '#5d275d', glow: [0.65, 0.35, 1], weight: 0.8 },
-  summoner: { id: 'summoner', name: 'Summoner', desc: 'Calls two small helpers every six seconds. Keep the crowd under control.', color: '#a7f070', glow: [0.65, 1, 0.4], weight: 0.8 },
-  mirrored: { id: 'mirrored', name: 'Mirrored', desc: 'Reflects every fourth bullet as a weaker pink shot. Use beams or area attacks.', color: '#73eff7', glow: [0.45, 0.95, 1], weight: 0.7, hpMul: 0.85 },
-  phasing: { id: 'phasing', name: 'Phasing', desc: 'Vanishes for one second every five seconds. Save your burst for its return.', color: '#94b0c2', glow: [0.58, 0.69, 0.76], weight: 0.7, hpMul: 0.85 },
-  berserk: { id: 'berserk', name: 'Berserk', desc: 'Gains speed and damage as life falls. Finish it before it corners you.', color: '#b13e53', glow: [1, 0.25, 0.3], weight: 1 },
-  frostbite: { id: 'frostbite', name: 'Frostbite', desc: 'Leaves icy trails that slow your movement. Dash across the cyan patches.', color: '#41a6f6', glow: [0.25, 0.65, 1], weight: 0.8 },
+  // Retain the wire IDs and authored effects for old recordings and custom encounters.
+  gravity: { id: 'gravity', name: 'Gravity', desc: 'Pulls heroes and bullets gently inward. Dash out of the violet ring.', color: '#5d275d', glow: [0.65, 0.35, 1], weight: 0 },
+  summoner: { id: 'summoner', name: 'Summoner', desc: 'Calls two small helpers every six seconds. Keep the crowd under control.', color: '#a7f070', glow: [0.65, 1, 0.4], weight: 0 },
+  mirrored: { id: 'mirrored', name: 'Mirrored', desc: 'Reflects every fourth bullet as a weaker pink shot. Use beams or area attacks.', color: '#73eff7', glow: [0.45, 0.95, 1], weight: 0, hpMul: 0.85 },
+  phasing: { id: 'phasing', name: 'Phasing', desc: 'Vanishes for one second every five seconds. Save your burst for its return.', color: '#94b0c2', glow: [0.58, 0.69, 0.76], weight: 0, hpMul: 0.85 },
+  berserk: { id: 'berserk', name: 'Berserk', desc: 'Gains speed and damage as life falls. Finish it before it corners you.', color: '#b13e53', glow: [1, 0.25, 0.3], weight: 0 },
+  frostbite: { id: 'frostbite', name: 'Frostbite', desc: 'Leaves icy trails that slow your movement. Dash across the cyan patches.', color: '#41a6f6', glow: [0.25, 0.65, 1], weight: 0 },
 
 };
 
 /** Stable order: the index is what co-op snapshots carry (0 = no modifier). */
 export const ELITE_MOD_IDS = Object.keys(ELITE_MODS) as EliteModId[];
+export const ACTIVE_ELITE_MODS = ELITE_MOD_IDS.filter(id => ELITE_MODS[id].weight > 0);
 
 /** All elites2 gameplay numbers live here; exposed in the debug panel. */
 export const elites2Tuning = {
-  championStage: 3, championChance: 0.12, championHp: 1.25,
+  championStage: 5, championChance: 0.12, championHp: 1.25,
   gravityRadius: 6, gravityPull: 1.1, bulletPull: 3,
   summonEvery: 6, summonCount: 2, summonCap: 560,
   reflectEvery: 4, reflectDamage: 0.35, reflectMaxDamage: 12, reflectMaxSpeed: 14,
@@ -115,16 +117,16 @@ export const elites2Tuning = {
 };
 /** Reserved below OWNED_CHEST (100); normal chests use 1. */
 export const CHAMPION_CHEST = 2;
-export const CHAMPION_DESC = 'Rare elites from stage 3 carry two modifiers and a golden name. Their chest grants two upgrades and 12 gold.';
+export const CHAMPION_DESC = 'Rare elites from loop 2 carry two modifiers and a golden name. Their chest grants two upgrades and 12 gold.';
 
 /** Stable weighted roll, with the same exclusions for both champion slots. */
 export function pickEliteMod(roll: number, noSplit: boolean, stationary: boolean, exclude?: EliteModId): EliteModId {
   let total = 0;
   const allowed = (id: EliteModId) => id !== exclude && !(ELITE_MODS[id].split && noSplit) && !(ELITE_MODS[id].teleport && stationary);
-  for (const id of ELITE_MOD_IDS) if (allowed(id)) total += ELITE_MODS[id].weight;
+  for (const id of ACTIVE_ELITE_MODS) if (allowed(id)) total += ELITE_MODS[id].weight;
   let r = Math.max(0, Math.min(0.999999999, roll)) * total;
-  for (const id of ELITE_MOD_IDS) if (allowed(id) && (r -= ELITE_MODS[id].weight) < 0) return id;
-  return 'berserk';
+  for (const id of ACTIVE_ELITE_MODS) if (allowed(id) && (r -= ELITE_MODS[id].weight) < 0) return id;
+  return exclude === 'fast' ? 'shielded' : 'fast';
 }
 export function championRoll(stage: number, roll: number): boolean { return stage >= elites2Tuning.championStage && roll < elites2Tuning.championChance; }
 export function berserkBonus(hp: number, maxHp: number): number { return Math.max(0, Math.min(1, 1 - hp / Math.max(1, maxHp))); }
