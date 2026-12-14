@@ -74,6 +74,11 @@ export async function masterChain(
     fader.connect(limit).connect(ctx.destination);
     safe.disconnect();
     fader.disconnect(safe);
+    // Passive observation only. The dev recorder owns the tap and its lifetime.
+    if (import.meta.env.DEV && typeof window !== 'undefined') {
+      const dev = window as Window & { __listenMaster?: (out: AudioNode, pre: AudioNode, glue: DynamicsCompressorNode) => void };
+      dev.__listenMaster?.(limit, fader, glue);
+    }
     return true;
   } catch (error) {
     if (import.meta.env?.DEV) console.error(String(error));
