@@ -287,7 +287,11 @@ export function render(this: Game, alpha: number, frameDt: number): void {
   this.ambience.render(rdt, this.playerPos.x, this.playerPos.z, this.heroes.filter((h) => !h.left && !h.player.dead).map((h) => h.player));
   lap('ren.ambience');
   this.pickups.render(this.animTime);
-  for (const h of this.heroes) for (const w of h.weapons) w.draw(a, h.ctx);
+  for (const h of this.heroes) for (const w of h.weapons) {
+    if (streaks.enabled) streaks.beginWeapon(w, h.player.x, h.player.z);
+    w.draw(a, h.ctx);
+  }
+  streaks.endWeapon();
   this.renderHeroMechs(a, rdt);
   this.renderDirector2();
   this.renderGameplay(a, netA, rdt); // mech bodies, drops, satellites, mutant spikes, HUD (systems/gameplay.ts)
