@@ -402,7 +402,7 @@ void main() {
   float fr = smoothstep(0.04, 0.35, frost);
   vec2 cell = floor(vWorld.xz * 3.0);
   float tw = step(0.965, hash(cell + floor(uTime * 1.5 + hash(cell) * 9.0)));
-  vec3 ice = vec3(0.74, 0.9, 1.0) * light + vec3(0.6, 0.8, 1.0) * crack * 0.25 + tw * 0.8;
+  vec3 ice = vec3(0.38, 0.67, 0.84) * light + vec3(0.6, 0.8, 1.0) * crack * 0.19 + tw * 0.42;
   float fa = fr * (0.42 + 0.22 * frost);
   col = mix(col, ice, fa / max(a + fa, 0.001));
   a = max(a, fa);
@@ -449,7 +449,7 @@ export class GroundScars {
         uScorchA: { value: T.scorchAlpha },
         uCraterA: { value: T.craterAlpha },
         uScorchCol: { value: new THREE.Color('#2b2233') },
-        uRimCol: { value: new THREE.Color('#c8a07a') },
+        uRimCol: { value: new THREE.Color('#bd946e').convertSRGBToLinear() },
         uFogNear: g.uFogNear,
         uFogFar: g.uFogFar,
         uFogColor: g.uFogColor,

@@ -93,9 +93,11 @@ const slots = (text: string) => text.match(/⟪\w+⟫/g)?.sort() ?? [];
 assert.deepEqual(Object.keys(catalogs).sort(), Object.keys(LANGUAGES).sort());
 for (const lang of Object.keys(catalogs) as (keyof typeof catalogs)[]) {
   const catalog = catalogs[lang];
-  assert.deepEqual(Object.keys(catalog).sort(), keys, lang + ' must own every key');
+  // A missing key falls back to English at runtime (languages out of scope since 13 Dec 2026); stale keys still fail.
+  assert.deepEqual(Object.keys(catalog).filter(k => !(k in en)), [], lang + ' has no stale keys');
   for (const key of keys) {
     const value = catalog[key];
+    if (value === undefined) continue;
     const english = en[key];
     const found = entities(value);
     const issue = (why: string) => catalogIssues.push(`${lang}:${key} — ${why}: ${value}`);

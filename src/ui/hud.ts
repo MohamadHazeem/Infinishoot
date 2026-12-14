@@ -286,7 +286,7 @@ export class Hud {
     const el = this.el('#chestptr');
     el.toggleAttribute('hidden', !p);
     if (!p) return;
-    el.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px) translate(-50%, -50%)`;
+    el.style.transform = `translate(${Math.round(p.x)}px, clamp(var(--pointer-ceiling, 0px), ${Math.round(p.y)}px, var(--pointer-floor, 100vh))) translate(-50%, -50%)`;
     // Snap the arrow to 8 directions so it stays a clean pixel sprite.
     const snapped = Math.round(p.angle / 45) * 45;
     (el.querySelector('.arrow') as HTMLElement).style.transform = `rotate(${snapped}deg) translateX(30px)`;
@@ -361,10 +361,19 @@ export class Hud {
   /** uipolish lane: queued toasts and the corner-panel dock (src/ui/hudLayout.ts). */
   private toasts = new ToastQueue();
   private dock = new HudDock();
+
+  /** The camera has already projected the crown centre and radius. */
+  protectBoss(x = 0, y = 0, r = 0): void {
+    const b = this.dock.boss;
+    b.x = x - r * 1.36;
+    b.y = y - r * 1.48;
+    b.w = r * 2.72;
+    b.h = r * 3.52;
+  }
   /** v3-ui lane: presentation-only calm state for idle panels (src/ui/v3HudState.ts). */
   private calm = new HudCalmController();
   private calmAcc = 0;
-  private minimapActive = false;
+  private mapState: 'off' | 'empty' | 'active' = 'off';
   private lastLoadoutKey = '';
   private modKey = '';
   private teamKey = '';
@@ -449,7 +458,8 @@ export class Hud {
     this.el('#combo').classList.remove('broken');
     this.calm.reset();
     this.calmAcc = 0;
-    this.minimapActive = false;
+    this.mapState = 'off';
+    this.mmT = -1e9;
     this.lastCalmGoals = this.lastCalmMap = this.lastCalmGear = null;
   }
 
@@ -570,21 +580,24 @@ export class Hud {
   private mmG: CanvasRenderingContext2D | null = null;
   private mmT = -1e9;
 
-  /** Minimap of the arena (bottom-right, above the Mods). Call every frame; redraws at ~15 Hz. null hides it. */
-  /** Avoid collecting marker lists between the minimap's existing 66 ms redraws. */
+  /** Redraw a hidden canvas immediately unless the last marker scan
+   * deliberately hid it. Empty arenas still scan at ~15 Hz. */
   minimapDue(): boolean {
-    return !!this.el('#minimap').hidden || performance.now() - this.mmT >= 66;
+    return (this.mapState !== 'empty' && !!this.el('#minimap').hidden) || performance.now() - this.mmT >= 66;
   }
 
   setMinimap(m: MinimapView | null): void {
     const cv = this.el('#minimap') as HTMLCanvasElement;
-    if (cv.hidden !== !m) {
-      cv.hidden = !m;
-      this.mmT = -1e9;
+    const active = !!m && (m.mates.length > 0 || !!m.boss || m.elites.length > 0 || m.chests.length > 0 || !!m.portal);
+    this.mapState = !m ? 'off' : active ? 'active' : 'empty';
+    const changed = cv.hidden === active;
+    if (changed) cv.hidden = !active;
+    if (!m || !active) {
+      this.mmT = m ? performance.now() : -1e9;
+      return;
     }
-    this.minimapActive = !!m && (m.mates.length > 0 || !!m.boss || m.elites.length > 0 || m.chests.length > 0 || !!m.portal);
     const now = performance.now();
-    if (!m || now - this.mmT < 66) return;
+    if (!changed && now - this.mmT < 66) return;
     this.mmT = now;
     const g = (this.mmG ??= cv.getContext('2d')!);
     const k = MM / (2 * m.half);
@@ -837,8 +850,8 @@ export class Hud {
       this.el('#combo .mult').dataset.tier = String(Math.min(s.multiplier, 8));
       this.lastMult = s.multiplier;
     }
-    const pop = still ? 1 : 1 + Math.max(0, 1 - this.comboPop / 0.18) * 0.22;
-    const shake = still ? 0 : this.comboShake > 0 ? Math.round(Math.sin(this.comboShake * 90) * this.comboShake * 14 * settings.shake) : 0;
+    const pop = still ? 1 : 1 + Math.max(0, 1 - this.comboPop / 0.18) * 0.08;
+    const shake = still ? 0 : this.comboShake > 0 ? Math.round(Math.sin(this.comboShake * 90) * this.comboShake * 6 * settings.shake) : 0;
     combo.style.transform = `translateX(${shake}px) scale(${pop})`;
     this.el('#combo .cbar div').style.transform = `scaleX(${s.combo01})`;
 
@@ -898,7 +911,7 @@ export class Hud {
       const cf = this.calm.update(calmDt, {
         goalsKey: objKey || spiceKey ? `${objKey}|${spiceKey}|${this.teamKey}` : '',
         urgentGoal,
-        minimapActive: this.minimapActive,
+        minimapActive: this.mapState === 'active',
         gearKey: `${this.lastLoadoutKey}|${this.modKey}`,
       });
       if (cf.goalsQuiet !== this.lastCalmGoals) {

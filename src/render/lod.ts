@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Game } from '../game/game';
+import { alignSafetyRing } from './rigOverlay';
 
 /**
  * Presentation LOD for big co-op teams (eightp lane). Nothing here touches
@@ -63,8 +64,8 @@ export const characterTuning = {
   restoreCrowd: 96,
   trimAbove: 72,
   restoreBelow: 55,
-  contactReach: 3,
-  contactPush: 0.72,
+  contactReach: 2.4,
+  contactPush: 0.28, // fraction of authored radius
   smallRadius: 0.55,
 };
 
@@ -116,6 +117,7 @@ function separateContacts(mesh: THREE.InstancedMesh): void {
   mesh.userData.contactVersion = attr.version;
   const a = attr.array;
   const { contactReach, contactPush } = characterTuning;
+  const push = contactPush * mesh.geometry.userData.drawRadius;
   for (let i = 12; i < mesh.count * 16; i += 16) {
     let best = contactReach * contactReach, dx = 0, dz = 0;
     for (let j = 0; j < centres.length; j++) {
@@ -129,7 +131,9 @@ function separateContacts(mesh: THREE.InstancedMesh): void {
     }
     if (!dx && !dz) continue;
     const d = Math.sqrt(best);
-    const k = contactPush * Math.min(1, (contactReach - d) / (contactReach - 1)) / Math.max(0.25, d);
+    // Radial only. At full contact a swarmer moves at most 10 cm.
+    // Never distort pose, scale, hit extent or outline classification.
+    const k = push * Math.min(1, contactReach - d) / Math.max(0.25, d);
     a[i] += dx * k;
     a[i + 2] += dz * k;
   }
@@ -152,12 +156,17 @@ export function presentCrowd(scene: THREE.Scene, level: number, active = 0): voi
   }
   for (let i = 0; i < scene.children.length; i++) {
     const mesh = scene.children[i] as THREE.InstancedMesh;
-    if (!mesh.isInstancedMesh || !mesh.count) continue;
+    if (!mesh.isInstancedMesh) {
+      if (centres.length && mesh.children.length === 1) alignSafetyRing(mesh, centres);
+      continue;
+    }
+    if (!mesh.count) continue;
     const g = mesh.geometry;
     const base = g.userData.characterIndices as number | undefined;
     if (base === undefined || !g.attributes.instanceFlash) continue;
     const small = g.userData.drawRadius <= t.smallRadius;
-    if (centres.length && small) separateContacts(mesh);
+    if (centres.length && (small || level >= t.closeLevel && mesh.userData.bopper))
+      separateContacts(mesh);
     const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
     if (mesh.userData.major === undefined) {
       // outlineInstanced can run first and sets castShadow even on swarmers.

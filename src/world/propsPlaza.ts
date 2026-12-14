@@ -214,5 +214,18 @@ export function plaza(a: Arena, id: string, mats: Palette, sites: readonly numbe
   }
   mergeStatic(ground);
   a.group.add(ground);
+  // The HIGH shadow traversal takes the first eligible prop batches.
+  // Prioritise the silhouettes around spawn over the off-island scenery.
+  // Object references, cover ranges and the fixed caster budget stay intact.
+  const ranks = new Map<THREE.Object3D, number>();
+  for (const cluster of out) ranks.set(cluster, 0);
+  for (const child of a.group.children) {
+    if (!(child instanceof THREE.Mesh) || !child.material.userData?.propKit || child.material.transparent) continue;
+    const geo = child.geometry as THREE.BufferGeometry;
+    if (!geo.boundingBox) geo.computeBoundingBox();
+    const box = geo.boundingBox!;
+    ranks.set(child, Math.hypot(box.max.x + box.min.x, box.max.z + box.min.z) + 1);
+  }
+  a.group.children.sort((a, b) => (ranks.get(a) ?? 64) - (ranks.get(b) ?? 64));
   return { plants: out, inlays, ground };
 }

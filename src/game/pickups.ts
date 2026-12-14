@@ -1,4 +1,5 @@
-import { dangerLayer } from '../render/noiseGovernor';
+import { dangerLayer, noiseFor, type NoiseGovernor } from '../render/noiseGovernor';
+import { renderQuality } from '../render/quality';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { chestParts } from './chests';
@@ -58,7 +59,10 @@ export class Pickups {
   private c = new THREE.Color();
   private readonly gemColors = GEM_COLORS.map(color => new THREE.Color(color));
 
+  private readonly noise: NoiseGovernor;
+
   constructor(scene: THREE.Scene) {
+    this.noise = noiseFor(scene);
     const make = (geo: THREE.BufferGeometry, color: string, unlit: number, cap: number) => {
       const m = this.add(scene, new THREE.InstancedMesh(geo, createRetroMaterial({ color, unlit }), cap));
       if (geo.userData.colored) for (let i = 0; i < cap; i++) m.setColorAt(i, this.c.set('#ffffff'));
@@ -280,8 +284,17 @@ export class Pickups {
       let yaw: number;
       if (t === PickupType.Gem) {
         const tier = gemTier(this.value[i]);
-        sc *= 1 + tier * 0.3;
-        m.setColorAt(k, this.gemColors[tier]);
+        // Recede as gems fly through the hero. Keep their true ground
+        // position and value tier, without a transparent sorting pass.
+        if (renderQuality.worldEffects) {
+          const clear = this.noise.alpha(this.x[i], this.z[i]);
+          sc *= (0.36 + 0.48 * clear) * (1 + tier * 0.19);
+          y *= 0.5 + 0.5 * clear;
+          m.setColorAt(k, this.c.copy(this.gemColors[tier]).multiplyScalar(0.48 + 0.52 * clear));
+        } else {
+          sc *= 0.72 + tier * 0.14;
+          m.setColorAt(k, this.gemColors[tier]);
+        }
         yaw = time * 2 + i;
       } else if (t === PickupType.Chest) {
         y = 0.3;

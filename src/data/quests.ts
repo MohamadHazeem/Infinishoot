@@ -80,7 +80,7 @@ export function dailyQuests(day: string): QuestDef[] {
   return out;
 }
 
-/** Local date as YYYY-MM-DD (quests roll over at local midnight, like the Daily Challenge). */
+/** Quests reset at local midnight. The shared Daily Challenge uses midnight UTC. */
 export function questDay(d = new Date()): string {
   const p = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;

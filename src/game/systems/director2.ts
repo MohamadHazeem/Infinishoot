@@ -501,7 +501,7 @@ function blinkStep(g: Game, state: LaneState, dt: number): void {
     if (!e.alive || e.def.director2 !== 'blink') continue;
     let s = blinks.get(e);
     if (!s || s.uid !== e.uid) {
-      s = { uid: e.uid, t: T.blinkEvery + (e.uid % 3), warn: 0, x: 0, z: 0 };
+      s = { uid: e.uid, t: T.blinkEvery + (e.ordinal % 3), warn: 0, x: 0, z: 0 };
       blinks.set(e, s);
     }
     // A frozen telegraph expires visually: cancel it and warn afresh after thawing.
@@ -528,7 +528,7 @@ function blinkStep(g: Game, state: LaneState, dt: number): void {
     s.t -= dt;
     if (s.t > 0 || e.state !== 'move' || !state.living.length) continue;
     s.t = T.blinkEvery;
-    const p = state.living[e.uid % state.living.length].player;
+    const p = state.living[e.ordinal % state.living.length].player;
     const a = Math.atan2(e.z - p.z, e.x - p.x) + Math.PI * 0.65;
     s.x = p.x + Math.cos(a) * T.blinkRange;
     s.z = p.z + Math.sin(a) * T.blinkRange;

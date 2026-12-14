@@ -4,7 +4,8 @@ import { BULLET_Y } from './bullets';
 import { biome3Model } from './biome3Models';
 import { jellyfishBrain } from './biome3Brain';
 import { addBiomeParts, biomePaint, biomeSkinKey, bossDamageMaterial, hasBiomeSkin, hasBossDamage, modelDetail, type BiomeSkinKey } from '../render/biomeSkins';
-import { dangerLayer, dangerLineMaterial } from '../render/noiseGovernor';
+import { renderQuality } from '../render/quality';
+import { dangerLayer, noiseFor, readableMaterial } from '../render/noiseGovernor';
 import { halloweenModel, pumpkinBrain, ghostMaterial, halloweenMotion } from './systems/halloween';
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -573,6 +574,8 @@ export class Enemy {
   floorY = 0;
   perch?: HeightSite;
   uid = 0;
+  /** Run-local spawn order for AI variation. Pool IDs also count title demos and earlier games. */
+  ordinal = 0;
   active = false;
   state: EnemyState = 'spawning';
   t = 0;
@@ -725,7 +728,7 @@ export class Enemy {
     this.targetZ = this.fromZ = z;
     this.lungeX = 0;
     this.lungeZ = 1;
-    this.uid = nextUid++;
+    this.ordinal = this.uid = nextUid++;
     this.floorY = 0;
     this.perch = undefined;
     this.active = true;
@@ -877,6 +880,7 @@ class EnemyBatch {
       bossDamageMaterial(mat);
     }
     this.mesh = new THREE.InstancedMesh(geo, mat, BATCH_CAP);
+    this.mesh.userData.bopper = def.model === 'bopper';
     this.mesh.castShadow = !!(def.boss || def.miniboss || def.titanPart);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.frustumCulled = false;
@@ -894,6 +898,131 @@ function tintBatch(mesh: THREE.InstancedMesh, c: THREE.Color): void {
 /** Instanced ground decals: blob shadows, spawn rings, charge lines, blast-radius rings. */
 const AURA_CAP = 128;
 
+// Ring UVs are (turns, distance across the stroke). Bake them once so even
+// the smallest landing circle has a continuous contour without atan per pixel.
+function warningRing(inner: number, outer: number, segments: number) {
+  const g = new THREE.RingGeometry(inner, outer, segments).rotateX(-Math.PI / 2);
+  for (let i = 0; i <= segments; i++) {
+    g.attributes.uv.setXY(i, i / segments, 0);
+    g.attributes.uv.setXY(i + segments + 1, i / segments, 1);
+  }
+  return g;
+}
+
+// Straight alpha over the world, no contribution to bloom. Keep a continuous
+// carmine line against snow and a moving coral highlight against dark floors.
+// Wide charge lanes have two rails, narrow sights collapse to a single stroke.
+type Warning = 'spawn' | 'strike' | 'lane' | 'copy';
+function warningPaint(scene: THREE.Scene, kind: Warning, phase: THREE.IUniform<number>, contrast: THREE.IUniform<number>) {
+  const ring = kind === 'strike' || kind === 'spawn';
+  const m = readableMaterial('#ff2d4a');
+  m.forceSinglePass = true;
+  m.uniforms.uTravel = phase;
+  m.uniforms.uInk = { value: new THREE.Color(kind === 'copy' ? 0xbb45ff : kind === 'spawn' ? 0xff972f : 0xf50410) };
+  m.uniforms.uEdge = { value: new THREE.Color(kind === 'copy' ? 0xeaabff : kind === 'spawn' ? 0xffbd5d : 0xff3435) };
+  m.uniforms.uWeight = { value: kind === 'spawn' ? 0.62 : 1 };
+  m.uniforms.uHighContrast = contrast;
+  // Compare in the view plane at the decal depth. This protects the head
+  // through camera orbits without creating a hole in a warning at the feet.
+  m.uniforms.uHero = noiseFor(scene).heroUniform;
+  m.vertexShader = /* glsl */ `
+    uniform vec4 uHero;
+    uniform float uTravel;
+    out vec2 vUvP;
+    out vec2 vChest;
+    flat out float vNarrow;
+    void main() {
+      vec3 local = position;
+      // Leave enough ink to sample on a 288-line LOW target.
+      ${ring ? 'if (uTravel < 0.0 && uv.y < 0.5) local.xz *= 0.93;' : ''}
+      vec4 world = instanceMatrix * vec4(local, 1.0);
+      vec4 mv = viewMatrix * world;
+      vec4 hero = viewMatrix * vec4(uHero.x, world.y + ${ring ? '1.94' : '1.52'}, uHero.y, 1.0);
+      vChest = mv.xy - hero.xy * mv.z / min(-0.01, hero.z);
+      vec2 width = instanceMatrix[0].xz;
+      vNarrow = ${ring ? '0.0' : '1.0 - step(0.301 * 0.301, dot(width, width))'};
+      vUvP = uv;
+      gl_Position = projectionMatrix * mv;
+    }`;
+  m.fragmentShader = /* glsl */ `
+    in vec2 vChest;
+    flat in float vNarrow;
+    uniform vec3 uInk, uEdge;
+    uniform float uWeight;
+    uniform float uTravel;
+    uniform float uHighContrast;
+    in vec2 vUvP;
+    layout(location=0) out vec4 outColor;
+    void main() {
+      if (uTravel < 0.0) {
+        float line = ${ring ? '1.0' : 'step(0.41, abs(vUvP.x - 0.5))'};
+        float a = mix(mix(0.10, 0.85, line), 0.55 + uHighContrast * 0.35, vNarrow);
+        outColor = vec4(mix(uInk, vec3(1.0), uHighContrast), a * uWeight);
+        return;
+      }
+      ${ring ? `
+        float across = vUvP.y;
+        float along = vUvP.x * 12.0;
+        float pixel = fwidth(across);
+        float rail = 1.0;
+        float ink = step(0.73, across) * (1.0 - step(0.42, pixel));
+      ` : `
+        float across = min(vUvP.x, 1.0 - vUvP.x);
+        float along = vUvP.y * 10.0;
+        float pixel = fwidth(vUvP.x);
+        float rail = 1.0 - step(clamp(2.8 * pixel, 0.036, 0.5), across);
+        float ink = (1.0 - step(pixel * 0.86, across)) * (1.0 - step(0.1, pixel));
+      `}
+      float dash = step(0.71, fract(along + uTravel));
+      vec3 edge = mix(uInk, uEdge, dash);
+      edge = mix(edge, vec3(1.0), uHighContrast);
+      vec3 c = mix(edge, vec3(0.105,0.009,0.036) * (1.0-uHighContrast), ink);
+      float clear = smoothstep(0.95, 3.1, dot(vChest, vChest));
+      // Never fade the lane rails. Only thin overlapping circular
+      // countdowns across the face, well above the foot marker.
+      float alpha = mix(mix(0.026, 0.11, clear), 0.79 + dash * 0.12 + uHighContrast * 0.09, rail);
+      ${ring ? 'alpha *= mix(0.10 + 0.40 * uHighContrast, 1.0, smoothstep(0.40, 1.16, dot(vChest, vChest)));' : ''}
+      outColor = vec4(c, alpha * uWeight);
+    }`;
+  return m;
+}
+
+// Resolve overlaps within a strike volley in the existing fill draw. Later
+// discs only add the area outside earlier ones. Keep every countdown stroke.
+const STRIKE_MASKS = 8;
+function strikeFill() {
+  const m = readableMaterial('#ff2d4a');
+  m.forceSinglePass = true;
+  m.uniforms.uDiscs = { value: new Float32Array(STRIKE_MASKS * 3) };
+  m.uniforms.uMasks = { value: 0 };
+  m.uniforms.uFill = { value: 0.21 };
+  m.vertexShader = /* glsl */ `
+    out vec2 vGround;
+    flat out int vMasks;
+    uniform int uMasks;
+    void main() {
+      vec4 world = instanceMatrix * vec4(position, 1.0);
+      vGround = world.xz;
+      vMasks = min(gl_InstanceID, uMasks);
+      gl_Position = projectionMatrix * viewMatrix * world;
+    }`;
+  m.fragmentShader = /* glsl */ `
+    in vec2 vGround;
+    flat in int vMasks;
+    uniform vec3 uDiscs[${STRIKE_MASKS}];
+    uniform vec3 uColor;
+    uniform float uFill;
+    layout(location=0) out vec4 outColor;
+    void main() {
+      for (int i = 0; i < vMasks; ++i) {
+        vec2 d = vGround - uDiscs[i].xy;
+        if (dot(d, d) < uDiscs[i].z) discard;
+      }
+      outColor = vec4(uColor, uFill);
+    }`;
+  return m;
+}
+
 class GroundDecals {
   readonly shadows: THREE.InstancedMesh;
   readonly markers: THREE.InstancedMesh;
@@ -910,26 +1039,22 @@ class GroundDecals {
   readonly copyBeams: THREE.InstancedMesh;
   private healMat: THREE.MeshBasicMaterial;
   private bubbleMat: THREE.MeshBasicMaterial;
-  private discMat: THREE.MeshBasicMaterial;
-  private markerMat: THREE.MeshBasicMaterial;
-  private dangerMat: THREE.MeshBasicMaterial;
+  private discMat: THREE.ShaderMaterial;
+  private readonly travel = { value: 0 };
+  private readonly contrast = { value: 0 };
 
   constructor(scene: THREE.Scene, cap: number) {
     this.mounds = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), createRetroMaterial({ color: '#b86f50' }), 64);
-    this.copyBeams = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.12, 1).translate(0, 0, 0.5), createRetroMaterial({ color: '#b13eec', unlit: 1 }), 512);
+    const rails = warningPaint(scene, 'lane', this.travel, this.contrast);
+    const stroke = warningPaint(scene, 'strike', this.travel, this.contrast);
+    const lane = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5);
+    this.copyBeams = new THREE.InstancedMesh(lane, warningPaint(scene, 'copy', this.travel, this.contrast), 512);
     const blobMat = new THREE.MeshBasicMaterial({ map: textures.blob(), transparent: true, depthWrite: false });
     this.shadows = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), blobMat, cap);
-    this.markerMat = new THREE.MeshBasicMaterial({ color: '#ff3d5a', transparent: true, depthWrite: false });
-    this.markers = new THREE.InstancedMesh(new THREE.RingGeometry(0.45, 0.75, 16).rotateX(-Math.PI / 2), this.markerMat, cap);
-    this.dangerMat = new THREE.MeshBasicMaterial({ color: '#ff2d4a', transparent: true, opacity: 0.45, depthWrite: false });
-    // Line decal: unit length along +Z starting at the origin.
-    this.lines = new THREE.InstancedMesh(
-      new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5),
-      dangerLineMaterial(),
-      cap * 2,
-    );
-    this.zones = new THREE.InstancedMesh(new THREE.RingGeometry(0.86, 1, 32).rotateX(-Math.PI / 2), this.dangerMat, cap * 2);
-    this.discMat = new THREE.MeshBasicMaterial({ color: '#ff2d4a', transparent: true, opacity: 0.3, depthWrite: false });
+    this.markers = new THREE.InstancedMesh(warningRing(0.63, 0.75, 16), warningPaint(scene, 'spawn', this.travel, this.contrast), cap);
+    this.lines = new THREE.InstancedMesh(lane, rails, cap * 2);
+    this.zones = new THREE.InstancedMesh(warningRing(0.90, 1, 32), stroke, cap * 2);
+    this.discMat = strikeFill();
     this.discs = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2), this.discMat, cap);
     this.auras = new THREE.InstancedMesh(
       new THREE.RingGeometry(0.78, 1, 6).rotateX(-Math.PI / 2),
@@ -952,15 +1077,35 @@ class GroundDecals {
     for (const m of [this.lines, this.zones, this.markers, this.copyBeams]) dangerLayer(m);
   }
 
+  // Independent strikes always keep a solid fill. Exact duplicate footprints
+  // (stacked volleys) share one dose of ink, preserving each countdown ring.
+  finishDiscs(): void {
+    const { count, instanceMatrix } = this.discs;
+    if (!count) return;
+    const m = instanceMatrix.array;
+    let coincident = true;
+    for (let i = 16; i < count * 16; i += 16) {
+      if (m[i] !== m[0] || m[i + 12] !== m[12] || m[i + 14] !== m[14]) {
+        coincident = false;
+        break;
+      }
+    }
+    const u = this.discMat.uniforms;
+    u.uFill.value = this.discMat.opacity = coincident ? 0.21 / count : Math.max(0.16, 0.21 - 0.015 * count);
+    const masks = u.uMasks.value = coincident || !renderQuality.worldEffects ? 0 : Math.min(count - 1, STRIKE_MASKS);
+    const discs = u.uDiscs.value;
+    for (let i = 0; i < masks; i++) {
+      discs[i * 3] = m[i * 16 + 12];
+      discs[i * 3 + 1] = m[i * 16 + 14];
+      // Inscribed radius of the 24-sided fill, avoiding cracks at the edge.
+      discs[i * 3 + 2] = m[i * 16] ** 2 * 0.98296;
+    }
+  }
+
   setPulse(time: number, calm: boolean, highContrast: boolean): void {
-    const line = this.lines.material as THREE.ShaderMaterial;
-    line.uniforms.uHighContrast.value = Number(highContrast);
-    this.markerMat.color.setHex(highContrast ? 0xffffff : 0xff3d5a);
-    this.dangerMat.color.setHex(highContrast ? 0xffffff : 0xff2d4a);
-    this.discMat.color.setHex(highContrast ? 0xffffff : 0xff2d4a);
-    this.markerMat.opacity = calm ? 0.7 : 0.7 + 0.1 * Math.sin(time * Math.PI * 4);
-    this.dangerMat.opacity = calm ? 0.8 : 0.8 + 0.08 * Math.sin(time * Math.PI * 4);
-    this.discMat.opacity = 0.18;
+    this.travel.value = !renderQuality.worldEffects ? -1 : calm ? 0 : time * 1.6;
+    this.contrast.value = Number(highContrast);
+    this.discMat.uniforms.uColor.value.setHex(highContrast ? 0xffffff : 0xff2d4a);
     this.bubbleMat.opacity = calm ? 0.26 : 0.26 + 0.08 * Math.sin(time * 9);
     this.healMat.opacity = calm ? 0.45 : 0.45 + 0.3 * Math.sin(time * 22);
   }
@@ -1042,6 +1187,7 @@ class ArmourView {
 /** Pool, behaviour and rendering for all enemies. */
 export class Enemies {
   readonly list: Enemy[] = [];
+  spawned = 0;
   private free: Enemy[] = [];
   private batches = new Map<string, EnemyBatch>();
   private decals: GroundDecals;
@@ -1068,17 +1214,25 @@ export class Enemies {
   private readonly armourView: ArmourView;
   /** Biome foes' telegraphs and lava puddles. */
   private biomeView: BiomeFoeView;
+  private tumbleScale = 1;
+  private tumbleShadow = 1;
   private putCorpse = (def: EnemyDef, m: THREE.Matrix4, r: number, g: number, b: number, a: number): void => {
+    // A batch kill otherwise replaces the whole contact ring with enlarged
+    // white bodies. Keep the arc and bounce but reduce the debris footprint.
+    this.tumbleShadow = def.boss || def.miniboss ? 1 : this.tumbleScale;
     const bt = this.batch(def);
     if (bt.mesh.count >= BATCH_CAP) return;
     const i = bt.mesh.count++;
+    if (this.tumbleShadow < 1) m.scale(this.s.setScalar(this.tumbleShadow));
     instanceMatrix(bt.mesh, i, m);
-    bt.flash.setXYZW(i, r, g, b, a);
+    const flash = this.familyReduceFlash ? 0.22 : 0.4 * this.tumbleShadow;
+    bt.flash.setXYZW(i, r, g, b, r === 1 ? Math.min(a, flash) : a);
     bt.health?.setX(i, 0);
   };
   private putShadow = (x: number, z: number, size: number): void => {
     const d = this.decals;
     if (d.shadows.count >= 2048) return;
+    size *= this.tumbleShadow;
     this.m4.makeScale(size, 1, size).setPosition(x, 0.02, z);
     instanceMatrix(d.shadows, d.shadows.count++, this.m4);
   };
@@ -1138,6 +1292,7 @@ export class Enemies {
     }
     this.batch(def);
     e.reset(x, z, o);
+    e.ordinal = ++this.spawned;
     this.alive++;
     if (def.ooze) this.oozeCount++;
     this.counts.set(def.id, (this.counts.get(def.id) ?? 0) + 1);
@@ -1752,7 +1907,7 @@ export class Enemies {
           ctx.escape(e);
           return false;
         }
-        const wob = Math.sin(e.timerA * 3.1 + e.uid) * 0.7;
+        const wob = Math.sin(e.timerA * 3.1 + e.ordinal) * 0.7;
         const c = Math.cos(wob);
         const sn = Math.sin(wob);
         let fx = -nx * c + nz * sn;
@@ -1966,7 +2121,9 @@ export class Enemies {
     const d = this.decals;
     d.shadows.count = d.markers.count = d.lines.count = d.zones.count = d.discs.count = d.auras.count = d.bubbles.count = d.heals.count = d.mounds.count = d.copyBeams.count = 0;
     d.setPulse(time, this.familyReduceFlash, this.familyColorblind);
-    (d.copyBeams.material as RetroMaterial).uniforms.uColor.value.set(this.familyColorblind ? '#ffffff' : '#b13eec');
+    // Hits are feedback even at point-blank range. Share one pressure
+    // sample across all batches, including LOW.
+    const hitFlash = this.familyReduceFlash ? 0.17 : 0.74 - noiseFor(this.scene).pressure * 0.29;
     this.armourView.begin();
     this.biomeView.begin();
     const fdt = this.lastTime < 0 ? 0 : Math.max(0, Math.min(0.05, time - this.lastTime));
@@ -2083,12 +2240,13 @@ export class Enemies {
       b.health?.setX(i, Math.max(0, Math.min(1, e.hp / Math.max(1, e.maxHp))));
 
       // Flash priority: hit > frozen > telegraph > elite glow.
-      if (e.flash > 0) b.flash.setXYZW(i, 1, 1, 1, 0.9);
-      else if (e.frozen > 0) b.flash.setXYZW(i, 0.6, 0.95, 1, 0.6);
+      if (e.flash > 0) {
+        b.flash.setXYZW(i, 1, 0.94, 0.78, e.def.boss ? Math.min(0.51, hitFlash) : hitFlash);
+      } else if (e.frozen > 0) b.flash.setXYZW(i, 0.6, 0.95, 1, 0.6);
       else if (e.state === 'windup') {
         const family = !!(e.def.id === 'pumpking' || e.def.id === 'witch' || e.def.burrow || e.def.mirror || e.def.special);
         const fast = family ? 6 : e.def.behavior === 'exploder' ? 70 : 40;
-        b.flash.setXYZW(i, 1, 0.25, 0.3, family && this.familyReduceFlash ? 0.3 : 0.35 + 0.35 * Math.sin(time * fast));
+        b.flash.setXYZW(i, 1, 0.25, 0.3, this.familyReduceFlash ? 0.22 : 0.35 + 0.35 * Math.sin(time * fast));
       } else if (e.burnT > 0 && e.shockT > 0) b.flash.setXYZW(i, 1, 0.9, 0.3, 0.5);
       else if (e.burnT > 0) b.flash.setXYZW(i, 1, 0.45, 0.1, 0.3 + 0.2 * Math.sin(time * 18 + e.uid));
       else if (e.shockT > 0) b.flash.setXYZW(i, 1, 1, 0.4, Math.sin(time * 50 + e.uid) > 0.3 ? 0.55 : 0.1);
@@ -2121,6 +2279,13 @@ export class Enemies {
         this.m4.compose(this.v.set(x, e.floorY + 0.035, z), this.q, this.s.set(ar, 1, ar));
         instanceMatrix(d.auras, d.auras.count, this.m4);
         d.auras.setColorAt(d.auras.count++, this.col.set(e.mod.color));
+        if (e.mod2 && d.auras.count < AURA_CAP && renderQuality.worldEffects) {
+          // Champion's second modifier uses a counter-rotating, inset hex.
+          this.q.setFromAxisAngle(this.up, -time * 1.5);
+          this.m4.compose(this.v, this.q, this.s.set(ar * 0.74, 1, ar * 0.74));
+          instanceMatrix(d.auras, d.auras.count, this.m4);
+          d.auras.setColorAt(d.auras.count++, this.col.set(e.mod2.color));
+        }
         if (e.shield > 0) {
           const br = e.radius * 1.45;
           this.m4.compose(this.v.set(x, y + e.radius * 0.9, z), this.q, this.s.set(br, br, br));
@@ -2133,6 +2298,7 @@ export class Enemies {
       instanceMatrix(d.shadows, d.shadows.count++, this.m4);
     }
 
+    this.tumbleScale = renderQuality.worldEffects ? 1 - Math.min(0.42, Math.max(0, this.corpses.list.length - 2) * 0.05) : 1;
     this.corpses.render(fdt, time, this.m4, this.putCorpse, this.putShadow);
     this.armourView.end();
     this.biomeView.end(time);
@@ -2152,6 +2318,7 @@ export class Enemies {
       commit(b.flash, b.mesh.count);
       if (b.health) commit(b.health, b.mesh.count);
     }
+    d.finishDiscs();
     for (const m of [d.shadows, d.markers, d.lines, d.zones, d.discs, d.auras, d.bubbles, d.heals, d.mounds, d.copyBeams]) commit(m.instanceMatrix, m.count);
     if (d.auras.instanceColor) commit(d.auras.instanceColor, d.auras.count);
   }

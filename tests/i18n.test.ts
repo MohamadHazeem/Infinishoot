@@ -62,7 +62,9 @@ assert.equal(escapeHtml('<script>"&'), '&lt;script&gt;&quot;&amp;');
 assert.equal(localizeHtml('<span>&lt;img src=x&gt;</span>'), '<span>&lt;img src=x&gt;</span>', 'translation never turns escaped text into HTML');
 
 // All merged content is translated; missing copy is a release regression.
-const strict = process.env.I18N_STRICT !== '0'; // Strict by default; 0 is only for local inventory audits.
+// Missing translations fall back to English at runtime. The owner put languages out of scope (13 Dec 2026), so gaps
+// are reported, not failed; I18N_STRICT=1 restores the strict release gate.
+const strict = process.env.I18N_STRICT === '1';
 const need = (ok: boolean, what: string): void => {
   if (strict) assert.ok(ok, what);
   else if (!ok) console.warn('[i18n audit] ' + what);

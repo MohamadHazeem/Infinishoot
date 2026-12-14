@@ -3,10 +3,12 @@ import { biomeForStage } from '../data/biomes';
 import { weatherSettings, fxQuality } from '../game/ambience';
 import { Wake, wakeFor } from '../game/bulletShapes';
 import { BULLET_Y, Team } from '../game/bullets';
+import { effectWeapon, streaks } from '../game/streaks';
 import { trails, TrailStyle } from '../game/trails';
 import { friendlyTint } from './vfxImpacts';
 import { SpritePool } from '../game/fx';
 import type { Game } from '../game/game';
+import type { Lightning } from '../game/weapons/lightning';
 import { shotColor } from '../game/heroLooks';
 import { cluster } from './lightCluster';
 import { noiseFor } from './noiseGovernor';
@@ -34,11 +36,10 @@ export function renderField(game: Game, alpha: number, held: boolean): void {
   if (!view) views.set(game.scene, (view = new FieldView(game.scene)));
   if (!held) {
     view.volleys(game, alpha);
-    if (trails.enabled && renderQuality.streaks && game.heroes?.length) view.charge(game);
-  }
-  if (game.fx.chainHit) {
-    game.fx.chainHit = false;
-    if (trails.enabled && !noiseFor(game.scene).calm) drawChains(game);
+    if (trails.enabled && renderQuality.streaks && game.heroes?.length) {
+      view.charge(game);
+      if (!noiseFor(game.scene).calm) drawChains(game);
+    }
   }
   game.fx.impact.light();
   view.air(game);
@@ -46,21 +47,28 @@ export function renderField(game: Game, alpha: number, held: boolean): void {
 
 // Lightning.render re-rolls brief sparks for 160 ms. Leave a tapering,
 // steady ion trail on the actual transmitted path between those flashes.
-// Only read the weapon packet on a volley, never poll or reroll its RNG.
+// Read the live paths on both peers. The guest rebuilds its bolts every
+// snapshot, so detect the empty-to-live transition instead of object identity.
+const conducting = new WeakMap<Lightning, boolean>();
 function drawChains(game: Game) {
   const pressure = noiseFor(game.scene).pressure;
   let left = Math.floor(fieldTuning.maxArcSegments * (1 - pressure * 0.75));
   for (const hero of game.heroes) {
     if (hero.left) continue;
     for (const w of hero.weapons) {
-      if (w.def.id !== 'lightning') continue;
-      const packet = w.net();
+      const chain = effectWeapon(w, 'lightning');
+      if (!chain) continue;
+      const bolts = chain['bolts'];
+      if (!bolts?.length) {
+        if (conducting.get(chain)) conducting.set(chain, false);
+        continue;
+      }
+      if (conducting.get(chain)) continue;
+      conducting.set(chain, true);
       const life = fieldTuning.arcLife * (1 - 0.5 * pressure);
-      let i = 1;
-      for (let b = 0; b < packet[0]; b++) {
-        const len = packet[i++];
-        const end = i + len;
-        for (; i + 5 < end; i += 6) {
+      for (const bolt of bolts) {
+        const packet = bolt.pts;
+        for (let i = 0; i + 5 < packet.length; i += 6) {
           if (left-- <= 0) return;
           const x = packet[i],
             y = packet[i + 1],
@@ -75,14 +83,20 @@ function drawChains(game: Game) {
             u,
             v,
             t,
-            0.16,
-            0.14,
-            w.evolved ? '#69faff' : '#53ccff',
+            0.37,
+            0.28,
+            chain.evolved ? 0x12ffdd : 0x007aff,
             life,
             TrailStyle.Glow,
           );
           if (pressure < 0.5)
-            trails.seg(x, y, z, u, v, t, 0.55, 0.47, '#4abaff', life * 0.85, TrailStyle.Soft);
+            trails.seg(x, y, z, u, v, t, 1.04, 0.81, 0x004aff, life * 0.85, TrailStyle.Soft);
+          // Each transmitted hop comprises six segments. Strike only its
+          // endpoint, with two short tapered sparks in the impact plane.
+          if ((i + 6) % 36 === 0 && pressure < 0.65) {
+            trails.seg(u, v, t, u - 0.46, v + 0.81, t + 0.2, 0.19, 0.01, 0x30baff, 0.21);
+            trails.seg(u, v, t, u + 0.57, v + 0.48, t - 0.2, 0.14, 0.01, 0xb3faff, 0.17);
+          }
         }
       }
     }
@@ -113,7 +127,7 @@ class FieldView {
       for (const w of h.weapons) {
         if (w.def.id !== 'lightning') continue;
         const { x, z } = h.player;
-        const color = w.evolved ? '#79fff3' : '#5cd8ff';
+        const color = w.evolved ? 0x4effec : 0x16baff;
         for (let side = -1; side <= 1; side += 2) {
           const phase = Math.sin(t * 11 + side);
           let px = x + side * 0.59,
@@ -121,10 +135,18 @@ class FieldView {
             pz = z;
           for (let j = 1; j <= 5; j++) {
             const d = j / 5;
-            const u = x + side * (0.59 + d * (0.88 + 0.24 * phase) + (j % 2) * 0.23);
-            const v = 1.68 + d * (1.25 + 0.27 * phase) - (j % 2) * 0.16;
+            const u = x + side * (0.59 + d * (1.12 + 0.2 * phase) + (j % 2) * 0.31);
+            const v = 1.68 + d * (1.18 + 0.42 * phase) - (j % 2) * 0.18;
             const nextZ = z + d * (0.48 * phase - 0.24);
-            trails.seg(px, py, pz, u, v, nextZ, 0.13, 0.094, color, 0.19, TrailStyle.Glow);
+            trails.seg(px, py, pz, u, v, nextZ, 0.17, 0.16 - d * 0.09, color, 0.18, TrailStyle.Glow);
+            if (noise.pressure < 0.2) {
+              trails.seg(px, py, pz, u, v, nextZ, 0.48, 0.31, 0x008dff, 0.21, TrailStyle.Soft);
+              if (j === 3) {
+                const fork = u + side * 0.51;
+                trails.seg(u, v, nextZ, fork, v - 0.17, nextZ, 0.1, 0.066, color, 0.19);
+                trails.seg(fork, v - 0.17, nextZ, fork + side * 0.24, v + 0.01, nextZ, 0.066, 0.01, color, 0.19);
+              }
+            }
             px = u;
             py = v;
             pz = nextZ;
@@ -227,6 +249,22 @@ class FieldView {
         shots.push(x, y, z, w * 1.65, 1, 0.73, 0.31, a, rot, Cell.Meteor, (1.6 * len) / w);
       } else {
         shots.push(x, y, z, w * 1.35, 1, 0.98, 0.79, 0.95 * a, rot, Cell.Needle, len / w);
+      }
+    }
+    if (high && trails.enabled) {
+      const heads = streaks.rockets;
+      for (let i = 0; i < streaks.rocketFloats && count < accentLimit; i += 4, count++) {
+        const x = heads[i], z = heads[i + 1], dx = heads[i + 2], dz = heads[i + 3];
+        const rot = -Math.atan2(dz, dx) - Math.PI / 2;
+        const a = 1 - 0.42 * noise.pressure;
+        // A compact ignition star while a missile clears the launcher.
+        // Keep the jet attached even before the first trail upload.
+        shots.push(x - 0.38 * dx, 1.08, z - 0.38 * dz, 0.48, 1, 0.32, 0.034, a, rot, Cell.Meteor, 2.7);
+        if (streaks.ignition[i / 4])
+          shots.push(x - 0.22 * dx, 1.12, z - 0.22 * dz, 0.94, 1, 0.74, 0.21, a, rot, Cell.Star);
+        // Swept fins at the exhaust and a short, pointed hot cap on the nose.
+        shots.push(x - 0.19 * dx, 1.1, z - 0.19 * dz, 1.06, 1, 0.48, 0.04, a, rot, Cell.Wake, 0.78);
+        shots.push(x + 0.29 * dx, 1.1, z + 0.29 * dz, 0.37, 1, 0.7, 0.18, a, rot, Cell.Needle, 1.5);
       }
     }
     shots.end();

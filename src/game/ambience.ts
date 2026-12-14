@@ -89,8 +89,8 @@ const STYLES: Record<Weather, WeatherStyle> = {
   embers: { count: 150, colors: ['#ff7a2f', '#ffd23f', '#ff4d5e', '#566c86'], w: 24, d: 18, y: [0, 9], vel: [0.2, 1.4, 0.1], wobble: 0.7, size: [0.08, 0.08, 0.08] },
   // Neon City (dry nights): glowing dust drifting up through the sign light.
   neon: { count: 110, colors: ['#ff4fd8', '#4ff2ff', '#ffe95e', '#9a7aff'], w: 24, d: 18, y: [0.2, 7], vel: [0.1, 0.5, 0.1], wobble: 0.5, size: [0.06, 0.06, 0.06] },
-  // Sky Fortress: long white streaks riding the wind (velocity comes from `Ambience.wind`).
-  wind: { count: 120, colors: ['#ffffff', '#e8f6ff', '#d4ecff'], w: 26, d: 18, y: [0.3, 6], vel: [1, 0, 0], wobble: 0.3, size: [1.1, 0.03, 0.03] },
+  // Sky Fortress: short blue wisps riding the wind (velocity comes from `Ambience.wind`).
+  wind: { count: 120, colors: ['#6298ad', '#5188ab', '#78abbc'], w: 26, d: 18, y: [0.3, 6], vel: [1, 0, 0], wobble: 0.3, size: [0.35, 0.023, 0.023] },
   rain: { count: 330, colors: ['#a9cdee', '#c8e2f6', '#8fb8e0'], w: 22, d: 17, y: [0, 13], vel: [-3, -26, 2], wobble: 0, size: [0.045, 0.9, 0.045] },
   confetti: { count: 140, colors: ['#ff5a4a', '#ffcd3a', '#3b8cff', '#38c868', '#ffffff', '#ff9a3a'], w: 24, d: 18, y: [0, 10], vel: [0.4, -1.1, 0.2], wobble: 0.9, size: [0.14, 0.02, 0.1] },
   leaves: { count: 110, colors: ['#ef7d57', '#ffb627', '#e2563c', '#ffcd75'], w: 24, d: 18, y: [0, 9], vel: [1.2, -1.0, 0.4], wobble: 1.1, size: [0.16, 0.02, 0.12] },
@@ -140,7 +140,11 @@ export class Ambience {
   private s = new THREE.Vector3();
   private c = new THREE.Color();
   /** 0..1 strength multiplier (quality preset / accessibility). */
-  density = 1;
+  private intensity = 1;
+  // The deck flags carry the wind cue. Thin both the motes and the fine
+  // weather pass without overwriting the user's density on stage changes.
+  get density(): number { return this.intensity * (this.biomeId === 'sky' ? .09 : 1); }
+  set density(value: number) { this.intensity = value; }
   /** Water, lava and ice surfaces of the current stage. */
   readonly surfaces: Surfaces;
   /** Rain intensity right now, 0..1 (the sound lane's ambience can follow it). */
@@ -243,7 +247,9 @@ export class Ambience {
       this.y[i] = rng.range(st.y[0], st.y[1]);
       this.z[i] = rng.range(-st.d, st.d);
       this.ph[i] = rng.next() * Math.PI * 2;
-      this.motes.setColorAt(i, this.c.set(rng.pick(st.colors)));
+      this.c.set(rng.pick(st.colors));
+      if (this.biomeId === 'sky' && this.rainy) this.c.multiplyScalar(.53);
+      this.motes.setColorAt(i, this.c);
     }
     if (this.motes.instanceColor) commit(this.motes.instanceColor, st.count);
   }
@@ -324,6 +330,7 @@ export class Ambience {
     this.down.set(-st.vel[0], -st.vel[1], -st.vel[2]).normalize();
     this.fall.setFromUnitVectors(this.yAxis, this.down);
     const sf = this.surfaces;
+    const length = this.biomeId === 'sky' ? .24 : st.size[1];
     for (let i = 0; i < n; i++) {
       this.x[i] += st.vel[0] * dt;
       this.y[i] += st.vel[1] * dt;
@@ -343,7 +350,7 @@ export class Ambience {
       else if (this.x[i] - cx < -st.w) this.x[i] += st.w * 2;
       if (this.z[i] - cz > st.d) this.z[i] -= st.d * 2;
       else if (this.z[i] - cz < -st.d) this.z[i] += st.d * 2;
-      this.m4.compose(this.v.set(this.x[i], this.y[i] + st.size[1] * 0.5, this.z[i]), this.fall, this.s.set(st.size[0], st.size[1], st.size[2]));
+      this.m4.compose(this.v.set(this.x[i], this.y[i] + length * 0.5, this.z[i]), this.fall, this.s.set(st.size[0], length, st.size[2]));
       instanceMatrix(this.motes, i, this.m4);
     }
   }
@@ -357,12 +364,12 @@ export class Ambience {
     const f = Math.min(this.flash, this.noise.flashCap);
     if (k <= 0 && f <= 0) return;
     const g = retroGlobals;
-    // A rainy night city only gets a little darker (no grey daytime rain sky over the neon).
-    const city = this.biomeId === 'neon' ? 0.3 : 1;
-    g.uSunColor.value.multiplyScalar(1 - k * city);
-    g.uSkyColor.value.lerp(RAIN_SKY, k * city * city);
-    g.uGroundColor.value.multiplyScalar(1 - k * 0.6 * city);
-    g.uFogColor.value.lerp(RAIN_FOG, Math.min(1, k * 1.4) * city * city);
+    // Keep the neon glow and sunlit deck visible through a shower.
+    const shade = this.biomeId === 'neon' ? 0.3 : this.biomeId === 'sky' ? 0.22 : 1;
+    g.uSunColor.value.multiplyScalar(1 - k * shade);
+    g.uSkyColor.value.lerp(RAIN_SKY, k * shade * shade);
+    g.uGroundColor.value.multiplyScalar(1 - k * 0.6 * shade);
+    g.uFogColor.value.lerp(RAIN_FOG, Math.min(1, k * 1.4) * shade * shade);
     if (f > 0) {
       g.uSunColor.value.r += f * 0.9;
       g.uSunColor.value.g += f * 0.95;

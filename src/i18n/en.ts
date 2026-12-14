@@ -1342,6 +1342,7 @@ export const en = {
   "text.life_speed_hit_bb517b": "LIFE ⟪3⟫ · SPEED ⟪4⟫ · HIT ⟪5⟫ · ⟪6⟫",
   "text.unlock_7428ec": "Unlock: ⟪0⟫",
   "text.locked_500851": "LOCKED: ⟪0⟫",
+  "daily.reset": "⟪date⟫ UTC · NEW DAILY IN ⟪time⟫ · ⟪result⟫",
   "text.today_s_seed_14ffdd": "TODAY'S SEED (⟪0⟫). ⟪1⟫",
   "text.no_run_yet_today_c5e6b0": "NO RUN YET TODAY",
   "text.your_best_today_ee925f": "YOUR BEST TODAY: ⟪0⟫",
@@ -3924,6 +3925,7 @@ export const en = {
   ...menusEn,
   ...uxpassEn,
   // v3-ui lane: key art alt text.
+  "v3ui.titleScene": "Tinker in gold armour and turquoise goggles charges down a sunlit meadow path.",
   "v3ui.titleArt": "InfiniShoot cadet leaping across a sunlit floating meadow island firing an energy blaster at wind-up robots",
   "v3ui.heroArt": "⟪name⟫ hero illustration",
   "v3ui.modeArt": "⟪name⟫ mode artwork",

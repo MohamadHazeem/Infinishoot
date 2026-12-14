@@ -8,7 +8,7 @@ import { listenerState, spatialRoute, spatialTuning, updateListener } from './sp
 import type { Rarity } from '../data/rarity';
 import { samples } from './samples';
 import { announcer } from './announcer';
-import { cuePriority, cueSamples, distanceCutoff, soundTuning, swarmGap, weaponSamples } from './mix';
+import { cuePriority, cueSamples, distanceCutoff, impactGain, soundTuning, swarmGap, weaponSamples } from './mix';
 import { playEvoLayer } from './evoLayers';
 import { blast, contact, report } from './foley';
 import type { EnemyDef, Material } from '../data/enemies';
@@ -239,12 +239,13 @@ class Sfx {
         node = filter;
       }
     }
+    const trim = impactGain(name, samples.budget.count);
     const sample = name.startsWith('w:') ? weaponSamples[name.slice(2)] : cueSamples[name];
     const layered = sample ? samples.play(sample, { bus: bus === 'ui' ? 'ui' : 'sfx', pan: this.pan,
-      distance: posGain, x: this.sourceX, z: this.sourceZ, pitch: samplePitch, priority, cooldown: minGap, limit: priority === 0 ? 2 : 3 }) : null;
+      gain: soundTuning.sampleGain * trim, distance: posGain, x: this.sourceX, z: this.sourceZ, pitch: samplePitch, priority, cooldown: minGap, limit: priority === 0 ? 2 : 3 }) : null;
     const g = ctx.createGain();
     // A telegraph's synth stays at full level: its sample rides the (duckable) effects bus.
-    g.gain.value = synthMasterGain(name) * (placed ? posGain : 1) * (layered && bus !== 'threat' ? soundTuning.synthLayer : 1);
+    g.gain.value = trim * synthMasterGain(name) * (placed ? posGain : 1) * (layered && bus !== 'threat' ? soundTuning.synthLayer : 1);
     g.connect(node);
     nodes.push(g);
     this.route = g;
@@ -585,7 +586,9 @@ class Sfx {
     const ctx = this.begin('cwind', 0.15, 'threat');
     if (!ctx) return;
     this.tone(ctx, 'sawtooth', 180, 900, 0.5, 0.07);
-    this.tone(ctx, 'square', 360, 1800, 0.5, 0.03);
+    // Keep the immediate growl. Let its upper partial crest after the
+    // impact transient instead of fading away below the gun's attack.
+    this.swell(ctx, 'triangle', 760, 2350, 0.46, 0.078, 0.075);
   }
 
   /** Fuse tick; `pitch` climbs as the fuse burns down. */
@@ -951,7 +954,8 @@ class Sfx {
   bossWindup(): void {
     const ctx = this.begin('bwind', 0.3, 'threat');
     if (!ctx) return;
-    this.tone(ctx, 'sawtooth', 120, 260, 0.4, 0.12);
+    // The simultaneous family call already supplies the low roar.
+    this.swell(ctx, 'sawtooth', 285, 720, 0.4, 0.15, 0.044);
   }
 
   portal(): void {

@@ -466,10 +466,10 @@ export const dockTuning = {
 };
 
 /** A panel box in screen px at its CSS (un-nudged) spot; `dir` 0 = anchored, 1 = may move down, -1 = up. `off` is the result. */
-export interface DockBox { x: number; y: number; w: number; h: number; dir: -1 | 0 | 1; off: number; free?: boolean }
+export interface DockBox { x: number; y: number; w: number; h: number; dir: -1 | 0 | 1; off: number; free?: boolean; avoid?: DockBox }
 
-/** hudfit: top-middle banners and toasts that may sit over the middle of the field; every other panel keeps out of it. */
-export const DOCK_FREE: ReadonlySet<string> = new Set(['#ingame > #toast', '#ingame > #chestreveal', '#pvp2-hud', '#s2-duel']);
+/** hudfit: top-middle banners that may sit over the middle of the field; every other panel keeps out of it. */
+export const DOCK_FREE: ReadonlySet<string> = new Set(['#ingame > #chestreveal', '#pvp2-hud', '#s2-duel']);
 
 /** Overlap area of box a (placed at top ay) with box b (placed at its resolved spot). */
 function overlap(a: DockBox, ay: number, b: DockBox): number {
@@ -493,10 +493,10 @@ export function resolveDock(boxes: DockBox[], n: number, gap: number, viewH: num
     b.off = 0;
     if (!b.dir) continue;
     best.y = b.y;
-    best.area = Infinity;
+    best.area = best.actor = Infinity;
     best.cost = Infinity;
     consider(boxes, i, b.y, viewH);
-    if (best.area > 0) {
+    if (best.area > 0 || best.actor > 0) {
       for (let j = 0; j < i; j++) {
         const o = boxes[j];
         if (Math.min(b.x + b.w, o.x + o.w) - Math.max(b.x, o.x) <= 1) continue;
@@ -507,6 +507,10 @@ export function resolveDock(boxes: DockBox[], n: number, gap: number, viewH: num
         consider(boxes, i, keep.y + keep.h + gap, viewH);
         consider(boxes, i, keep.y - gap - b.h, viewH);
       }
+      if (b.avoid) {
+        consider(boxes, i, b.avoid.y + b.avoid.h + gap, viewH);
+        consider(boxes, i, b.avoid.y - gap - b.h, viewH);
+      }
       consider(boxes, i, 0, viewH);
       consider(boxes, i, viewH, viewH);
     }
@@ -514,7 +518,7 @@ export function resolveDock(boxes: DockBox[], n: number, gap: number, viewH: num
   }
 }
 
-const best = { y: 0, area: 0, cost: 0 };
+const best = { y: 0, area: 0, actor: 0, cost: 0 };
 /** The middle of the field (hudfit): counts like an anchor for every panel that isn't `free`. */
 let keep: DockBox | null = null;
 
@@ -525,10 +529,15 @@ function consider(boxes: DockBox[], i: number, y: number, viewH: number): void {
   let area = 0;
   // Covering an anchor (life, clock, sticks, buttons) counts 4x: crowded panels rather overlap each other.
   for (let j = 0; j < i; j++) area += overlap(b, y, boxes[j]) * (boxes[j].dir ? 1 : 4);
+  // Rank HUD safety first, then the boss, then the smallest move.
+  // A close-up can fill the entire side of the screen.
+  const actor = b.avoid ? overlap(b, y, b.avoid) : 0;
   if (keep && !b.free) area += overlap(b, y, keep) * 4;
   const d = y - b.y;
   const cost = Math.abs(d) * (d * b.dir < 0 ? 6 : 1);
-  if (area < best.area - 0.5 || (Math.abs(area - best.area) <= 0.5 && cost < best.cost)) {
+  if (area < best.area - 0.5 || (Math.abs(area - best.area) <= 0.5 &&
+      (actor < best.actor || (actor === best.actor && cost < best.cost)))) {
+    best.actor = actor;
     best.area = area;
     best.cost = cost;
     best.y = y;
@@ -539,6 +548,9 @@ interface DockEl { el: HTMLElement; dir: -1 | 0 | 1; free: boolean }
 
 /** The live dock: call `tick(dt)` once per frame (src/ui/hud.ts does). */
 export class HudDock {
+  // Projected head and body, in CSS pixels. Only the goals stack needs
+  // this extra constraint. Keep the boss bar and other anchors stationary.
+  readonly boss: DockBox = { x: 0, y: 0, w: 0, h: 0, dir: 0, off: 0 };
   private items: DockEl[] = [];
   private boxes: DockBox[] = [];
   private live: HTMLElement[] = [];
@@ -615,6 +627,7 @@ export class HudDock {
       b.h = r.height;
       b.dir = dir;
       b.free = free;
+      b.avoid = el.id === 'goals' && this.boss.w > 0 ? this.boss : undefined;
       this.zooms[n] = zoom;
       this.live[n++] = el;
     }

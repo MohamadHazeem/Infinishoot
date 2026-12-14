@@ -91,6 +91,8 @@ export class TimeFrame {
   heroN = 0;
   en: Float32Array = new Float32Array(64 * EN);
   uid: Int32Array = new Int32Array(64);
+  ordinal: Uint32Array = new Uint32Array(64);
+  spawned = 0;
   enN = 0;
   bf: Float32Array = new Float32Array(64 * BF);
   bu: Uint8Array = new Uint8Array(64 * BU);
@@ -269,17 +271,20 @@ export class Timeline {
     }
     // Enemies
     const list = g.enemies.list;
+    f.spawned = g.enemies.spawned;
     // Only count the active rows when this slot might actually need to grow.
     if (f.uid.length < list.length) {
       let n = 0;
       for (const e of list) if (e.active && e.pvpOwner < 0) n++;
       f.en = grow(f.en, n * EN);
       f.uid = growI32(f.uid, n);
+      f.ordinal = growU32(f.ordinal, n);
     }
     let k = 0;
     for (const e of list) {
       if (!e.active || e.pvpOwner >= 0) continue;
       f.uid[k] = e.uid;
+      f.ordinal[k] = e.ordinal;
       this.putEnemy(f.en, k * EN, e);
       k++;
     }
@@ -650,6 +655,7 @@ export class Timeline {
           e.pz = e.z;
         }
       }
+      e.ordinal = f.ordinal[i];
       seen.add(e);
     }
     // Spawned since: leave quietly (no kill, no drops). Bosses and mini-bosses stay.
@@ -657,6 +663,8 @@ export class Timeline {
       if (seen.has(e) || bossLike(e) || e === g.bossField.mini) continue;
       g.enemies.kill(e);
     }
+    // Reconstructing dead enemies must not consume future AI ordinals.
+    g.enemies.spawned = f.spawned;
     if (!full) return;
     // Squad links follow the restored uids.
     for (const e of seen) {

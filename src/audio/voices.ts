@@ -10,7 +10,7 @@
  */
 import { samples, type SampleOptions } from './samples';
 import { sfx } from './sfx';
-import { swarmGap } from './mix';
+import { impactGain, swarmGap } from './mix';
 import { voiceGate } from './announcer';
 import { a11yAudio, caption, captionDuration } from './captions';
 import { VOICE_TEXT } from './voiceText';
@@ -468,14 +468,15 @@ function playImpact(material: Material, crit: boolean, pitch: number, pan: numbe
   }
   const p = Math.max(0.8, Math.min(1.4, pitch || 1));
   const id = MATERIAL_SAMPLES[material];
+  const level = voiceTuning.impactGain * impactGain('hit', samples.budget.count);
   if (crit) {
     const bright = samples.play('crit', { pan, distance: gain, priority: 4, cooldown: 0.04 });
-    samples.play(id, { pan, distance: gain, priority: 3, gain: voiceTuning.impactGain * voiceTuning.critLayer, pitch: voiceTuning.critPitch, cooldown: 0.03, limit: 2 });
+    samples.play(id, { pan, distance: gain, priority: 3, gain: level * voiceTuning.critLayer, pitch: voiceTuning.critPitch, cooldown: 0.03, limit: 2 });
     if (!bright) sfx.crit();
     sfx.material(material, voiceTuning.critPitch, bright ? 0.49 : 0.87);
     return;
   }
-  const v = samples.play(id, { pan, distance: gain, priority: 0, gain: voiceTuning.impactGain, pitch: p, cooldown: 0.03, limit: 2 });
+  const v = samples.play(id, { pan, distance: gain, priority: 0, gain: level, pitch: p, cooldown: 0.03, limit: 2 });
   sfx.material(material, p, v ? 0.44 : 1);
 }
 

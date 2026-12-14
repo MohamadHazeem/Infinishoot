@@ -9,7 +9,7 @@ import type { ReplayFile } from '../dev/replay';
 import { onlineServer } from '../net/onlineServer';
 import { GhostRecorder, GhostEv, ghostCode, readGhostCodeSync } from './modes/ghost';
 import type { Game } from './game';
-import { replayHash } from './systems/ci2';
+import { fixtureDate, replayHash } from './systems/ci2';
 import { ModesView } from '../render/modesView';
 
 export { currentWeek, speedSeed };
@@ -61,7 +61,8 @@ export function clockText(ms: number) {
   );
 }
 export class SpeedAttempt {
-  readonly week = currentWeek();
+  readonly date = fixtureDate(new URLSearchParams(location.search)) ?? Date.now();
+  readonly week = currentWeek(this.date);
   readonly seed = speedSeed(this.week);
   readonly splits: Split[] = [];
   private recorder = new GhostRecorder(this.week, '', 'rookie');

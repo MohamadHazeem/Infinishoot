@@ -11,14 +11,17 @@ export const integratedLighting = new WeakSet<THREE.RenderTarget>();
 // The clear radius is measured on the playfield, so zoom and screen aspect do
 // not move a bank of mist across the hero. Night and rain bring the bank closer.
 export const lightTuning = {
-  key: 1.12,
-  skyFill: 0.78,
-  bounce: 0.69,
-  sunShadow: 0.99,
-  contact: 0.21,
+  key: 1.61,
+  skyFill: 0.64,
+  bounce: 0.42,
+  sunShadow: 0.88,
+  contact: 0.31,
   rim: 0.18,
-  actorRim: 0.35,
+  actorRim: 0.48,
+  bossRim: 1.02,
+  skinDay: 0.42,
   shafts: 0.12,
+  fogReach: 14,
   dayClear: 11,
   nightClear: 6.5,
   rainReach: 1.5,
@@ -31,14 +34,23 @@ export class KeyLight {
   private sky = new THREE.Color();
   private ground = new THREE.Color();
   private shadow = 0;
+  private far = 0;
+  private near = 0;
 
-  apply(): void {
+  apply(fogOffset = 0): void {
     const g = retroGlobals, t = lightTuning, night = g.uNight.value;
     this.sun.copy(g.uSunColor.value);
     this.sky.copy(g.uSkyColor.value);
     this.ground.copy(g.uGroundColor.value);
+    // Extend the ordinary aerial perspective for bodies and outlines together.
+    // Leave the event's 33 m fog wall intact and restore the camera value below.
+    this.near = g.uFogNear.value;
+    this.far = g.uFogFar.value;
+    g.uFogNear.value += fogOffset;
+    g.uFogFar.value += fogOffset;
+    g.uFogFar.value += t.fogReach * THREE.MathUtils.smoothstep(this.far, 33, 70);
     this.shadow = shadowUniforms.uGfxShadow.value.x;
-    g.uSunColor.value.multiplyScalar(t.key + .19 * night);
+    g.uSunColor.value.multiplyScalar(t.key + .64 * night);
     g.uSkyColor.value.multiplyScalar(t.skyFill - .08 * night);
     g.uGroundColor.value.multiplyScalar(t.bounce - .12 * night);
     if (this.shadow > 0 && renderQuality.level === 4) shadowUniforms.uGfxShadow.value.x = t.sunShadow;
@@ -48,6 +60,8 @@ export class KeyLight {
     retroGlobals.uSunColor.value.copy(this.sun);
     retroGlobals.uSkyColor.value.copy(this.sky);
     retroGlobals.uGroundColor.value.copy(this.ground);
+    retroGlobals.uFogNear.value = this.near;
+    retroGlobals.uFogFar.value = this.far;
     shadowUniforms.uGfxShadow.value.x = this.shadow;
   }
 }
@@ -96,8 +110,8 @@ float depthM(vec2 uv) {
   return uClip.x * uClip.y / (uClip.y - d * (uClip.y - uClip.x));
 }
 float contact(float d) {
-  // Occluders farther than two metres from the receiver cannot shadow it.
-  return smoothstep(.06, .45, d) * (1. - smoothstep(.85, 2., d));
+  // Occluders farther than the contact range from the receiver cannot shadow it.
+  return smoothstep(.035, .27, d) * (1. - smoothstep(.68, 1.55, d));
 }
 void main() {
   vec4 src = texture(uScene, vUv);
@@ -159,28 +173,40 @@ export class StylisedLight {
   private rigs = new WeakSet<object>();
   private materials = new WeakSet<THREE.ShaderMaterial>();
   private rim = { value: new THREE.Vector4() };
+  private bossRim = { value: new THREE.Vector4() };
+  private readonly frost = new THREE.Color(0x43dfff).convertSRGBToLinear();
+  private readonly amber = new THREE.Color(0xffb658).convertSRGBToLinear();
   private tint = new THREE.Color();
 
   /** Hero skins retain their named retro materials through pose and colour changes. */
-  watchRig(rig: { materials: THREE.ShaderMaterial[] }): void {
+  watchRig(rig: { materials: THREE.ShaderMaterial[]; mats?: { face: THREE.ShaderMaterial } }): void {
     if (this.rigs.has(rig)) return;
     this.rigs.add(rig);
-    for (const material of rig.materials) this.rimMaterial(material);
+    for (const material of rig.materials) {
+      this.rimMaterial(material);
+      const role = material.userData.heroSurface;
+      if (role === 'skin' || role === 'face') {
+        (material.userData.v3 ??= {}).toon = 0;
+        if (role === 'skin' && material.uniforms.uSkinDay)
+          material.uniforms.uSkinDay.value = lightTuning.skinDay;
+      }
+    }
   }
 
-  private rimMaterial(material: THREE.ShaderMaterial): void {
+  private rimMaterial(material: THREE.ShaderMaterial, boss = false): void {
     if (this.materials.has(material)) return;
     this.materials.add(material);
-    material.uniforms.uActorRim = this.rim;
+    material.uniforms.uActorRim = boss ? this.bossRim : this.rim;
   }
 
   constructor(scene: THREE.Scene) {
     // Enemy batches are created lazily as enemy types first enter the arena.
     const watchBatch = (object: THREE.Object3D) => {
       const mesh = object as THREE.InstancedMesh;
+      const paint = mesh.material;
       if (!mesh.isInstancedMesh || !mesh.geometry.hasAttribute('instanceFlash')) return;
-      const mat = mesh.material as THREE.ShaderMaterial;
-      if (mat.isShaderMaterial && mat.uniforms.uUnlit) this.rimMaterial(mat);
+      const mat = (Array.isArray(paint) ? paint[0] : paint) as THREE.ShaderMaterial;
+      if (mat?.isShaderMaterial && mat.uniforms.uUnlit) this.rimMaterial(mat, mesh.geometry.hasAttribute('modelHealth'));
     };
     for (const object of scene.children) watchBatch(object);
     scene.addEventListener('childadded', (e) => watchBatch(e.child));
@@ -200,8 +226,12 @@ export class StylisedLight {
         this.tint.r,
         this.tint.g,
         this.tint.b,
-        renderQuality.level >= 2 ? lightTuning.actorRim * (1 - 0.35 * night) : 0,
+        renderQuality.level >= 2 ? lightTuning.actorRim * (1 - 0.12 * night) : 0,
       );
+      // The main bosses have a dedicated damage batch. Cool edge on
+      // sunset and lava, warm edge on ice. Hit and status paint wins.
+      const rim = this.biome === 'peaks' ? this.amber : this.frost;
+      this.bossRim.value.set(rim.r, rim.g, rim.b, renderQuality.level >= 2 ? lightTuning.bossRim : 0);
       if (active && !this.pass) {
         this.pass = new StylisedLightPass(this);
         scene.add(this.pass.mesh);

@@ -300,10 +300,14 @@ export const textures = {
 
   blob: () =>
     makeTexture(16, (ctx, s) => {
-      for (let y = 0; y < s; y++)
+      // Black can only darken the receiver, even on the night deck.
+      const ink = ctx.createImageData(s, s);
+      for (let y = 0; y < s; y++) {
         for (let x = 0; x < s; x++) {
-          const d = Math.hypot(x + 0.5 - s / 2, y + 0.5 - s / 2) / (s / 2);
-          if (d < 1) px(ctx, x, y, `rgba(20, 16, 60, ${d < 0.7 ? 0.45 : 0.25})`);
+          const u = (2 * x + 1 - s) / s, v = (2 * y + 1 - s) / s;
+          ink.data[(y * s + x) * 4 + 3] = Math.round(208 * Math.max(0, 1 - u * u - v * v) ** 2);
         }
+      }
+      ctx.putImageData(ink, 0, 0);
     }),
 };

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Game } from '../game/game';
 import { SpritePool } from '../game/fx';
 import type { BurstOptions } from '../game/particles';
 import { Cell, cells, fireFrame, vfxAtlas } from './vfxAtlas';
@@ -28,11 +29,12 @@ export function blastRadius(o: BurstOptions): number {
   // have a fast launch AND sparks or shattered casing.
   if (!o.smoke || o.speed[1] < 6 || !(o.sparks || o.debris)) return 0;
   const size = 0.62 + 0.17 * o.smoke + o.size[1] * 0.85;
-  // Standard missile bursts already carry orange, smoke and sparks on the bus.
-  const missile = o.color === '#ff7a2f' && o.sparks && o.smoke >= 2;
+  // The replicated blast template requests sparks and smoke. Apply a
+  // consistent floor to that tier, including reskinned missile salvos.
+  const salvo = o.sparks && o.smoke >= 2;
   return Math.min(
     impactTuning.peakRadius,
-    missile ? Math.max(size, impactTuning.salvoRadius) : size,
+    salvo ? Math.max(size, impactTuning.salvoRadius) : size,
   );
 }
 
@@ -188,7 +190,7 @@ export class ImpactView {
     }
   }
 
-  render(camera: THREE.Camera) {
+  render(camera: THREE.Camera, game?: Game) {
     this.pulse.render(camera);
     const { ink, glow, noise } = this;
     ink.begin();
@@ -201,7 +203,7 @@ export class ImpactView {
         const x = this.jets[i],
           y = this.jets[i + 1],
           z = this.jets[i + 2];
-        const a = t * noise.alpha(x, z);
+        const a = t * Math.max(0.5, noise.alpha(x, z));
         glow.push(x, y, z, 1.2 + t, 1, 0.26, 0.025, 0.52 * a, 0, Cell.Halo);
         glow.push(x, y, z, 0.4 + 0.26 * t, 1, 0.72, 0.23, a, 0.2, Cell.Star);
       }
@@ -212,12 +214,13 @@ export class ImpactView {
       const { x, y, z, size, color: c, angle, kind } = s;
       const a = noise.alpha(x, z) * (noise.calm ? 0.4 : 1);
       if (kind === 'blast') {
-        const sc = size * (1 - 0.6 * (1 - k) ** 5);
+        const boost = detail && size >= impactTuning.salvoRadius ? 1.09 : 1;
+        const sc = size * boost * (1 - 0.6 * (1 - k) ** 5);
         const rise = y + size * (0.12 + 0.44 * k);
-        const fade = a * Math.min(1, (1 - k) * 4);
+        const fade = Math.max(a, detail ? 0.42 : 0) * Math.min(1, (1 - k) * 4);
         if (detail && size >= impactTuning.salvoRadius) {
           // Hot lip around the cooling central cavity.
-          glow.push(x, rise, z, sc * 1.62, 1, 0.48, 0.06, fade * 0.74, angle, Cell.Crown);
+          glow.push(x, rise, z, sc * (1.62 + 0.42 * k), 1, 0.41, 0.025, fade * 0.95, angle, Cell.Crown);
           glow.push(x, rise, z, sc * 1.6, 1, 0.75, 0.27, fade * (1 - k), 0, Cell.Halo);
         }
         ink.push(x, rise, z, sc * 2.13, 1, 0.89, 0.83, fade, angle, fireFrame(k));
@@ -230,7 +233,7 @@ export class ImpactView {
           for (let j = 0; j < 9; j++) {
             const t = angle + j * 2.4;
             const d = size * (0.5 + 0.47 * (j % 3)) * (1 - (1 - k) ** 4);
-            const q = 0.15 + size * 0.056;
+            const q = (0.2 + size * 0.074) * (1 - 0.6 * k);
             glow.push(
               x + d * Math.cos(t),
               rise + 0.4 * k,
@@ -242,7 +245,7 @@ export class ImpactView {
               a * (1 - k),
               -t - Math.PI / 2,
               Cell.Needle,
-              4.4,
+              5.6,
             );
           }
           const n = size >= 3 ? 6 : 3;
@@ -275,6 +278,12 @@ export class ImpactView {
       if (crit || phase) {
         glow.push(x, y, z, size * 2.5, 1, 0.74, 0.22, fade, -0.32, Cell.Star);
         glow.push(x, y, z, size * 1.85, 1, 1, 0.86, fade, 0.93, Cell.Needle, 0.14);
+      }
+      if (detail && !crit && !phase && !reward && k < 0.55) {
+        // A short split-second glint as the coloured fragments break away.
+        const pop = Math.max(a, 0.64 - 0.35 * noise.pressure) * (1 - k / 0.55);
+        glow.push(x, y, z, size * (1.5 + 1.35 * e), c.r, c.g, c.b, pop, angle, Cell.Crown);
+        glow.push(x, y, z, size * 2.2, 1, 0.84, 0.38, pop, angle, Cell.Star);
       }
       const n = detail ? (phase ? 14 : reward ? 10 : crit ? 7 : 4) : 3;
       for (let j = 0; j < n; j++) {
@@ -343,6 +352,27 @@ export class ImpactView {
             frame,
             kind === 'shards' ? 1.8 : 1,
           );
+        }
+      }
+    }
+    // Equipped launcher pods stay on their owner's flanks between salvos.
+    // Draw them last so actual impacts always get first claim on the pools.
+    if (detail && noise.pressure < 0.25 && game?.isCombatMode) {
+      const right = camera.matrixWorld.elements;
+      for (const hero of game.heroes) {
+        if (hero.left || hero.player.dead || !hero.player.rig.root.visible) continue;
+        for (const w of hero.weapons) {
+          if (w.def.id !== 'missiles') continue;
+          const p = hero.player.rig.root.position;
+          const a = Math.min(1, (0.25 - noise.pressure) * 8);
+          for (let side = -1; side <= 1; side += 2) {
+            const x = p.x + side * 1.47 * right[0], z = p.z + side * 1.47 * right[2];
+            const y = p.y + 0.89 + 0.085 * Math.sin(5 * game.animTime + side);
+            ink.push(x, y, z, 0.94, 1, 1, 1, a, -side * 0.41, Cell.Pod, 1.31);
+            glow.push(x - side * 0.18 * right[0], y - 0.58, z - side * 0.18 * right[2],
+              1.02, 1, 0.37, 0.06, 0.71 * a, 0, Cell.Halo);
+          }
+          break;
         }
       }
     }

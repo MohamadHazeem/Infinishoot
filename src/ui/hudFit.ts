@@ -149,6 +149,7 @@ export function overflowing(boxes: DockBox[], cols: (-1 | 0 | 1)[], n: number, v
     const b = boxes[i];
     if (!b.dir) continue;
     const ci = cols[i];
+    // A projected actor can cover a whole column. Only UI collisions justify shrinking it.
     if (ci >= 0 && area(b, mid)) out[ci] = true;
     for (let j = 0; j < i; j++) {
       if (!area(b, boxes[j])) continue;
@@ -246,6 +247,7 @@ export class FitEngine {
       t.h = b.h + (k?.h ?? 0);
       t.dir = b.dir;
       t.free = b.free;
+      t.avoid = b.avoid;
       t.off = 0;
       cs[i] = this.cols[i];
     }
@@ -253,7 +255,7 @@ export class FitEngine {
     let m = n;
     for (const k of d.values()) if (k.gone) {
       const t = (s[m] ??= { x: 0, y: 0, w: 0, h: 0, dir: 0, off: 0 });
-      Object.assign(t, { x: k.x, y: k.y, w: k.w, h: k.h, dir: k.dir ?? 1, off: 0, free: false });
+      Object.assign(t, { x: k.x, y: k.y, w: k.w, h: k.h, dir: k.dir ?? 1, off: 0, free: false, avoid: undefined });
       cs[m++] = c as 0 | 1;
     }
     resolveDock(s, m, gap + fitTuning.margin, viewH, centreBox(viewW, viewH, midBox));
@@ -494,15 +496,16 @@ export const FIT_CSS = `
 #goals[data-hf-tight] > #team .mate.down { grid-column: 1 / -1; }
 #goals[data-hf-tight] > #team .mate.down .nm { width: auto; overflow: visible; }
 
-/* FOLD: goal cards show their active line. */
-${FOLD} > :is(#objective, #wevent:not(.stealth))${CARD} {
+/* Keep the objective header, count, title and progress. Only its hint folds.
+   Never give a hidden event display:grid and draw an empty frame. */
+${FOLD} > #wevent:not(.stealth):not([hidden])${CARD} {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; align-items: baseline;
 }
-${FOLD} > :is(#objective, #wevent:not(.stealth))${CARD} > .h { display: contents; }
-${FOLD} > :is(#objective, #wevent:not(.stealth))${CARD} > .h > span:first-child,
-${FOLD} > :is(#objective, #wevent)${CARD} > .s { display: none; }
-${FOLD} > :is(#objective, #wevent:not(.stealth))${CARD} > .h > span:last-child { grid-row: 1; grid-column: 2; }
-${FOLD} > :is(#objective, #wevent:not(.stealth))${CARD} > .t { grid-row: 1; grid-column: 1; margin: 0; font-size: 16px; white-space: nowrap; overflow: hidden; }
+${FOLD} > #wevent:not(.stealth):not([hidden])${CARD} > .h { display: contents; }
+${FOLD} > #wevent:not(.stealth):not([hidden])${CARD} > .h > span:first-child,
+${FOLD} > :is(#objective:not(.done, .failed), #wevent)${CARD} > .s { display: none; }
+${FOLD} > #wevent:not(.stealth):not([hidden])${CARD} > .h > span:last-child { grid-row: 1; grid-column: 2; }
+${FOLD} > #wevent:not(.stealth):not([hidden])${CARD} > .t { grid-row: 1; grid-column: 1; margin: 0; font-size: 16px; white-space: nowrap; overflow: hidden; }
 ${FOLD} > :is(#objective, #wevent)${CARD} > :is(.bar, .hp, .grab) { grid-column: 1 / -1; }
 /* Night Raid: header and the detection meter stay; the hint row only while someone hunts you. */
 ${FOLD} > #wevent${CARD} > .row:not(:has(.hunt)) { display: none; }

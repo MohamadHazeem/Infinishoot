@@ -15,7 +15,10 @@ export const V3_HUD_CSS = `
  * ====================================================================== */
 
 /* ---- Shared contrast & calm transitions (all viewports) ---- */
+/* Both are fixed siblings. Keep aim and the charge gauge behind keycaps. */
+#reticle { z-index: 0; }
 #hud {
+  z-index: 1;
   --v3-type: calc(var(--p) * var(--text-scale, 1));
 }
 #hud #ingame {
@@ -41,9 +44,14 @@ export const V3_HUD_CSS = `
 #hud:not(.menu-open) > #ob-tip {
   left: auto; right: calc(6 * var(--p));
   top: calc(30 * var(--p));
-  width: min(calc(86 * var(--p) / var(--hf, 1)), 24%);
+  width: min(calc(94 * var(--p) / var(--hf, 1)), 28%);
+  overflow-wrap: anywhere;
 }
-#hud:not(.menu-open) #ob-tip p { font: calc(5.5 * var(--v3-type))/1.2 var(--font); }
+[lang=ar] #hud:not(.menu-open) > #ob-tip {
+  right: auto;
+  left: calc(6 * var(--p));
+}
+#hud:not(.menu-open) #ob-tip p { font: calc(6.25 * var(--v3-type))/1.2 var(--font); }
 [lang=ar] #hud:not(.menu-open) #ob-tip p { line-height: 1.55; }
 #hud #ingame #objective > :is(.challenge, .done) {
   grid-column: 1 / -1;
@@ -51,10 +59,24 @@ export const V3_HUD_CSS = `
   margin-block-start: calc(2 * var(--p));
   border-block-start: var(--p) solid var(--slate);
   background: none; box-shadow: none;
-  font: calc(5.25 * var(--v3-type))/1.2 var(--font);
+  font: calc(6 * var(--v3-type))/1.12 var(--font);
+  text-shadow: none;
   color: var(--yellow);
 }
 #hud #ingame #objective > .done { color: var(--lime); }
+
+/* Short screens use the same outer lane even before the first dock measurement. */
+@media (max-width: 900px), (max-height: 500px) {
+  #hud #ingame > #toast, #hud #ingame > #bossbar:not([hidden]) ~ #toast {
+    top: 22%;
+    inset-inline: auto 3%;
+    max-width: 28%;
+    transform: none;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    animation: none;
+  }
+}
 
 /* ---- Desktop & TV layout (>= 901x501) ---- */
 @media (min-width: 901px) and (min-height: 501px) {
@@ -68,7 +90,7 @@ export const V3_HUD_CSS = `
   /* Edge arrows use unzoomed world coordinates. Keep the distance
      below the arrow clear of the meter keycaps at every panel scale. */
   #hud #ingame {
-    --pointer-floor: calc(100vh - (26 * var(--p) + 10 * var(--v3-type)) * var(--ui) - 12 * var(--v3-type));
+    --pointer-floor: calc(100vh - (26 * var(--p) + 10 * var(--v3-type)) * var(--ui) - 15 * var(--v3-type));
     --pointer-ceiling: calc((13 * var(--p) + 24 * var(--v3-type)) * var(--ui) + 3 * var(--p));
   }
   #hud #ingame :is(#objptr, #wevptr) .m {
@@ -194,7 +216,7 @@ export const V3_HUD_CSS = `
     align-items: center;
     padding: var(--p) calc(3.5 * var(--p)) calc(1.5 * var(--p));
     background: var(--v3-scrim);
-    font: calc(5.5 * var(--v3-type))/1 var(--font);
+    font: calc(6.5 * var(--v3-type))/1 var(--font);
     letter-spacing: calc(0.25 * var(--p));
     text-shadow: none;
     box-shadow:
@@ -243,7 +265,7 @@ export const V3_HUD_CSS = `
   }
   #hud #ingame > #timer .stage {
     margin-top: calc(1.2 * var(--p));
-    font: calc(4.2 * var(--v3-type))/1.15 var(--label);
+    font: calc(4.75 * var(--v3-type))/1.15 var(--label);
     letter-spacing: calc(0.25 * var(--p));
     color: var(--meta-accent, var(--cyan));
     text-shadow: none;
@@ -302,16 +324,26 @@ export const V3_HUD_CSS = `
       calc(2 * var(--p)) 0 0 0 var(--plum),
       calc(2 * var(--p)) calc(3 * var(--p)) 0 0 color-mix(in srgb, var(--ink) 60%, transparent);
   }
+  #hud #ingame > #toast,
   #hud #ingame > #bossbar:not([hidden]) ~ #toast {
     left: auto;
     right: var(--v3-edge);
     top: calc(30 * var(--p));
-    max-width: min(22%, calc(84 * var(--p)));
+    max-width: min(28%, calc(98 * var(--p)));
+    overflow-wrap: anywhere;
     white-space: normal;
     text-align: start;
-    font: calc(5.5 * var(--v3-type))/1.25 var(--font);
+    font: calc(6.75 * var(--v3-type))/1.15 var(--font);
+    text-wrap: balance;
     transform: none;
     animation: none;
+  }
+  html[lang=ar] #hud #ingame > #toast,
+  html[lang=ar] #hud #ingame > #bossbar:not([hidden]) ~ #toast {
+    right: auto;
+    left: var(--v3-edge);
+    font-size: calc(5.5 * var(--v3-type));
+    line-height: 1.55;
   }
   #hud #ingame > #bossbar.mini:not([hidden]) {
     width: min(calc(112 * var(--p)), 44%);
@@ -341,7 +373,7 @@ export const V3_HUD_CSS = `
     grid-row: 1;
     padding: calc(0.5 * var(--p)) calc(2 * var(--p));
     background: var(--plum);
-    font: calc(4 * var(--v3-type))/1.15 var(--label);
+    font: calc(4.75 * var(--v3-type))/1.15 var(--label);
     letter-spacing: calc(0.25 * var(--p));
     color: var(--yellow);
     text-shadow: none;
@@ -357,7 +389,7 @@ export const V3_HUD_CSS = `
     height: calc(7 * var(--p));
   }
   #hud #ingame > #bossbar .enrage {
-    font-size: calc(4 * var(--v3-type));
+    font-size: calc(4.75 * var(--v3-type));
     grid-column: 1 / -1;
     grid-row: 3;
     margin-top: calc(0.5 * var(--p));
@@ -408,8 +440,24 @@ export const V3_HUD_CSS = `
       calc(-1 * var(--p)) 0 0 0 var(--ink),
       var(--p) 0 0 0 var(--ink);
   }
+  #hud #ingame > #combo.on {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    column-gap: calc(3 * var(--p));
+  }
+  #hud #ingame > #combo .mult {
+    font-size: calc(11 * var(--v3-type));
+  }
   #hud #ingame > #combo .num {
-    font-size: calc(4.2 * var(--v3-type));
+    font: calc(6.5 * var(--v3-type))/1.1 var(--font);
+    margin: 0;
+  }
+  #hud #ingame > #combo .cbar {
+    grid-column: 1 / -1;
+    margin: var(--p) 0 0;
+    width: 100%;
+    height: calc(2 * var(--p));
   }
   #hud #ingame #stylemeter .side {
     padding: var(--p) calc(2.5 * var(--p));
@@ -422,7 +470,7 @@ export const V3_HUD_CSS = `
     top: calc(28 * var(--p));
     left: var(--v3-edge);
     right: auto;
-    max-width: min(calc(82 * var(--p)), 28vw);
+    max-width: min(calc(92 * var(--p)), 28%);
     gap: calc(3 * var(--p));
   }
   #hud #ingame.has-face > #goals {
@@ -430,7 +478,8 @@ export const V3_HUD_CSS = `
     top: calc((max(var(--v3-face), 20 * var(--v3-type)) + 11 * var(--p)) / var(--hf, 1));
   }
   #hud #ingame #goals #objective {
-    min-width: min(100%, calc(66 * var(--p)));
+    min-width: min(100%, calc(72 * var(--p)));
+    overflow-wrap: anywhere;
     width: 100%;
     padding: calc(2 * var(--p)) calc(3 * var(--p));
     --bg: var(--v3-scrim);
@@ -438,29 +487,52 @@ export const V3_HUD_CSS = `
     --lo: var(--ink);
   }
   #hud #ingame #goals #objective .h {
+    margin-block-end: var(--p);
     flex-wrap: wrap;
-    font: calc(4 * var(--v3-type))/1.2 var(--label);
+    align-items: center;
+    gap: var(--p) calc(2 * var(--p));
+    font: calc(4.75 * var(--v3-type))/1.2 var(--label);
     color: var(--yellow);
     text-shadow: none;
   }
+  #hud #ingame #goals #objective .h > span:last-child {
+    color: var(--ink);
+    background: var(--yellow);
+    padding-inline: calc(1.5 * var(--p));
+    font: calc(6.75 * var(--v3-type))/1 var(--font);
+    letter-spacing: 0;
+    margin-inline-start: auto;
+  }
+  #hud #ingame #goals #objective .bar i:not(.on) { background: var(--slate); }
   #hud #ingame #goals #objective .t {
-    font: calc(6 * var(--v3-type))/1.15 var(--font);
+    font: calc(7.75 * var(--v3-type))/1.05 var(--font);
+    text-wrap: balance;
     color: var(--white);
     text-shadow: none;
   }
   #hud #ingame #goals #objective .s {
-    font: calc(5.5 * var(--v3-type))/1.2 var(--font);
+    font: calc(6.25 * var(--v3-type))/1.12 var(--font);
     color: var(--mist);
     text-shadow: none;
   }
-  html[lang=ar] #hud #ingame #goals #objective .h {
-    flex-wrap: wrap;
-    font-size: calc(4 * var(--v3-type));
+  html[lang=ar] #hud #ingame #goals #objective :is(.h, .h > span:last-child, .s, .challenge, .done) {
+    font-size: calc(5 * var(--v3-type));
+    line-height: 1.55;
     letter-spacing: 0;
   }
   html[lang=ar] #hud #ingame #goals #objective .t {
     font-size: calc(5.5 * var(--v3-type));
     line-height: 1.45;
+  }
+  #hud #ingame #goals #wevent :is(.h, .tag) {
+    font-size: calc(4.75 * var(--v3-type));
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
+  }
+  #hud #ingame #goals #wevent .row {
+    font-size: calc(6 * var(--v3-type));
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
   }
   #hud #ingame #goals #spice > div {
     --bg: var(--v3-scrim);
@@ -469,7 +541,7 @@ export const V3_HUD_CSS = `
     text-shadow: none;
   }
   #hud #ingame #goals[data-v3-quiet="1"]:not([data-hf-open]) :is(#objective, #spice > .challenge):not([data-hf-hot]) {
-    opacity: 0.9;
+    opacity: 0.97;
   }
   #hud #ingame #goals[data-v3-quiet="1"]:not([data-hf-open]) #objective:not([data-hf-hot]) .s,
   #hud #ingame #goals[data-v3-quiet="1"]:not([data-hf-open]) #spice > .challenge:not([data-hf-hot]) > i {
@@ -481,11 +553,12 @@ export const V3_HUD_CSS = `
   /* The tank paints only its content box. Reserve a separate footer below
      it, so the ten fill steps cover exactly the visible tank, including 10%. */
   #hud #ingame > #meters {
+    z-index: 1;
     bottom: calc(6 * var(--p));
     gap: calc(4.5 * var(--p));
   }
   #hud #ingame #meters .pip {
-    --footer: calc(7.5 * var(--v3-type));
+    --footer: calc(8 * var(--v3-type));
     flex: none;
     min-width: calc(24 * var(--v3-type));
     width: max-content;
@@ -504,14 +577,14 @@ export const V3_HUD_CSS = `
   }
   #hud #ingame #meters .pip kbd.prompt .kc {
     padding: calc(0.5 * var(--p)) calc(1.5 * var(--p)) var(--p);
-    font: calc(4.25 * var(--v3-type))/1.1 var(--label);
+    font: calc(4.75 * var(--v3-type))/1.1 var(--label);
   }
   #hud #ingame #meters .pip > span {
     z-index: 2;
     flex: none;
     margin: 0 0 calc(-1 * var(--footer));
     padding-inline: var(--p);
-    font: calc(5.5 * var(--v3-type))/var(--footer) var(--font);
+    font: calc(6.5 * var(--v3-type))/var(--footer) var(--font);
     letter-spacing: 0;
     color: var(--white);
     text-align: center;
@@ -578,7 +651,7 @@ export const V3_HUD_CSS = `
     opacity: 0.84;
   }
 
-  /* Compact Tactical Minimap: smaller footprint, dims when empty in solo play */
+  /* Only shown while there are other markers. */
   #hud #ingame > #minimap:not([hidden]) {
     right: var(--v3-edge);
     left: auto;
@@ -654,8 +727,34 @@ export const V3_HUD_CSS = `
   }
 }
 
+/* At 720p a level digit in the display face is just a thin stroke.
+   Give it the same readable body face as the objective counter. */
+@media (min-width: 901px) and (min-height: 501px) and (max-height: 820px) {
+  #hud #ingame > #loadout .slot i,
+  #hud #ingame > #mods .mod i {
+    font: normal calc(6.75 * var(--v3-type))/1 var(--font);
+    min-width: calc(5 * var(--p));
+    text-align: center;
+  }
+  #hud #ingame #goals #wevent { --bg: var(--v3-scrim); }
+  #hud #ingame #goals #wevent .bar i:not(.on) { background: var(--slate); }
+  #hud #ingame #goals #wevent :is(.h, .tag) {
+    font-size: calc(5.25 * var(--v3-type));
+    letter-spacing: 0;
+  }
+  #hud #ingame #goals #wevent .row,
+  #hud #ingame #objective > :is(.challenge, .done) {
+    font-size: calc(6.75 * var(--v3-type));
+  }
+  html[lang=ar] #hud #ingame #goals #wevent :is(.row, .h, .tag) {
+    font-size: calc(5 * var(--v3-type));
+    line-height: 1.55;
+  }
+}
+
 /* Playable-title hint chip: ink-backed so it reads crisply over grass */
 #hud #cine .cn-tp {
+  bottom: calc(10 * var(--p));
   width: fit-content;
   max-width: calc(100vw - 8 * var(--p));
   padding: var(--p) calc(3.5 * var(--p));
@@ -822,8 +921,9 @@ body:not(.retro-look) #hud #scr-title::before {
   font-size: calc(14 * var(--v3-type));
 }
 #hud #scr-title.menu-home .menu-play small {
-  font-size: calc(4.8 * var(--v3-type));
-  color: var(--white);
+  font-size: calc(6 * var(--v3-type));
+  color: var(--ink);
+  text-shadow: none;
 }
 [lang=ar] #hud #scr-title.menu-home .menu-play b {
   font-size: calc(10 * var(--v3-type));
@@ -832,35 +932,35 @@ body:not(.retro-look) #hud #scr-title::before {
   font-size: calc(7 * var(--v3-type));
 }
 
-/* Title Collector Key Art Plaque */
+/* Full-bleed in-engine opening shot. The playable demo takes over on
+   input or after a few seconds of idle play. Its hint lives beside the menu. */
 #hud #scr-title.menu-home .v3-title-art {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
   margin: 0;
-  --bg: var(--ink);
-  --hi: var(--yellow);
-  --lo: var(--orange);
-  --ring: var(--ink);
-  padding: calc(2.5 * var(--p));
+  padding: 0;
+  zoom: 1;
   pointer-events: none;
-  animation: v3-art-in 0.3s steps(4) both;
+  background: none;
+  box-shadow: none;
 }
-#hud #scr-title.menu-home .v3-title-art .v3-art-frame {
-  background: var(--night);
-  box-shadow: 0 0 0 var(--p) var(--ink);
-  overflow: hidden;
-  line-height: 0;
-}
+#hud #scr-title.menu-home .v3-art-frame,
 #hud #scr-title.menu-home .v3-title-art img {
   display: block;
   width: 100%;
-  height: auto;
-  aspect-ratio: 4 / 3;
+  height: 100%;
   object-fit: cover;
+  object-position: 65% 50%;
 }
-@keyframes v3-art-in {
-  from { transform: translateY(calc(4 * var(--p))); opacity: 0; }
+[dir=rtl] #hud #scr-title.menu-home .v3-title-art { transform: scaleX(-1); }
+#hud:has(> #cine .cn-tp:not([hidden])) #scr-title.menu-home .v3-title-art {
+  animation: v3-reveal-demo 0.6s steps(10) 7s forwards;
 }
-.reduce-flash #hud #scr-title.menu-home .v3-title-art { animation: none; }
-@media (prefers-reduced-motion: reduce) { #hud #scr-title.menu-home .v3-title-art { animation: none; } }
+#hud:has(> #cine .cn-tp.on:not([hidden])) #scr-title.menu-home .v3-title-art { visibility: hidden; }
+@keyframes v3-reveal-demo {
+  to { opacity: 0; visibility: hidden; }
+}
 
 /* Title Footer & Credits: solid dark-ink strips so copy never fades into bright grass */
 #hud #scr-title.menu-home .menu-footer {
@@ -877,15 +977,23 @@ body:not(.retro-look) #hud #scr-title::before {
   font-size: calc(4.6 * var(--v3-type));
 }
 #hud #scr-title.menu-home > .credits {
+  position: absolute;
+  left: auto;
+  inset-inline-start: calc(5 * var(--p));
+  bottom: calc(3 * var(--p));
   width: fit-content;
-  max-width: 72%;
-  padding: calc(1.5 * var(--p)) calc(3 * var(--p));
-  background: var(--ink);
+  max-width: 85%;
+  zoom: 1;
+  padding: calc(0.5 * var(--p)) calc(2 * var(--p));
+  background: color-mix(in srgb, var(--ink) 88%, transparent);
   color: var(--mist);
   opacity: 1;
-  font-size: calc(3.5 * var(--v3-type));
+  font: min(1.3vw, calc(5 * var(--p)))/1.2 var(--font);
+  text-shadow: none;
+}
+[lang=ar] #hud #scr-title.menu-home > .credits {
+  font-size: min(0.92vw, calc(4 * var(--p)));
   line-height: 1.5;
-  box-shadow: 0 0 0 var(--p) var(--night);
 }
 #hud #scr-title.menu-home > .version {
   width: fit-content;
@@ -901,15 +1009,15 @@ body:not(.retro-look) #hud #scr-title::before {
   left: calc(5 * var(--p));
 }
 
-/* Desktop Title Grid: Left Command Wing | Open Live 3D Center | Right Key Art Wing */
+/* Reserve the open side for the hero. */
 @media (min-width: 1000px) and (min-height: 600px) {
   #hud #scr-title.menu-home:not([hidden]) {
     display: grid;
-    grid-template-columns: minmax(0, calc(114 * var(--p))) 1fr minmax(0, clamp(calc(85 * var(--p)), 30vw, calc(125 * var(--p))));
-    grid-template-rows: auto auto auto auto;
+    grid-template-columns: minmax(0, calc(114 * var(--p))) 1fr;
+    grid-template-rows: auto auto auto;
     align-content: center;
     align-items: center;
-    row-gap: calc(5 * var(--p));
+    row-gap: calc(7 * var(--p));
     column-gap: calc(6 * var(--p));
     padding: calc(7 * var(--p)) clamp(calc(8 * var(--p)), 5vw, calc(24 * var(--p)));
   }
@@ -927,32 +1035,19 @@ body:not(.retro-look) #hud #scr-title::before {
     width: 100%;
     align-self: start;
   }
-  #hud #scr-title.menu-home .v3-title-art {
-    grid-column: 3;
-    grid-row: 1 / 4;
-    width: 100%;
-    justify-self: end;
-    align-self: center;
-  }
   #hud #scr-title.menu-home .menu-footer {
     grid-column: 1 / 3;
     grid-row: 3;
     justify-self: start;
   }
-  #hud #scr-title.menu-home > .credits {
-    grid-column: 1 / 3;
-    grid-row: 4;
-    justify-self: start;
-    max-width: 100%;
-  }
 }
 @media (min-width: 1000px) and (max-height: 820px) {
   #hud #scr-title.menu-home:not([hidden]) {
-    row-gap: calc(3.5 * var(--p));
+    row-gap: calc(6 * var(--p));
     padding-block: calc(4 * var(--p));
   }
   #hud #scr-title.menu-home .logo {
-    font-size: calc(24 * var(--v3-type));
+    font-size: calc(25.5 * var(--v3-type));
   }
   #hud #scr-title.menu-home .tagline {
     margin-top: calc(3 * var(--p));
@@ -961,16 +1056,15 @@ body:not(.retro-look) #hud #scr-title::before {
     padding: calc(3 * var(--p));
   }
   #hud #scr-title.menu-home .menu-primary > .menu {
-    gap: calc(2.5 * var(--p));
+    gap: calc(3.5 * var(--p));
   }
   #hud #scr-title.menu-home .menu-primary > .menu > button.menu-play {
     min-height: calc(17 * var(--p));
   }
 }
 @media (max-width: 999px), (max-height: 599px) {
-  #hud #scr-title.menu-home .v3-title-art {
-    display: none;
-  }
+  #hud #scr-title.menu-home .menu-home-body { display: contents; }
+  #hud #scr-title.menu-home .menu-primary { width: min(100%, calc(105 * var(--p))); }
 }
 
 /* ---- Play Hub (#scr-play): Hero Key Art Card + Mode Key Art Showcase ---- */
@@ -1294,6 +1388,32 @@ body:not(.retro-look) #hud #scr-title::before {
 }
 #hud #scr-levelup .card.land :is(.name, .desc) { animation: none; }
 #hud #scr-levelup .card .name { overflow-wrap: anywhere; }
+@media (min-width: 760px) {
+  #hud #scr-levelup .card .cnums .cn {
+    font: calc(7 * var(--v3-type))/1.08 var(--font);
+    column-gap: var(--p);
+  }
+  #hud #scr-levelup .card .cnums .cn i {
+    font: calc(5.75 * var(--v3-type))/1.1 var(--font);
+    letter-spacing: 0;
+    text-align: start;
+    overflow-wrap: anywhere;
+    color: var(--cyan);
+  }
+  #hud #scr-levelup .card :is(.tag-chip, .offer-context, .offer-context .set-chip, .offer-context .armour-hint) {
+    font: calc(5.75 * var(--v3-type))/1.18 var(--font);
+    letter-spacing: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
+  #hud #scr-levelup .card .offer-context.recipe { padding-block: var(--p); }
+  #hud #scr-levelup .card .chips { gap: calc(1.5 * var(--p)); }
+  [lang=ar] #hud #scr-levelup .card :is(.tag-chip, .offer-context, .offer-context .set-chip, .offer-context .armour-hint, .cnums .cn i) {
+    font-size: calc(5 * var(--v3-type));
+    line-height: 1.5;
+  }
+}
 @media (min-width: 901px) {
   #hud #scr-levelup > * { zoom: min(var(--ui), 1.1); }
   /* These side panels use viewport coordinates. Keep the gutters stable
@@ -1375,6 +1495,7 @@ body:not(.retro-look) #hud #scr-title::before {
   #hud #scr-levelup .cards {
     gap: calc(7 * var(--p));
   }
+  #hud #scr-levelup button.card { gap: calc(1.75 * var(--p)); }
   #hud #scr-levelup .card > .desc {
     font-size: calc(5.4 * var(--v3-type));
     -webkit-line-clamp: 4;

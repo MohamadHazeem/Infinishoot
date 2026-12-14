@@ -4,7 +4,7 @@ export const themes: Record<string, readonly [string, string, string, string]> =
   meadow: ['#735044', '#dbac6f', '#fff0bb', '#7bc443'],
   dunes: ['#ac5037', '#ef9654', '#ffda8a', '#1db4b0'],
   peaks: ['#354775', '#6595bf', '#e9ffff', '#79eaff'],
-  magma: ['#37243c', '#664356', '#efa04a', '#ff5025'],
+  magma: ['#604057', '#a4584c', '#efa04a', '#ff5025'],
   neon: ['#241c54', '#50498c', '#ff72b3', '#56faff'],
   factory: ['#3157ac', '#ed4647', '#ffce46', '#36dab1'],
   sky: ['#344775', '#9e5339', '#ffe19a', '#30bfdf'],
@@ -229,7 +229,7 @@ function basalt(m: Model, h: number) {
       z = i ? Math.sin(a) * 0.51 : 0;
     const r = i ? 0.35 : 0.52,
       lean = -x * 0.36;
-    m.part('taper', '#3b2848', x, k * 0.33, z, r, k * 0.77, r, lean, 0, a);
+    m.part('taper', '#754157', x, k * 0.33, z, r, k * 0.77, r, lean, 0, a);
     m.part(
       'taper',
       '#ff5729',
@@ -246,7 +246,7 @@ function basalt(m: Model, h: number) {
     );
     m.part(
       'peak',
-      '#69405d',
+      '#b65846',
       x - lean * k * 0.52,
       k * 0.84,
       z,

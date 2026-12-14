@@ -18,7 +18,7 @@ import { retroGlobals } from './retroMaterial';
 export const outlineTuning = {
   /** Line width in internal pixels at 270p (scaled with the resolution). */
   px: 0.55,
-  elitePx: 0.95,
+  elitePx: 1.12,
   color: new THREE.Color('#1a1c2c'),
   eliteColor: new THREE.Color('#ffcd75'),
   /** Instance scale from which an enemy counts as an elite (elites are 1.6x). */
@@ -69,7 +69,9 @@ void main() {
       // Elites are drawn 1.6x bigger: outline them thicker, in the colour they glow.
       if (length(instanceMatrix[0].xyz) >= uEliteScale) {
         px = uElitePx;
-        vCol = instanceFlash.a > 0.05 ? min(instanceFlash.rgb * 1.15, vec3(1.0)) : uEliteColor;
+        vCol = instanceFlash.a > 0.05 ? mix(uEliteColor, instanceFlash.rgb, 0.45) : uEliteColor;
+      } else if (dot(instanceMatrix[0].xyz, instanceMatrix[0].xyz) < 0.90) {
+        px *= 0.76;
       }
     #endif
   #endif

@@ -1,4 +1,4 @@
-import { localizeHtml } from '../i18n';
+import { getLanguage, localizeHtml } from '../i18n';
 import { prompt } from './prompts';
 import { iconHtml } from './pixelIcons';
 
@@ -56,7 +56,7 @@ const CSS = `
 .reduce-flash #gp-power .row.low .bar i.on, .reduce-flash #gp-power .row.full { animation: none; }
 #gp-cash {
   right: calc(6 * var(--p));
-  top: calc(54 * var(--p));
+  top: calc(36 * var(--p) + 13 * var(--v3-type));
   width: min(calc(74 * var(--p)), 25%);
   padding: calc(2 * var(--p)) calc(3 * var(--p));
   text-shadow: none;
@@ -66,12 +66,23 @@ const CSS = `
 #gp-cash .h { font: calc(4 * var(--v3-type))/1.2 var(--label); color: var(--yellow); margin-bottom: var(--p); }
 #gp-cash .t { font: calc(6 * var(--v3-type))/1.2 var(--font); color: var(--mist); }
 #gp-cash .t.ok { color: var(--white); }
-#gp-cash .t .cur { width: calc(5 * var(--p)); display: inline-block; color: var(--yellow); }
-#gp-cash .t.sel .cur { animation: flash 0.6s steps(1) infinite; }
+#gp-cash .t .cur { width: calc(7 * var(--p)); display: inline-block; color: var(--yellow); }
+#gp-cash .t.sel {
+  font-size: calc(7.25 * var(--v3-type));
+  padding-block: var(--p);
+  border-block-end: var(--p) solid var(--night);
+}
+#gp-cash .t.sel.ok { color: var(--cyan); }
 #gp-cash .t .cost, #gp-cash .kc { font: calc(4.25 * var(--v3-type))/1.2 var(--label); }
-#gp-cash .f { margin-top: var(--p); font: calc(5 * var(--v3-type))/1.15 var(--font); color: var(--white); display: flex; align-items: center; gap: calc(2 * var(--p)); }
+#gp-cash .f { margin-top: var(--p); font: calc(5.25 * var(--v3-type))/1.15 var(--font); color: var(--mist); display: flex; align-items: center; gap: calc(2 * var(--p)); }
 #gp-cash.ready { --hi: var(--yellow); }
-.reduce-flash #gp-cash .t.sel .cur { animation: none; }
+@media (min-width: 901px) and (min-height: 501px) {
+  #gp-cash { width: min(calc(82 * var(--p)), 27%); overflow-wrap: anywhere; }
+  #gp-cash .h, #gp-cash .t .cost, #gp-cash .kc { font-size: calc(4.75 * var(--v3-type)); }
+  #gp-cash .f { font-size: calc(6 * var(--v3-type)); }
+  [lang=ar] #gp-cash :is(.h, .f, .t) { line-height: 1.5; }
+}
+
 #gp-comeback {
   position: absolute;
   left: 50%;
@@ -122,7 +133,10 @@ class GameplayHud {
   private cash: HTMLElement | null = null;
   private cb: HTMLElement | null = null;
   private lastPower = '';
-  private lastCash = '';
+  private cashIndex = -1;
+  private cashCost = 0;
+  private cashReady = false;
+  private cashLang = '';
   private lastCb = '';
 
   private mount(): boolean {
@@ -194,18 +208,22 @@ class GameplayHud {
   private updateCash(s: GpHudState): void {
     const el = this.cash!;
     const visible = s.show && s.combo >= s.minCost;
-    const key = visible ? `${s.combo >= s.tiers[s.sel]?.cost}|${s.sel}|${s.afford.join()}|${s.tiers.map((t) => t.cost).join()}` : '';
-    if (key === this.lastCash) return;
-    this.lastCash = key;
-    if (!visible) {
-      el.hidden = true;
+    const tier = s.tiers[s.sel];
+    if (!visible || !tier) {
+      if (this.cashIndex !== -1) el.hidden = true;
+      this.cashIndex = -1;
       return;
     }
-    const rows = s.tiers
-      .map((t, i) => `<div class="t ${s.afford[i] ? 'ok' : ''} ${i === s.sel ? 'sel' : ''}" style="--c:${t.color}"><span><span class="cur">${i === s.sel ? '▶' : ''}</span>${t.name}</span><span class="cost">${t.cost}</span></div>`)
-      .join('');
-    el.className = s.afford[s.sel] ? 'ready' : '';
-    el.innerHTML = localizeHtml(`<div class="h"><span>CASH IN COMBO</span>${prompt('cash')}</div>${rows}<div class="f">${prompt('cashpick')} SWITCH · RESETS COMBO</div>`);
+    const ready = s.afford[s.sel], lang = getLanguage();
+    if (this.cashIndex === s.sel && this.cashCost === tier.cost &&
+        this.cashReady === ready && this.cashLang === lang) return;
+    this.cashIndex = s.sel;
+    this.cashCost = tier.cost;
+    this.cashReady = ready;
+    this.cashLang = lang;
+    const row = `<div class="t sel ${ready ? 'ok' : ''}"><span><span class="cur">▶</span>${tier.name}</span><span class="cost">${tier.cost}</span></div>`;
+    el.className = ready ? 'ready' : '';
+    el.innerHTML = localizeHtml(`<div class="h"><span>CASH IN COMBO</span>${prompt('cash')}</div>${row}<div class="f">${prompt('cashpick')} SWITCH · RESETS COMBO</div>`);
     el.hidden = false;
   }
 }

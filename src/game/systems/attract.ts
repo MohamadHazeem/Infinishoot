@@ -23,7 +23,8 @@ import { loadoutOptions, type Loadout, type LoadoutSlot } from '../../data/loado
 import { biomeStagesUpTo } from '../../data/biomes';
 import { save, saveLock, unlockedLoadout, unlockedWeapons } from '../save';
 import { audioSettings } from '../../audio/sfx';
-import { titlePlayTick, type TitleInput } from '../titlePlay';
+import { heroMarkerTuning } from '../../render/rigOverlay';
+import { titlePlayState, titlePlayTick, type TitleInput } from '../titlePlay';
 
 export const attractTuning = {
   /** Run the demo behind the title at all. */
@@ -139,6 +140,36 @@ const LEAD = new THREE.Vector3();
 /** Camera offset on the title: while the demo plays, frame its hero to the right of the menu. */
 export function attractLead(g: Game): THREE.Vector3 {
   return attractRunning(g) ? LEAD.set(-attractTuning.frameX, 0, 0) : LEAD.set(0, 0, 0);
+}
+
+/** Compose only the idle demo. Keep CameraRig's normal follow state for instant takeover. */
+export function frameTitle(g: Game): void {
+  if (titlePlayState(g).controlled) return;
+  const cam = g.cam.camera;
+  const hero = g.playerPos;
+  const pitch = 0.6;
+  const distance = 12;
+  // NDC +0.36 puts the hero at 68% of any screen width, opposite the menu.
+  const side = document.documentElement.dir === 'rtl' ? -1 : 1;
+  const x = hero.x - side * 0.36 * distance / cam.projectionMatrix.elements[0];
+  const y = hero.y + 0.92;
+  cam.position.set(x, y + Math.sin(pitch) * distance, hero.z + Math.cos(pitch) * distance);
+  cam.lookAt(x, y, hero.z);
+  cam.userData.followPitch = pitch;
+  cam.userData.followDistance = distance;
+  cam.updateMatrixWorld();
+}
+
+/** The overlay takes its material visibility from the marker settings in updateLook.
+ * Keep the showroom free of dither without changing the player's preference. */
+export function titleLook(g: Game, dt: number): void {
+  const xray = heroMarkerTuning.xray;
+  heroMarkerTuning.xray = false;
+  try {
+    g.updateLook(dt);
+  } finally {
+    heroMarkerTuning.xray = xray;
+  }
 }
 
 /** Average simulation cost of a demo step so far (ms), for tests and the debug panel. */

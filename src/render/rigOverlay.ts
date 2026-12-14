@@ -2,6 +2,16 @@ import * as THREE from 'three';
 import { retroGlobals, createRetroMaterial, plainRigMaterial, type RetroMaterial } from './retroMaterial';
 import { outlineState, outlineTuning, outlineUniforms } from './outlines';
 import { makeTexture } from './textures';
+import type { Player } from '../game/player';
+
+/** Player.render hides the entire rig on alternate invulnerability beats.
+ * Substitute a cyan pulse in combat, before cinematic and mech overrides. */
+export function showBlinkingHero(player: Player, calm: boolean): void {
+  const rig = player.rig;
+  if (rig.root.visible || player.dead || player.invuln <= 0) return;
+  rig.root.visible = true;
+  if (!calm) for (const m of rig.materials) m.uniforms.uFlash.value.set(0.24, 0.84, 1, 0.24);
+}
 
 /**
  * Hero readability overlay (readability lane), one per hero rig:
@@ -18,8 +28,8 @@ import { makeTexture } from './textures';
  *  - Ground ring: an unlit pixel-art ring in the player colour with a dark
  *    border and a notch toward the aim, readable on every biome and at night.
  *
- * Draw order (opaque pass): scene (renderOrder 0) -> x-ray rim (49) -> x-ray
- * fill (50) -> hero parts (51) -> outline hull (52). 4 draws per hero in all. The x-ray must run after everything that can hide
+ * Draw order (opaque pass): scene (0) -> ring (48) -> x-ray rim (49) -> x-ray
+ * fill (50) -> hero parts (51) -> outline hull (52). The x-ray must run after everything that can hide
  * the hero and before the hero writes its own depth.
  */
 export const heroMarkerTuning = {
@@ -27,20 +37,20 @@ export const heroMarkerTuning = {
   xray: true,
   /** X-ray fill push and its dark rim push (internal pixels at 270p, like outlines). */
   xrayPx: 0,
-  xrayRimPx: 1.65,
+  xrayRimPx: 1.95,
   /** X-ray rim colour (drawn only where the hero is hidden). */
-  xrayRim: '#1a1c2c',
+  xrayRim: '#0b1025',
   /** How far (m, toward the camera) something must stand in front before the x-ray shows (no flicker on the ground). */
-  xrayBias: 0.25,
+  xrayBias: 0.16,
   /** Bright silhouette tone: player colour mixed toward white. */
-  xrayLight: 0.39,
+  xrayLight: 0.69,
   /** Dark silhouette tone: player colour scaled down. */
-  xrayDark: 0.31,
+  xrayDark: 0.52,
   ring: true,
   /** Ground ring radius (m). */
-  ringRadius: 1.08,
+  ringRadius: 1.24,
   /** 0..1 how much the ring ignores light (1 = always full colour, also at night). */
-  ringUnlit: 0.9,
+  ringUnlit: 1,
   /** Solo hero marker colour (co-op uses each player's colour). */
   soloColor: '#73eff7',
 };
@@ -124,20 +134,19 @@ void main() {
 const ringTexture = (() => {
   let tex: THREE.Texture | null = null;
   return () =>
-    (tex ??= makeTexture(32, (ctx, s) => {
+    (tex ??= makeTexture(128, (ctx, s) => {
       const img = ctx.createImageData(s, s);
       for (let y = 0; y < s; y++) {
         for (let x = 0; x < s; x++) {
-          const dx = x + 0.5 - s / 2;
-          const dy = y + 0.5 - s / 2;
+          const dx = (x + 0.5 - s / 2) * 32 / s;
+          const dy = (y + 0.5 - s / 2) * 32 / s;
           const d = Math.hypot(dx, dy);
           // Notch toward the aim: the hero faces +Z, which is the bottom of the canvas.
-          const notch = dy > 9 && Math.abs(dx) < 17 - dy && d < 16;
-          // Leave the back open for the chest/face and use a single strong arrow.
-          if (dy < -6 && Math.abs(dx) < 8) continue;
+          const notch = dy > 9.6 && Math.abs(dx) < (16 - dy) * 0.92;
+          // Continuous dark keyline, then the coloured inset and aim chevron.
           let v = -1; // -1 = empty
-          if ((d >= 11.2 && d < 12.9) || (notch && Math.abs(dx) < 15.5 - dy)) v = 255;
-          else if ((d >= 10.2 && d < 13.9) || notch) v = 34;
+          if ((d >= 10.65 && d < 12.55) || (notch && Math.abs(dx) < 15.5 - dy)) v = 255;
+          else if ((d >= 9.6 && d < 13.5) || notch) v = 22;
           const o = (y * s + x) * 4;
           img.data[o] = img.data[o + 1] = img.data[o + 2] = Math.max(0, v);
           img.data[o + 3] = v < 0 ? 0 : 255;
@@ -208,6 +217,26 @@ export function mergeRigParts(parts: { geometry: THREE.BufferGeometry; index: nu
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 const WHITE = new THREE.Color(1, 1, 1);
 
+// The older local safety marker is a nested pair of flat rings. It is
+// still needed without a rig (e.g. a replacement vehicle), but it must
+// respect the boots and should never paint a second ring over our marker.
+export function alignSafetyRing(root: THREE.Object3D, heroes: THREE.Object3D[]): void {
+  if (root.children.length !== 1 || !(root instanceof THREE.Mesh) ||
+      !(root.geometry instanceof THREE.RingGeometry)) return;
+  const border = root.children[0];
+  if (!(border instanceof THREE.Mesh) || !(border.geometry instanceof THREE.RingGeometry)) return;
+  // Match the marker to the last rendered pose (the player has already
+  // advanced when the next crowd pass runs).
+  for (const hero of heroes) {
+    const overlay = shadowRigs.get(hero);
+    const p = overlay?.markerPosition ?? hero.position;
+    if (p.x !== root.position.x || p.z !== root.position.z) continue;
+    root.material.depthTest = border.material.depthTest = true;
+    root.material.visible = border.material.visible = !overlay?.ring.visible;
+    return;
+  }
+}
+
 export const shadowRigs = new WeakMap<THREE.Object3D, RigOverlay>();
 
 export class RigOverlay {
@@ -219,6 +248,7 @@ export class RigOverlay {
   private xray: THREE.Mesh | null = null;
   private xrayRim: THREE.Mesh | null = null;
   readonly ring: THREE.Mesh;
+  readonly markerPosition = new THREE.Vector3();
   private ringMat: RetroMaterial;
   private hullMat: THREE.ShaderMaterial;
   private xrayMat: THREE.ShaderMaterial;
@@ -255,7 +285,7 @@ export class RigOverlay {
       vertexShader: vert,
       fragmentShader: hullFrag,
       side: THREE.BackSide,
-      uniforms: { ...shared, uPx: outlineUniforms.uOutlinePx, uBias: { value: 0 } },
+      uniforms: { ...shared, uPx: { value: 1 }, uBias: { value: 0 } },
     });
     this.xrayMat = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
@@ -271,6 +301,10 @@ export class RigOverlay {
     this.xrayRimMat.uniforms = { ...shared, uPx: { value: 2 }, uBias: this.xrayMat.uniforms.uBias, uLight: { value: new THREE.Color() }, uDark: { value: new THREE.Color() } };
     this.ringMat = createRetroMaterial({ map: ringTexture(), alphaTest: 0.5, unlit: heroMarkerTuning.ringUnlit });
     this.ring = new THREE.Mesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), this.ringMat);
+    // Opaque cutout after scenery and crowds. Leave their depth intact
+    // for both GreaterDepth passes and let the boots cover the rear arc.
+    this.ringMat.depthTest = this.ringMat.depthWrite = false;
+    this.ring.renderOrder = 48;
     this.ring.name = 'heroRing';
     this.ring.position.y = 0.03;
     this.ring.userData.rigOverlay = true;
@@ -363,9 +397,11 @@ export class RigOverlay {
     r.uLight.value.set(T.xrayRim);
     r.uDark.value.set(T.xrayRim);
     this.xrayMat.visible = this.xrayRimMat.visible = T.xray && this.detail;
+    this.hullMat.uniforms.uPx.value = outlineUniforms.uOutlinePx.value * 1.32;
     this.hullMat.visible = outlineState.on && this.detail;
     this.ringMat.uniforms.uColor.value.copy(c);
     this.ringMat.uniforms.uUnlit.value = T.ringUnlit;
+    this.markerPosition.copy(this.root.position);
     this.ring.visible = T.ring && ringVisible;
     this.ring.scale.setScalar(T.ringRadius); // the ring is a child of the rig root, so its notch turns with the aim
   }

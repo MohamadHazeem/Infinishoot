@@ -6,7 +6,8 @@ import { bakeContact } from '../render/geometry';
 import { createRetroMaterial } from '../render/retroMaterial';
 import { Model, Palette, PI } from './propsModel';
 import { themes, sides } from './propsKits';
-import { vault } from './propsLandmarks';
+import { renderQuality } from '../render/quality';
+import { forgeSettings, furnaceVault, vault } from './propsLandmarks';
 import { dressingOf } from './worldRender';
 import { mergeStatic } from '../render/mergeStatic';
 import { plaza } from './propsPlaza';
@@ -112,6 +113,8 @@ interface Dressing {
   square: ReturnType<typeof plaza>;
   hasSites: boolean;
   door?: THREE.Group;
+  forge?: THREE.Group;
+  furnace?: { floor: THREE.Group; lid: THREE.Group; batch: THREE.InstancedMesh; start: number; count: number };
   palette: Palette;
 }
 const dressed = new WeakMap<Arena, Dressing>();
@@ -222,6 +225,14 @@ export function dressProps(g: Game) {
     state.hasSites = true;
   }
   state.square.inlays.visible = !dressingOf(g);
+  if (id === 'magma' && wire?.xy.length) {
+    const detailed = renderQuality.level >= 2;
+    if (detailed && !state.forge) {
+      state.forge = forgeSettings(wire.xy).group(state.palette);
+      a.group.add(state.forge);
+    }
+    if (state.forge) state.forge.visible = detailed;
+  }
   const room = wire && g.biomeRules.room;
   if (room?.phase === 'sealed' && !state.door) {
     const batch = a.group.getObjectByName('Island terrain and vault');
@@ -234,6 +245,34 @@ export function dressProps(g: Game) {
         a.group.add(state.door);
       }
     }
+  }
+  // IslandField rewrites the batch on phase changes. Keep every terrain
+  // glyph before the chamber, including the site's interactive colour.
+  if (id === 'magma' && room?.kind === 'vault' && room.phase !== 'sealed') {
+    const detailed = renderQuality.level >= 2;
+    if (!state.furnace && detailed) {
+      const batch = a.group.getObjectByName('Island terrain and vault');
+      if (batch instanceof THREE.InstancedMesh) {
+        const start = sealedStart(batch, room.x, room.z);
+        if (start >= 0) {
+          const kit = furnaceVault();
+          const floor = kit.floor.group(state.palette, room.x, room.z);
+          const lid = kit.lid.group(state.palette, room.x, room.z - .47);
+          lid.position.y = .85;
+          a.group.add(floor, lid);
+          state.furnace = { floor, lid, batch, start, count: batch.count };
+        }
+      }
+    }
+    if (state.furnace) {
+      const { floor, lid, batch, count, start } = state.furnace;
+      floor.visible = lid.visible = detailed;
+      batch.count = detailed ? start : count;
+      const angle = room.phase === 'claimed' ? -1.42 : 0;
+      if (lid.rotation.x !== angle) lid.rotation.x = angle;
+    }
+  } else if (state.furnace) {
+    state.furnace.lid.visible = state.furnace.floor.visible = false;
   }
   if (state.door) state.door.visible = room?.phase === 'sealed';
   for (const cluster of state.square.plants) {

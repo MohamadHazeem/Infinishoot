@@ -41,7 +41,7 @@ import type { BenchView } from '../game/crafting';
 import { fuseStrip, fusionGuide } from './fusionUi';
 import { SKINS } from '../data/skins';
 import { PETS } from '../data/pets';
-import { DIFFICULTIES, DIFF_BY_ID, MODE_BY_ID, MODES, today, type ModeId } from '../data/modes';
+import { DIFFICULTIES, DIFF_BY_ID, MODE_BY_ID, MODES, dailyRotation, type ModeId } from '../data/modes';
 import { titleChip } from './coopTitle';
 import { dailyBest } from '../game/highscores';
 import { HEROES } from '../data/heroes';
@@ -980,6 +980,11 @@ export class Screens {
       }
     }
     this.titleMenu.show(name);
+    if (name === 'title') {
+      // TitleMenu refreshes the legacy illustration description when the locale changes.
+      const art = this.els.title.querySelector<HTMLImageElement>('.v3-title-art img');
+      if (art) art.alt = t('v3ui.titleScene');
+    }
     if (name !== 'none') polishMenuScreen(this.extra[name as ExtraScreen]?.el ?? this.els[name as Named]);
     if (name !== 'none' && name !== 'title') keepBackLast(this.extra[name as ExtraScreen]?.el ?? this.els[name as Named]); // uxpass
     if (name !== 'none') relocalizeDom(this.extra[name as ExtraScreen]?.el ?? this.els[name as Named], 'en');
@@ -1753,10 +1758,23 @@ export class Screens {
       return `<button data-nav data-act="diff" data-diff="${d.id}" class="diff ${on ? 'on' : ''} ${open ? '' : 'locked'}" ${daily ? 'disabled' : ''} title="${open ? d.desc : `Unlock: ${ach?.name ?? ''}`}">${open ? d.name.toUpperCase() : '🔒 ' + d.name.toUpperCase()}</button>`;
     }).join(''));
     const diff = DIFFICULTIES.find((d) => d.id === settings.difficulty && !d.coopOnly) ?? DIFF_BY_ID.normal;
-    const best = dailyBest(today());
-    el.querySelector('.mode-note')!.textContent = localize(daily
-      ? `TODAY'S SEED (${today()}). ${best ? `YOUR BEST TODAY: ${fmtScore(best)}` : 'NO RUN YET TODAY'}`
-      : diff.desc.toUpperCase());
+    const note = el.querySelector('.mode-note')!;
+    if (mode.id === 'daily') {
+      const label = document.createTextNode('');
+      note.replaceChildren(label);
+      const refreshDaily = () => {
+        if (this.current !== 'modes' || !label.isConnected) return;
+        const now = Date.now();
+        const { day, showDate, remaining } = dailyRotation(now);
+        const best = dailyBest(day);
+        label.data = t('daily.reset', {
+          date: showDate ? day : '', time: remaining,
+          result: best ? t('text.your_best_today_ee925f', { 0: fmtScore(best) }) : t('text.no_run_yet_today_c5e6b0'),
+        }).trim();
+        window.setTimeout(refreshDaily, 60000 - now % 60000);
+      };
+      refreshDaily();
+    } else note.textContent = localize(diff.desc.toUpperCase());
     if (mode.id === 'weekly') el.querySelector('.mode-note')!.textContent = localize(`${weeklyChallenge().week}: ${weeklyChallenge().rules.map(r => r.name).join(' + ')} · FIXED ROOKIE KIT`);
     renderSquadOptions(el, () => {
       this.onSquadRoles?.(el, () => this.renderModes());

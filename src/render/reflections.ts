@@ -94,16 +94,16 @@ void main() {
     float r = length(q) * 2.0;
     float lim = 0.78 + 0.12 * sin(ang * 3.0 + vWorld.x) + 0.08 * sin(ang * 5.0 - vWorld.z);
     if (r > lim) discard;
-    edge = smoothstep(lim, lim - 0.25, r);
+    edge = 1.0 - smoothstep(lim - 0.25, lim, r);
   #endif
   #ifdef POND
-    edge = smoothstep(0.5, 0.36, length(vUv - 0.5));
+    edge = 1.0 - smoothstep(0.36, 0.5, length(vUv - 0.5));
   #endif
   // Ripples move the mirror point (the reflection wobbles and breaks up).
   vec2 w = vWorld.xz;
   float t = uTime * uRipple.y;
   vec2 wob = vec2(sin(w.y * 2.3 + t * 1.7) + 0.5 * sin(w.x * 4.1 - t * 2.3), cos(w.x * 2.1 - t * 1.3) + 0.5 * cos(w.y * 3.7 + t * 2.9)) * uRipple.x;
-  vec2 p = floor((w + wob) * 6.0) / 6.0; // pixel steps
+  vec2 p = w + wob;
   vec3 C = cameraPosition;
   vec3 glints = vec3(0.0);
   for (int i = 0; i < MAX_LIGHTS; i++) {

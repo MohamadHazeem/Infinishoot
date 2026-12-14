@@ -24,7 +24,7 @@ export const postSettings = {
   retro: false,
   tiltShift: true,
   exposure: 1.32,
-  ambientOcclusion: 0.78,
+  ambientOcclusion: 0.98,
   colorBits: 8,
   dither: 0,
   saturation: 1.02,
@@ -336,7 +336,8 @@ export class RetroRenderer {
         this.idle.push(o);
       }
     }
-    this.keyLight.apply();
+    const follow = pc.userData.followPitch && Math.abs(pc.rotation.x + pc.userData.followPitch) < .001;
+    this.keyLight.apply(follow ? pc.userData.fogOffset : 0);
     try {
       this.gl.render(scene, camera);
     } finally {
@@ -349,7 +350,7 @@ export class RetroRenderer {
       this.idle.length = 0;
     }
     if (glowMode === 2 || u.uAO.value > 0) {
-      this.brightMat.uniforms.uRadius.value = 0.14 * this.height.value * camera.projectionMatrix.elements[5];
+      this.brightMat.uniforms.uRadius.value = 0.116 * this.height.value * camera.projectionMatrix.elements[5];
       this.brightMat.uniforms.uThreshold.value = postfxTuning.bloomThreshold;
       this.brightMat.uniforms.uKnee.value = postfxTuning.bloomKnee;
       if (!('renderSun' in this.gl)) this.blurLight();

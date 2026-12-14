@@ -21,7 +21,7 @@ export interface SkinDef {
 }
 
 export const SKINS: SkinDef[] = [
-  { id: 'classic', name: 'Classic', armor: '#2f7bff', accent: '#ffd23f', suit: '#2b2f4a', hair: '#5a3a22', gem: '#ff3d5a', iris: '#2a9d4b' },
+  { id: 'classic', name: 'Classic', armor: '#ff712e', accent: '#fff1c9', suit: '#332744', hair: '#55283b', gem: '#41f5d2', iris: '#813db4' },
   { id: 'crimson', name: 'Crimson', unlock: 'first_steps', armor: '#e8364f', accent: '#f4f4f4', suit: '#29213a', hair: '#1a1c2c', gem: '#ffd23f', iris: '#b13e53' },
   { id: 'forest', name: 'Forest Ranger', unlock: 'boss_slayer', armor: '#38b764', accent: '#a7f070', suit: '#3b2a1e', hair: '#a86a3c', gem: '#ffcd75', iris: '#257179' },
   { id: 'gold', name: 'Gold Rush', unlock: 'elite_hunter', armor: '#ffb627', accent: '#fff4c9', suit: '#5d275d', hair: '#ef7d57', gem: '#41a6f6', iris: '#b5651d' },

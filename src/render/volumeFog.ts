@@ -21,13 +21,13 @@ export const volumeFogTuning = {
   width: 70,
   depth: 56,
   /** Base density per layer, colour, drift. */
-  density: 0.087,
+  density: 0.042,
   color: new THREE.Color('#29366f'),
   drift: 0.6,
   /** In-scattering: how strongly lights glow in the mist, and how far (x the light radius). */
-  scatter: 0.22,
+  scatter: 0.14,
   /** The mist parts around the local hero (m), so it never hides you. */
-  clear: 2.8,
+  clear: 4.2,
   reach: 1.1,
 };
 

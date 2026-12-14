@@ -1,3 +1,4 @@
+import { fixture, type FixtureTimers } from './fixture';
 import { openRankedSeason } from '../ui/rankedSeasons';
 import { stations, stationIndex } from '../data/asymRoles';
 import { heightLink } from '../world/heightPlay';
@@ -176,6 +177,11 @@ import { fuzzMonkey } from './fuzzLinks';
  */
 export function applyTestLink(game: Game, search = location.search): boolean {
   const q = new URLSearchParams(search);
+  return fixture(game, q, setupLink);
+}
+
+function setupLink(game: Game, q: URLSearchParams, timers: FixtureTimers): boolean {
+  const { setInterval, setTimeout } = timers;
   biome3Force.move = q.get('biome3move') ?? '';
   if (!q.has('test')) return false;
   game.beatCombat.forceMaestro = q.has('maestro');
@@ -314,7 +320,7 @@ export function applyTestLink(game: Game, search = location.search): boolean {
   if (q.has('echoboss')) game.echoes.preview('echo');
   if (q.has('timeisland')) game.echoes.preview('clock');
   routeLinks(game, q);
-  animLinks(game, q);
+  animLinks(game, q, timers);
   hudLinks(game, q);
   contentLinks(game, q);
   weapons3Links(game, q);
@@ -567,7 +573,8 @@ function nearToy(game: Game, kind: string): void {
 }
 
 /** Test-link options for checking animation and the camera (see the header). */
-function animLinks(game: Game, q: URLSearchParams): void {
+function animLinks(game: Game, q: URLSearchParams, timers: FixtureTimers): void {
+  const { setInterval, setTimeout, now } = timers;
   const vec = (k: string) => (q.get(k) ?? '').split(',').map(Number) as [number, number];
   const v = game.input.virtual;
   if (q.get('move')) {
@@ -584,9 +591,9 @@ function animLinks(game: Game, q: URLSearchParams): void {
   }
   if (q.has('circle')) {
     v.active = true;
-    const t0 = performance.now();
+    const t0 = now();
     setInterval(() => {
-      const a = (performance.now() - t0) / 900;
+      const a = (now() - t0) / 900;
       v.move.x = Math.cos(a);
       v.move.y = Math.sin(a);
     }, 16);

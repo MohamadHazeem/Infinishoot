@@ -59,7 +59,8 @@ export function playThreat(k: SynthKit, id: ThreatId): void {
     case 'leap':
       // Spring wind-up: a rising rubbery boing.
       k.tone('triangle', 160, 520, 0.3, 0.12);
-      k.tone('square', 320, 1040, 0.3, 0.03);
+      // The short upper bounce crests just after the take-off thud.
+      k.swell('triangle', 620, 1620, 0.27, 0.072, 0.056);
       break;
     case 'elite':
       // Brassy two-tone horn.
