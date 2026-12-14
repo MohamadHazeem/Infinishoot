@@ -90,7 +90,7 @@ export function landmark(id: string) {
       for (let k = 0; k < 3; k++)
         m.part(
           'taper',
-          k === 1 ? mid : base,
+          k === 2 ? '#d36d3d' : k === 1 ? mid : base,
           0,
           0.42 + k * 0.62,
           0,

@@ -11,7 +11,7 @@ skyTuning.hazeDay = skyTuning.hazeSunset = skyTuning.hazeNight = 0;
 let current: BiomeDef | null = null;
 let dayK = 0;
 export const daylight = { dusk: 0 };
-const SUN_DAY = new THREE.Vector3(0.74, 0.78, -0.28).normalize();
+const SUN_DAY = new THREE.Vector3(0.87, 0.71, -0.24).normalize();
 const SUN_DUSK = new THREE.Vector3(0.85, 0.48, -0.32).normalize();
 const tmp2 = new THREE.Color();
 const weights = { gold: 0, dusk: 0 };
@@ -32,7 +32,7 @@ export const nightTuning = {
   fog: new THREE.Color('#435697'),
   /** How much of the biome's own day colours mixes into the night. */
   biomeTint: 0.16,
-  moonDir: new THREE.Vector3(-0.72, 0.76, -0.27).normalize(),
+  moonDir: new THREE.Vector3(-0.84, 0.70, -0.23).normalize(),
 };
 
 /**
@@ -56,11 +56,11 @@ export const BIOME_GRADES: Record<string, Grade> = {
   ruins: { lift: [0.002, 0.025, 0.047], gamma: [0.96, 1.035, 1.01], gain: [0.98, 1.04, 1.01], saturation: 1.10 },
   meadow: { lift: [0.007, 0.014, 0.043], gamma: [1.025, 1.015, 0.975], gain: [1.04, 1.025, 0.975], saturation: 1.075 },
   dunes: { lift: [0.026, 0.006, 0.06], gamma: [1.025, 0.99, 0.935], gain: [1.045, 1, 0.95], saturation: 1.065 },
-  peaks: { lift: [0.008, 0.024, 0.052], gamma: [0.945, 1, 1.04], gain: [0.965, 1.02, 1.035], saturation: 1.085 },
-  magma: { lift: [0.018, 0.012, 0.046], gamma: [1.01, 0.995, 1.04], gain: [1.04, 1.015, 0.96], saturation: 1.075 },
+  peaks: { lift: [0.01, 0.024, 0.054], gamma: [0.98, 1.01, 1.02], gain: [0.935, 0.957, 0.99], saturation: 1.045 },
+  magma: { lift: [0.014, 0.014, 0.049], gamma: [0.99, 1.015, 1.04], gain: [0.99, 0.987, 0.979], saturation: 1.055 },
   factory: { lift: [0.018, 0.011, 0.038], gamma: [1.025, 1.005, 0.955], gain: [1.04, 1.035, 0.985], saturation: 1.11 },
-  neon: { lift: [0.02, 0.006, 0.053], gamma: [1.045, 0.99, 1.045], gain: [1.035, 1.005, 1.05], saturation: 1.13 },
-  sky: { lift: [0.004, 0.021, 0.048], gamma: [0.97, 1.02, 1.025], gain: [1.035, 1.02, 1.005], saturation: 1.12 },
+  neon: { lift: [0.012, 0.019, 0.041], gamma: [1.0, 1.015, 1.01], gain: [1.035, 1.018, 1.025], saturation: 1.09 },
+  sky: { lift: [0.009, 0.022, 0.048], gamma: [0.985, 1.02, 1.035], gain: [1.015, 1.01, 1.008], saturation: 1.075 },
 };
 const DEFAULT_EYES = new THREE.Color('#fff2a8');
 export const NIGHT_GRADE: Grade = { lift: [0.0, 0.012, 0.045], gamma: [1, 1, 1.03], gain: [1.0, 1.0, 1.06], saturation: 1.08 };

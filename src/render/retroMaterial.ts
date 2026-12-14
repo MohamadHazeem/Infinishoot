@@ -36,9 +36,9 @@ export const retroGlobals = {
   uMagma: { value: 0 },
   uEyeColor: { value: new THREE.Color('#fff2a8') },
   /** Night readability (instance-flash meshes: enemies, barrels): moonlit rim strength, rim colour, and a floor on how dark lit colours get. */
-  uNightRim: { value: 0.55 },
+  uNightRim: { value: 0.68 },
   uNightRimColor: { value: new THREE.Color('#94b0c2') },
-  uNightLift: { value: 0.35 },
+  uNightLift: { value: 0.44 },
   /** Drifting cloud shadows (src/render/sky.ts): tileable noise map, (offset x, offset z, scale, strength), (cut, softness, height). */
   uCloudMap: { value: null as THREE.Texture | null },
   uCloud: { value: new THREE.Vector4(0, 0, 0.012, 0) },
@@ -234,13 +234,13 @@ void main() {
   float rough = uV3Surface.x;
   float metal = uV3Surface.y;
   vec3 key = uSunColor * vec3(1.87, 1.62, 1.34) * sun;
-  vec3 ambient = vAmbient * vec3(0.42, 0.59, 0.88);
+  vec3 ambient = vAmbient * vec3(0.36, 0.55, 0.90);
   vec3 lit = base.rgb * (ambient + key * d) * (1.0 - 0.46 * metal);
   float ndh = max(dot(nrm, normalize(uSunDir + eyeDir)), 0.0);
   float gloss = 1.0 - rough;
-  float spec = pow(ndh, 8.0 + gloss * gloss * 150.0) * smoothstep(0.0, 0.23, d);
+  float spec = pow(ndh, 14.0 + gloss * gloss * 165.0) * smoothstep(0.0, 0.23, d);
   vec3 f0 = mix(vec3(0.028), base.rgb, metal);
-  lit += key * f0 * (0.62 + gloss * 4.7) * spec;
+  lit += key * f0 * (0.55 + gloss * 5.2) * spec;
   float facing = max(0.0, dot(nrm, eyeDir));
   // A narrow reflected sky edge on the shadow side, a sun-coloured
   // shoulder on the other. Avoid stacking a uniform halo over dark paint.
@@ -310,13 +310,13 @@ void main() {
   #ifdef RETRO_INSTANCE_FLASH
     // Keep veteran paint visible at night without flattening the day bands.
     if (uNight > 0.0 && uUnlit < 0.5) {
-      col = max(col, base.rgb * (uNightLift * uNight));
+      col += base.rgb * (uNightLift * uNight);
       col += uNightRimColor * (rim * uNightRim * uNight * 0.45);
     }
   #endif
   if (uActorRim.w > 0.0 && uUnlit < 0.5) {
     float grazing = smoothstep(0.52, 0.76, 1.0 - facing);
-    col += uActorRim.w * (base.rgb * 0.13 + uActorRim.rgb * grazing * (0.20 + 0.82 * d));
+    col += uActorRim.w * (base.rgb * 0.09 + uActorRim.rgb * grazing * (0.18 + 0.88 * d));
   }
   col = mix(col, uFlash.rgb, uFlash.a);
   #ifdef RETRO_INSTANCE_FLASH

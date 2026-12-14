@@ -1100,7 +1100,14 @@ function skyCliffs(group: THREE.Group, m: Uint8Array, n: number, cliff: THREE.Te
     // Cliffs darken with depth (vertex colours), so chasms read as deep.
     const pos = g.getAttribute('position') as THREE.BufferAttribute;
     const col = new Float32Array(pos.count * 3);
-    for (let k = 0; k < pos.count; k++) col.fill(Math.max(0.4, 1 + pos.getY(k) * 0.17), k * 3, k * 3 + 3);
+    for (let k = 0; k < pos.count; k++) {
+      // Cool the underside into the cloud layer. The gilt lip stays level
+      // with the deck, including beside a bridge or a notch in the coast.
+      const depth = Math.min(1, Math.max(0, -pos.getY(k) / 2.4));
+      col[k * 3] = 1 - .86 * depth;
+      col[k * 3 + 1] = .96 - .71 * depth;
+      col[k * 3 + 2] = .83 - .33 * depth;
+    }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     group.add(new THREE.Mesh(g, createRetroMaterial({ map, color, vertexColors: true })));
   };
