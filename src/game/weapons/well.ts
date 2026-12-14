@@ -111,13 +111,19 @@ export class GravityWell extends Weapon {
         ctx.fx.ring(w.x, w.z, r * 0.3, r, this.color, 0.3);
         ctx.fx.ring(w.x, w.z, r * 3, 0.15, '#ffffff', 0.35); // implodes inward
         ctx.shake(w.x, w.z, 0.2);
+        if (p.arrival) ctx.blast(w.x, w.z, r * 0.6, p.dps * dmgMul * 0.3, this.color, 'well');
       }
       for (const e of ctx.inRadius(w.x, w.z, r, this.hits)) {
         const dx = w.x - e.x;
         const dz = w.z - e.z;
         const d = Math.hypot(dx, dz) || 1;
         if (d < 0.4) continue;
-        const pull = p.pull * pullMul * (1 - e.def.knockbackResist) * (0.4 + 0.6 * (1 - d / r)) * dt;
+        const surge = p.surge && w.t - THROW < 0.24;
+        const pull = (surge ? 2 : 1) * p.pull * pullMul * (1 - e.def.knockbackResist) * (0.4 + 0.6 * (1 - d / r)) * dt;
+        if (p.swirl && d > r * 0.5) {
+          e.x -= dz / d * pull * 0.6;
+          e.z += dx / d * pull * 0.6;
+        }
         e.x += (dx / d) * Math.min(pull, d);
         e.z += (dz / d) * Math.min(pull, d);
       }
@@ -125,7 +131,11 @@ export class GravityWell extends Weapon {
       if (w.tickT <= 0) {
         w.tickT += TICK;
         let n = 0;
-        for (const e of ctx.inRadius(w.x, w.z, r, this.hits)) ctx.damage(e, p.dps * TICK * dmgMul, { source: 'well', loud: n++ < 3 });
+        if (p.squeeze) ctx.fx.ring(w.x, w.z, r * 0.7, 0.2, this.color, TICK);
+        for (const e of ctx.inRadius(w.x, w.z, r, this.hits)) {
+          const centre = p.squeeze && (e.x - w.x) ** 2 + (e.z - w.z) ** 2 <= (r * 0.35) ** 2;
+          ctx.damage(e, p.dps * TICK * dmgMul * (centre ? 1.12 : 1), { source: 'well', loud: n++ < 3 });
+        }
         ctx.hitBarrels(p.dps * TICK * dmgMul, (bx, bz) => (bx - w.x) ** 2 + (bz - w.z) ** 2 < r * r);
         if (p.freeze > 0) {
           const a = ctx.rng.next() * Math.PI * 2;

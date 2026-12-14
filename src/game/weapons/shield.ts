@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { WeaponDef } from '../../data/weapons';
 import { BULLET_Y, Team } from '../bullets';
 import type { Enemy } from '../enemies';
+import { catchFoe } from './rankHits';
 import { Weapon, type WeaponCtx } from './base';
 
 const TICK = 0.2;
@@ -97,6 +98,8 @@ export class Shield extends Weapon {
       ctx.fx.ring(pl.x, pl.z, 0.6, this.radius(ctx) * 4, this.color, 0.25);
       ctx.sound('shieldUp');
     }
+    const opening = this.upT > p.dur - 0.22;
+    if ((opening && p.flare) || (p.lastStand && this.hp <= p.hp * 0.3)) this.arc = 360;
     this.upT -= dt;
 
     const r = this.radius(ctx);
@@ -115,15 +118,15 @@ export class Shield extends Weapon {
       if (reflect) {
         const sp = Math.max(14, Math.hypot(b.vx[i], b.vz[i]) * 1.5);
         b.team[i] = Team.Player;
-        b.vx[i] = (dx / (d || 1)) * sp;
-        b.vz[i] = (dz / (d || 1)) * sp;
+        b.vx[i] = (p.returnFire ? pl.aim.x : dx / (d || 1)) * sp;
+        b.vz[i] = (p.returnFire ? pl.aim.z : dz / (d || 1)) * sp;
         b.damage[i] = dmg * 1.5;
         b.knockback[i] = 4;
         b.life[i] = 1;
         b.owner[i] = ctx.owner;
         b.kind[i] = 4;
         b.clearHits(i);
-        b.pierce[i] = 1;
+        b.pierce[i] = p.needle ? 3 : 1;
         b.blast[i] = 0;
         b.setColor(i, '#ffd23f');
         ctx.fx.star(b.x[i], BULLET_Y, b.z[i], 0.8, this.color, 0.08);
@@ -147,8 +150,9 @@ export class Shield extends Weapon {
         const d = Math.hypot(dx, dz) || 1;
         const ux = dx / d;
         const uz = dz / d;
-        const dealt = ctx.damage(e, dmg, { source: 'shield', dirX: ux, dirZ: uz, knockback: p.knock, canCrit: true, loud: true });
+        const dealt = ctx.damage(e, dmg, { source: 'shield', dirX: ux, dirZ: uz, knockback: p.knock * (opening && p.ram ? 1.5 : 1), canCrit: true, loud: true });
         if (dealt > 0) this.defended = true;
+        if (dealt > 0 && p.bashPin) catchFoe(e, 1, 0.14);
         this.hp -= e.contactDamage * CONTACT;
         if (n++ < 4) {
           const hx = pl.x + ux * Math.min(d, r);

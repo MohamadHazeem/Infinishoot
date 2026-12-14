@@ -9,6 +9,8 @@ import type { Tag } from './tags';
  * read `evoId`). Once everything is maxed, Overdrive has a final, capped ladder.
  */
 export interface TrackRank {
+  /** Behaviour unlocked by this rank. Derived from buildKey, never rolled. */
+  fx?: string;
   text: string;
   /** Added to the params. */
   p: Record<string, number>;
@@ -110,7 +112,11 @@ export function canEvolve(def: Upgradable, b: Build): boolean {
 export function buildParams(base: Record<string, number>, def: Upgradable, b: Build): Record<string, number> {
   const p = { ...base };
   (def.tracks ?? []).forEach((t, i) => {
-    for (let r = 0; r < b.ranks[i]; r++) for (const [k, v] of Object.entries(t.ranks[r].p)) p[k] = (p[k] ?? 0) + v;
+    for (let r = 0; r < b.ranks[i]; r++) {
+      const rank = t.ranks[r];
+      for (const [k, v] of Object.entries(rank.p)) p[k] = (p[k] ?? 0) + v;
+      if (rank.fx) p[rank.fx] = 1;
+    }
   });
   const evo = def.evos?.[b.evo];
   if (evo) {
