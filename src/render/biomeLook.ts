@@ -11,6 +11,9 @@ skyTuning.hazeDay = skyTuning.hazeSunset = skyTuning.hazeNight = 0;
 let current: BiomeDef | null = null;
 let dayK = 0;
 export const daylight = { dusk: 0 };
+// Raking light from behind the tree line catches the frozen paths.
+const ALPINE_KEY = new THREE.Vector3(-.38, .77, -.85).normalize();
+const DECK_KEY = new THREE.Vector3(.79, .68, -.53).normalize();
 const SUN_DAY = new THREE.Vector3(0.87, 0.71, -0.24).normalize();
 const SUN_DUSK = new THREE.Vector3(0.85, 0.48, -0.32).normalize();
 const tmp2 = new THREE.Color();
@@ -56,11 +59,11 @@ export const BIOME_GRADES: Record<string, Grade> = {
   ruins: { lift: [0.002, 0.025, 0.047], gamma: [0.96, 1.035, 1.01], gain: [0.98, 1.04, 1.01], saturation: 1.10 },
   meadow: { lift: [0.007, 0.014, 0.043], gamma: [1.025, 1.015, 0.975], gain: [1.04, 1.025, 0.975], saturation: 1.075 },
   dunes: { lift: [0.026, 0.006, 0.06], gamma: [1.025, 0.99, 0.935], gain: [1.045, 1, 0.95], saturation: 1.065 },
-  peaks: { lift: [0.01, 0.024, 0.054], gamma: [0.98, 1.01, 1.02], gain: [0.935, 0.957, 0.99], saturation: 1.045 },
+  peaks: { lift: [0.01, 0.024, 0.054], gamma: [0.98, 1.01, 1.02], gain: [1.015, 1.02, 1.03], saturation: 1.045 },
   magma: { lift: [0.014, 0.014, 0.049], gamma: [0.99, 1.015, 1.04], gain: [0.99, 0.987, 0.979], saturation: 1.055 },
   factory: { lift: [0.018, 0.011, 0.038], gamma: [1.025, 1.005, 0.955], gain: [1.04, 1.035, 0.985], saturation: 1.11 },
   neon: { lift: [0.012, 0.019, 0.041], gamma: [1.0, 1.015, 1.01], gain: [1.035, 1.018, 1.025], saturation: 1.09 },
-  sky: { lift: [0.009, 0.022, 0.048], gamma: [0.985, 1.02, 1.035], gain: [1.015, 1.01, 1.008], saturation: 1.075 },
+  sky: { lift: [0.009, 0.022, 0.048], gamma: [1.025, 1.01, 1.005], gain: [1.015, 1.01, 1.008], saturation: 1.075 },
 };
 const DEFAULT_EYES = new THREE.Color('#fff2a8');
 export const NIGHT_GRADE: Grade = { lift: [0.0, 0.012, 0.045], gamma: [1, 1, 1.03], gain: [1.0, 1.0, 1.06], saturation: 1.08 };
@@ -95,7 +98,7 @@ export function applyTimeOfDay(k: number): void {
   const n = postfx.night;
   // Midday -> golden hour -> sunset, per biome (src/render/sky.ts).
   timeOfDay(b.id, b.light, b.fog, phase, todOut);
-  retroGlobals.uSunDir.value.copy(SUN_DAY).lerp(SUN_DUSK, phase * 0.75).normalize();
+  retroGlobals.uSunDir.value.copy(b.id === 'sky' ? DECK_KEY : SUN_DAY).lerp(SUN_DUSK, phase * 0.75).normalize();
   if (n > 0) {
     const N = nightTuning;
     const bt = N.biomeTint;
@@ -108,6 +111,13 @@ export function applyTimeOfDay(k: number): void {
     tmp2.set(b.fog).multiplyScalar(bt * 0.5).add(N.fog);
     retroGlobals.uFogColor.value.lerp(tmp2, n);
     retroGlobals.uSunDir.value.lerp(N.moonDir, n).normalize();
+  }
+  if (b.id === 'peaks' && !b.variant) {
+    // Stage three is normally a night stage. Retain its blue ambient and
+    // lanterns, with a low band of warm light under the cloud layer.
+    retroGlobals.uSunDir.value.copy(ALPINE_KEY);
+    retroGlobals.uSunColor.value.lerp(tmp2.setRGB(.72, .51, .30), n);
+    retroGlobals.uSkyColor.value.lerp(tmp2.setRGB(.26, .45, .83), n);
   }
   retroGlobals.uNight.value = n;
   daylight.dusk = sunsetWeights(phase, weights).dusk;

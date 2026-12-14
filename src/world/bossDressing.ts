@@ -67,9 +67,9 @@ export function buildDressing(id: string, cx: number, cz: number, blocked: Block
   const clear = (x: number, z: number, r: number) => !blocked(cx + x, cz + z, r);
 
   if (id === 'king') {
-    const carpet = createRetroMaterial({ color: '#b13e53', unlit: 0.15 });
-    const gold = createRetroMaterial({ color: '#ffcd75', unlit: 0.2 });
-    const velvet = createRetroMaterial({ color: '#642046', unlit: 0.23 });
+    const carpet = createRetroMaterial({ color: '#395665', unlit: 0.18 });
+    const gold = createRetroMaterial({ color: '#daa560', unlit: 0.2 });
+    const velvet = createRetroMaterial({ color: '#212642', unlit: 0.23 });
     const royal = new Palette('#ffc858');
     floor.add(flat(new THREE.RingGeometry(R - 2.18, R + 0.56, 80), velvet, 0, 0, 0.043));
     floor.add(flat(new THREE.RingGeometry(R - 1.6, R, 80), carpet, 0, 0, 0.045));

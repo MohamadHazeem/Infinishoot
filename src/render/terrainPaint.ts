@@ -12,12 +12,12 @@ const swatches: Record<string, string[]> = {
   'meadow:haunted': ['#302750', '#786397', '#613651', '#c37356', '#43365b', '#b4c577'],
   dunes: ['#ce7847', '#ffda88', '#ab5640', '#e5975f', '#ad5135', '#ffefc6'],
   'dunes:night': ['#635690', '#bea4cc', '#614778', '#d59097', '#69528d', '#edcdb7'],
-  peaks: ['#7999bb', '#cee3e5', '#416480', '#80b0bc', '#546493', '#d4fbff'],
+  peaks: ['#91b8d2', '#f6fbff', '#366687', '#70b3cb', '#546493', '#d4fbff'],
   'peaks:aurora': ['#619ea9', '#c8f3ed', '#586ba9', '#85afd9', '#426086', '#9effee'],
   magma: ['#24273e', '#745062', '#252438', '#4f465b', '#36283c', '#a75a4b'],
   'magma:ashen': ['#393447', '#8d8592', '#453d55', '#716079', '#322e45', '#d9a078'],
   neon: ['#071928', '#266079', '#0e2032', '#294859', '#182737', '#72faff'],
-  sky: ['#91877e', '#fff1c8', '#264953', '#63968b', '#293747', '#ffcf75'],
+  sky: ['#995038', '#ffbc6b', '#123e56', '#48afb1', '#222c47', '#ffd377'],
   factory: ['#365679', '#6295ab', '#8e4139', '#de7653', '#253c65', '#ffcd55'],
   candy: ['#db618e', '#ffb5bc', '#9f514d', '#ec996c', '#b7607e', '#fff2b2'],
   ruins: ['#185873', '#59ae9b', '#58857c', '#b2b890', '#245671', '#aedfba'],
@@ -185,21 +185,32 @@ const strata: Record<string, string> = {
     pigment *= 1. - .12 * (1. - drift) * smoothstep(.48,.73,stone.r);
     pigment += vec3(.055,.075,.09) * (1. - smoothstep(.02,.11,abs(drift - .62)));
     pigment += vec3(.07, .15, .19) * (fault * worn + fleck * .28);
+    // Polished faces catch the key in distinct broken flakes.
+    float sunPatch = max(0., dot(normalize(normalize(cameraPosition - vWorld) + uSunDir),
+      normalize(vec3((stone.r - .5) * .52,1.,(broad.g - .5) * .29))));
+    pigment += vec3(.34,.30,.23) * pow(sunPatch, 83.) * worn * smoothstep(.20,.73,stone.g);
     emission = vec3(.27, .54, .74) * (fault * worn * .32 + fleck * .07);
   `,
   magma: `
-    float activeHeat = smoothstep(.40, .77, broad.r * .66 + fine.r * .22 + fine.a * .12);
-    // A cooler central shelf leaves space for warnings and impact light.
-    float shelfHeat = mix(.26, 1., smoothstep(2.9, 6.4, length(vWorld.xz) + broad.g));
-    float hot = activeHeat * shelfHeat * (.88 + .12 * sin(uPaintTime * 1.45 + p.y + 4. * stone.r));
-    float fissure = 1. - smoothstep(.012, .075, stone.b);
-    // A chipped, cooled lip between the basalt crown and molten core.
-    float shelf = smoothstep(.085,.17,stone.b) * (1. - smoothstep(.17,.27,stone.b));
-    pigment += vec3(.22,.15,.19) * shelf * (.38 + .62 * fine.g);
-    float rim = 1. - smoothstep(.04, .45, stone.b);
-    pigment *= (.72 + stone.a * .44) * (1. - rim * .41);
-    emission = vec3(1.17, .143, .008) * hot * (rim * .35 + fissure * 1.18)
-      + vec3(.73, .69, .095) * fissure * hot * hot;
+    // Stretched basalt folds. Only a few connected runs break through
+    // the upper crust. Reuse the cold stone texture for clinker and ash.
+    vec2 flow = vec2(.033 * p.x + .021 * p.y, .054 * p.y - .018 * p.x);
+    vec4 crust = texture(uPaint, flow + .083 * broad.rg + .019 * stone.rg);
+    float fault = crust.b + .078 * (stone.g - .5) + .033 * (bristle.g - .5);
+    float activeHeat = smoothstep(.37,.72,.51 * broad.r + .24 * stone.r + .25 * crust.r);
+    float shelfHeat = mix(.16,1.,smoothstep(2.9,6.4,length(vWorld.xz) + broad.g));
+    float hot = activeHeat * shelfHeat * (.89 + .11 * sin(uPaintTime * 1.45 + p.y + 4. * stone.r));
+    float fissure = 1. - smoothstep(.006,.047 + hot * .043,fault);
+    float rim = 1. - smoothstep(.04,.38,fault);
+    float strata = smoothstep(.26,.68,crust.r) * smoothstep(.34,.54,broad.g);
+    float chipped = (1. - smoothstep(.03,.15,stone.b)) * strata;
+    float shelf = smoothstep(.09,.15,fault) * (1. - smoothstep(.15,.24,fault));
+    pigment = mix(pigment,uRock,.26 * strata) * (.72 + .45 * crust.a);
+    pigment *= 1. - rim * .54 - .32 * chipped;
+    pigment += vec3(.22,.14,.11) * shelf * (.38 + .62 * fine.g);
+    pigment += vec3(.12,.105,.14) * smoothstep(.47,.54,stone.g) * strata;
+    emission = vec3(1.32,.16,.009) * hot * (rim * .27 + fissure * 1.04 + chipped * rim)
+      + vec3(.82,.83,.12) * fissure * hot * hot;
   `,
   candy: `
     float swirl = sin(p.x * 2.3 + p.y * 2.8 + broad.r * 5.);
@@ -244,6 +255,9 @@ const deck = /* glsl */ `
   float bolt = length(vec2(min(gap.x,gap.y) - .24, max(gap.x,gap.y) - .86));
   pigment *= 1. - .45 * (1. - smoothstep(.063,.124,bolt));
   pigment += uEdge * .32 * (1. - smoothstep(.02,.055,bolt));
+`;
+
+const dial = /* glsl */ `
   float dial = 1. - smoothstep(4.66, 4.74, radius);
   pigment = mix(pigment, mix(uRut, uSand, .36 + .36 * broad.r) * brushed, dial);
   float outline = 1. - smoothstep(.025, .075, abs(radius - 4.52));
@@ -251,11 +265,52 @@ const deck = /* glsl */ `
   vec2 fold = abs(deck);
   vec2 axis = vec2(max(fold.x, fold.y), min(fold.x, fold.y));
   float marks = smoothstep(3.89, 4.02, axis.x) * (1. - smoothstep(4.35, 4.44, axis.x)) * (1. - smoothstep(.09, .16, axis.y));
+`;
+
+const vents = /* glsl */ `
   // Recessed vents and a single illuminated service bay per panel.
   float port = (1. - smoothstep(.10,.16,abs(local.y + 2.74))) *
     (1. - smoothstep(.78,.87,abs(local.x - 1.35))) * (1. - dial);
   float dash = smoothstep(.36,.56,fract(local.x * 3.6 + local.y * 1.4));
   pigment *= 1. - port * (.48 + .24 * dash);
+`;
+
+// Staggered cedar strakes with countersunk nails, teal painted margins
+// and brass fishplates. Measurements stay in metres at every zoom.
+const planks = /* glsl */ `
+  vec2 deck = vWorld.xz;
+  float radius = length(deck);
+  float across = deck.y + .12 * deck.x;
+  float row = floor(across / .91);
+  float stagger = fract(row * .618 + .24);
+  float width = 3.7 + 4.6 * fract(row * .37);
+  vec2 board = vec2((deck.x + 10. * stagger) / width,across / .91);
+  vec2 local = (fract(board) - .5) * vec2(width,.91);
+  vec2 gap = vec2(.5 * width,.455) - abs(local);
+  float edge = min(gap.x,gap.y);
+  float plate = fract(floor(board.x) * .382 + row * .72);
+  vec4 wood = texture(uPaint,vec2(deck.x * .045,across * .62 + .1 * broad.r + .013 * stone.r));
+  float fibre = .5 * wood.r + .32 * wood.g + .18 * bristle.g;
+  float grain = smoothstep(.48,.56,fibre) - smoothstep(.56,.65,fibre);
+  float brushed = .79 + .32 * fibre + .068 * grain;
+  float bevel = 1. - smoothstep(.014,.052,abs(edge - .066));
+  float lane = smoothstep(.35,.66,vLand.x + .08 * (fibre - .5));
+  vec3 timber = mix(uCool,uWarm,.19 + .34 * plate + .43 * fibre);
+  vec3 enamel = mix(uRut,uSand,.35 * plate + .59 * wood.r);
+  pigment = mix(timber,enamel,lane * (1. - .53 * smoothstep(.66,.8,wood.g)));
+  pigment *= brushed * (.52 + .48 * smoothstep(.003,.038,edge));
+  pigment += uWarm * bevel * (.06 - .09 * sign(local.y));
+  float joint = min(.18 - gap.x, .35 - abs(local.y));
+  float strap = smoothstep(-.023,.018,joint) * step(.43,plate);
+  vec3 brass = mix(vec3(.68,.34,.15), uEdge, .23 + .58 * broad.r + .19 * wood.g);
+  pigment = mix(pigment,brass * (.63 + .37 * smoothstep(.01,.044,joint)),strap);
+  float nail = length(vec2(gap.x - .115,abs(local.y) - .23));
+  pigment *= .44 + .56 * smoothstep(.036,.071,nail);
+  pigment += uEdge * .34 * (1. - smoothstep(.009,.036,nail));
+  float binding = abs(fract((deck.x + 1.) / 10.) - .5) * 10.;
+  float band = 1. - smoothstep(.115,.15,binding);
+  pigment *= 1. - .46 * (1. - smoothstep(.14,.22,binding));
+  pigment = mix(pigment,brass * (.78 + .41 * smoothstep(.065,.10,binding)),band);
 `;
 
 const inlay: Record<string, string> = {
@@ -280,7 +335,7 @@ const inlay: Record<string, string> = {
     float split = step(0., deck.x * deck.y * (fold.x - fold.y));
     pigment = mix(pigment, mix(vec3(.92,.65,.32),vec3(1.,.92,.73), split), 1. - smoothstep(-.12,.02,star));
     pigment = mix(pigment, uRock, 1. - smoothstep(.91, 1., radius));
-    pigment = mix(pigment, uEdge, max(outline, max(marks, dash * port * smoothstep(9.8,10.,radius))) * .84);
+    pigment = mix(pigment, uEdge, max(outline,marks) * .84);
     // Recess the enamel and seat the raised brass bezel in a broad shadow.
     float tick = abs(fract((axis.y / max(axis.x,.01)) * 9. + .5) - .5);
     float scaleMark = (1. - smoothstep(.055,.13,tick)) * (1. - smoothstep(.045,.075,abs(radius - 4.25)));
@@ -346,7 +401,7 @@ export function terrainMaterial(b: BiomeDef, seed: number): RetroMaterial {
     mat.uniforms[n] = { value: new THREE.Color(palette[i]) };
   });
   mat.uniforms.uOffset = { value: new THREE.Vector2((seed & 255) / 13, ((seed >>> 8) & 255) / 17) };
-  mat.userData.v3 = { toon: 0, roughness: metal ? 0.36 : 0.88, metal: metal ? 0.54 : 0, outline: false };
+  mat.userData.v3 = { toon: 0, roughness: metal ? 0.36 : 0.88, metal: b.id === 'sky' ? 0.21 : metal ? 0.54 : 0, outline: false };
   mat.vertexShader = mat.vertexShader.replace(
     'void main() {',
     `
@@ -384,7 +439,7 @@ export function terrainMaterial(b: BiomeDef, seed: number): RetroMaterial {
       vec2 warp = (broad.rg - .5) * .048 + .006 * bristle.rg;
       vec4 stone = texture(uPaint, p * .079 + warp);
       vec4 fine = texture(uPaint, p * vec2(.19,.36) + stone.rg * .05);
-      ${metal ? deck + inlay[b.id] : organic + (strata[b.id] ?? '')}
+      ${metal ? (b.id === 'sky' ? planks + dial : deck + dial + vents) + inlay[b.id] : organic + (strata[b.id] ?? '')}
     }
   `,
     b.id === 'neon' || b.id === 'magma' || b.id === 'peaks',

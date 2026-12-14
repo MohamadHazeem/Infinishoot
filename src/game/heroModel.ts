@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createRetroMaterial, type RetroMaterial } from '../render/retroMaterial';
-import type { SkinDef } from '../data/skins';
+import { SKIN_BY_ID, type SkinDef } from '../data/skins';
 import { deathFall, toLocal, wrapAngle } from './animMath';
 import {
   EXPRESSIONS,
@@ -14,7 +14,7 @@ import {
   type HeroFaceStyle,
 } from './heroModelFaces';
 import { heroPaintMaps } from './heroModelTextures';
-import { addHeroIdentityParts, buildBaseHeroJoints, type HeroMatSet } from './heroModelParts';
+import { addHeroIdentityParts, bevelPlate, buildBaseHeroJoints, heroTaperBox, type HeroMatSet } from './heroModelParts';
 import {
   heroWeightOf,
   newFootGroundSample,
@@ -41,15 +41,7 @@ export type { Expression, HeroFaceStyle };
  * curved 64x64 painted anime face decal, two-segment legs for slope/step IK and
  * per-hero silhouette kits. Faces +Z; soles rest on y = 0.
  */
-const PALETTE = {
-  armor: '#2f7bff',
-  armorDark: '#1f4fc4',
-  accent: '#ffd23f',
-  skin: '#ffd7b0',
-  suit: '#2b2f4a',
-  red: '#ff3d5a',
-  hair: '#5a3a22',
-};
+const PALETTE = { ...SKIN_BY_ID.classic, skin: '#ffd7b0' };
 
 export interface HeroRig {
   /** Named materials so a skin can recolour the rig in place. */
@@ -78,6 +70,50 @@ export interface HeroRig {
 
 const fullMats = new WeakMap<HeroRig, HeroMatSet>();
 
+// Replace just the centre ornaments on the unmerged cap. Side ear cups
+// and nape plates stay on the common joints, including in compact mode.
+function buildShell(m: HeroMatSet, close: boolean, id: string) {
+  const shell = buildBaseHeroJoints(m, close);
+  if (id !== 'rookie') return shell;
+  const head = shell.head;
+  for (const part of [...head.children]) {
+    if (!(part instanceof THREE.Mesh) || part.position.x !== 0 || part.position.z < -.1) continue;
+    if (part.material !== m.accent && part.material !== m.red) continue;
+    head.remove(part);
+    part.geometry.dispose();
+  }
+  // A curved flight-cap bill, pitched up to keep the eyebrows clear.
+  const plate = close ? bevelPlate : heroTaperBox;
+  const brim = new THREE.Mesh(plate(.76, .22, .59, .15, .088, -.033), m.accent);
+  brim.position.set(0, .237, .345);
+  brim.rotation.x = -.18;
+  head.add(brim);
+  scoutKit(shell.body, head, m, close);
+  return shell;
+}
+
+// A pair of swept receiver ears with cream insets. Assemble into the
+// existing materials so a changed player colour still paints the helmet.
+function scoutKit(body: THREE.Group, head: THREE.Group, m: HeroMatSet, close: boolean) {
+  const plate = close ? bevelPlate : heroTaperBox;
+  for (const s of [-1, 1]) {
+    const ear = new THREE.Mesh(plate(.35, .29, .093, .125, .44, -.19, .125 * s), m.armor);
+    ear.position.set(s * .289, .462, -.045);
+    head.add(ear);
+    const tip = new THREE.Mesh(heroTaperBox(.21, .07, .052, .058, .265, -.143, s * .075), m.accent);
+    tip.position.set(s * .302, .469, .066);
+    head.add(tip);
+    if (close) {
+      const socket = new THREE.Mesh(plate(.29, .25, .32, .25, .09, -.035), m.armorDark);
+      socket.position.set(s * .301, .334, -.086);
+      head.add(socket);
+    }
+  }
+  const pack = new THREE.Mesh(heroTaperBox(.4, .18, .28, .14, .26), m.armorDark);
+  pack.position.set(0, 1, -.28);
+  body.add(pack);
+}
+
 /** `armorColor` tints the suit so co-op players are easy to tell apart; `skin` paints the rest. */
 export function createHero(armorColor: string = PALETTE.armor, skin?: SkinDef): HeroRig {
   const materials: RetroMaterial[] = [];
@@ -91,25 +127,28 @@ export function createHero(armorColor: string = PALETTE.armor, skin?: SkinDef): 
   const armor = mat(armorColor, { map: maps.armor });
   const armorDark = mat(darker(armorColor), { map: maps.armorDark });
   const accent = mat(skin?.accent ?? PALETTE.accent, { map: maps.accent });
-  const skinMat = mat(PALETTE.skin, { map: maps.skin, unlit: 0.3 });
+  const skinMat = mat(PALETTE.skin, { map: maps.skin, unlit: 0.5 });
   const suit = mat(skin?.suit ?? PALETTE.suit, { map: maps.suit });
-  const red = mat(skin?.gem ?? PALETTE.red, { map: maps.gem, unlit: 0.67 });
+  const red = mat(skin?.gem ?? PALETTE.gem, { map: maps.gem, unlit: 0.67 });
   const hair = mat(skin?.hair ?? PALETTE.hair, { map: maps.hair });
-  const iris = skin?.iris ?? '#2a9d4b';
+  const iris = skin?.iris ?? PALETTE.iris;
   const faceStyle: HeroFaceStyle = 'bright';
   const face = mat('#ffffff', { map: faceTexture('normal', iris, faceStyle), alphaTest: 0.5, unlit: 0.62 });
 
   armor.userData.v3 = { roughness: 0.34, metal: 0.22, rim: 0.78, outline: true, toon: 4 };
   armorDark.userData.v3 = { roughness: 0.41, metal: 0.34, rim: 0.52, outline: true };
   accent.userData.v3 = { roughness: 0.26, metal: 0.55, rim: 0.61, outline: true };
-  red.userData.v3 = { roughness: 0.18, rim: 0.5, emissive: skin?.gem ?? PALETTE.red, emissiveIntensity: 1.25 };
-  skinMat.userData.v3 = { roughness: 0.75, rim: 0.21, outline: false };
-  face.userData.v3 = { roughness: 1, rim: 0, outline: false };
+  red.userData.v3 = { roughness: 0.18, rim: 0.5, emissive: skin?.gem ?? PALETTE.gem, emissiveIntensity: 1.25 };
+  // Material roles survive wardrobe paint swaps and expression changes.
+  skinMat.userData.heroSurface = 'skin';
+  face.userData.heroSurface = 'face';
+  skinMat.userData.v3 = { roughness: 0.75, rim: 0.28, outline: false, toon: 0 };
+  face.userData.v3 = { roughness: 1, rim: 0, outline: false, toon: 0 };
   hair.userData.v3 = { roughness: 0.61, rim: 0.38, outline: true };
   suit.userData.v3 = { roughness: 0.84, rim: 0.44, outline: true };
   const matSet: HeroMatSet = { armor, armorDark, accent, skin: skinMat, suit, red, hair, face };
   const root = new THREE.Group();
-  const joints = buildBaseHeroJoints(matSet);
+  const joints = buildShell(matSet, false, 'rookie');
   root.add(joints.body);
 
   for (const joint of [joints.body, joints.head, joints.armL, joints.armR, joints.legL, joints.legR, joints.kneeL, joints.kneeR]) {
@@ -176,7 +215,12 @@ const joints = ['body', 'head', 'armL', 'armR', 'legL', 'legR', 'kneeL', 'kneeR'
 export function setHeroDetail(rig: HeroRig, close: boolean): void {
   if (rig.close === close) return;
   rig.close = close;
-  const next = buildBaseHeroJoints(fullMats.get(rig)!, close);
+  refitShell(rig, rig.heroId);
+  fitIdentity(rig, rig.heroId);
+}
+
+function refitShell(rig: HeroRig, id: string) {
+  const next = buildShell(fullMats.get(rig)!, rig.close, id);
   for (const key of joints) {
     const target = rig[key];
     for (let i = target.children.length - 1; i >= 0; i--) {
@@ -192,12 +236,13 @@ export function setHeroDetail(rig: HeroRig, close: boolean): void {
       target.add(part);
     }
   }
-  fitIdentity(rig, rig.heroId);
 }
 
 /** Hero identity is independent of the wardrobe. Called on every machine when the hero changes. */
 export function setHeroModel(rig: HeroRig, id: string): void {
-  if (silhouettes.get(rig)?.id !== id) fitIdentity(rig, id);
+  if (silhouettes.get(rig)?.id === id) return;
+  if ((id === 'rookie') !== (rig.heroId === 'rookie')) refitShell(rig, id);
+  fitIdentity(rig, id);
 }
 
 function fitIdentity(rig: HeroRig, id: string): void {
@@ -225,7 +270,7 @@ function fitIdentity(rig: HeroRig, id: string): void {
       });
     }
   }
-  addHeroIdentityParts(id, body, head, m, rig.close);
+  if (id !== 'rookie') addHeroIdentityParts(id, body, head, m, rig.close);
   mergeJoint(body);
   mergeJoint(head);
   const parts = [...body.children, ...head.children] as THREE.Mesh[];

@@ -62,6 +62,11 @@ const ice = /* glsl */ `
   pigment = mix(pigment, vec3(.76,.91,.97), min(1., frost + crack));
   float shine = smoothstep(.88, .99, sin(p.x * 2.8 + p.y * 1.7 + t * .84 + swell.r));
   pigment += .08 * shine;
+  if (uDetail > .5) {
+    vec3 facet = normalize(vec3((floe.r - .5) * .4,1.,(swell.g - .5) * .22));
+    vec3 halfDir = normalize(normalize(cameraPosition - vWorld) + uSunDir);
+    pigment += vec3(.4,.35,.27) * pow(max(dot(facet, halfDir),0.),96.) * smoothstep(.2,.7,ripple.g);
+  }
 `;
 const puddle = /* glsl */ `
   vec3 light = mix(vec3(.10,.73,.95),vec3(.86,.17,.67), smoothstep(.4,.57,swell.r));

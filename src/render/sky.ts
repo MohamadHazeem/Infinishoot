@@ -623,7 +623,10 @@ export class SkyFx {
     const cl = retroGlobals.uCloud.value;
     cl.set(-this.offX, -this.offZ, 1 / T.cloudTile, T.cloudStrength * (1 - n * (1 - T.nightClouds)) * (1 + f.rain * 0.4));
     if (f.biomeId === 'magma') cl.w *= 0.8; // ash clouds, the lava lights the rest
-    retroGlobals.uCloudCut.value.set(T.cloudCut - f.rain * T.rainCut, T.cloudSoft, T.cloudHeight);
+    // Sun showers on the high deck, with openings in the moving canopy.
+    const deck = f.biomeId === 'sky';
+    if (deck) cl.w *= .64;
+    retroGlobals.uCloudCut.value.set(T.cloudCut - (deck ? 0 : f.rain) * T.rainCut, T.cloudSoft, T.cloudHeight);
 
     // --- Sky colours for the reflections.
     const { gold, dusk } = sunsetWeights(k, weights);

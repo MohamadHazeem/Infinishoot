@@ -12,9 +12,11 @@ import { cinePose, easeCine } from './cineCam';
  * from Game.cameraDirector (src/game/systems/anim.ts) every frame.
  */
 export const cameraTuning = {
-  pitchDeg: 49,
-  distance: 27.5,
-  fov: 30,
+  // At 16:9 this keeps the centre scale within 2.2% of the 30° lens
+  // while easing the perspective squeeze on the newly lowered far edge.
+  pitchDeg: 45,
+  distance: 32.54,
+  fov: 25,
   follow: 8.5, // follow smoothing (higher = tighter)
   lookAhead: 0.19, // fraction of cursor offset to lead by (mouse)
   lookAheadMax: 3.25,
@@ -101,11 +103,18 @@ export class CameraRig {
     cam.updateMatrixWorld();
     const p = this.bossView.set(x, radius * 1.16, z).applyMatrix4(cam.matrixWorldInverse);
     if (p.z >= 0) return;
-    const width = -p.z / cam.projectionMatrix.elements[0];
-    const height = -p.z / cam.projectionMatrix.elements[5];
+    // The orbit can bring the boss too close for the narrower lens.
+    // Keep the boss and hero together with a bounded dolly before
+    // the pan. A distant boss must not zoom out the whole arena.
+    const scale = cam.projectionMatrix.elements[0];
+    const needed = (Math.abs(p.x) + 1.55 * radius) / 1.5;
+    const retreat = THREE.MathUtils.clamp(needed * scale + p.z, 0, -p.z * .28);
+    if (retreat > 0) cam.translateZ(retreat);
+    const width = (retreat - p.z) / scale;
+    const height = (retreat - p.z) / cam.projectionMatrix.elements[5];
     const limitX = Math.max(0, width * .80 - 1.55 * radius);
     const limitY = Math.max(0, height * .63 - 1.55 * radius);
-    cam.translateX(Math.sign(p.x) * THREE.MathUtils.clamp(Math.abs(p.x) - limitX, 0, width * .54));
+    cam.translateX(Math.sign(p.x) * THREE.MathUtils.clamp(Math.abs(p.x) - limitX, 0, width * .5));
     cam.translateY(Math.sign(p.y) * THREE.MathUtils.clamp(Math.abs(p.y) - limitY, 0, height * .29));
     cam.updateMatrixWorld();
   }
@@ -210,6 +219,8 @@ export class CameraRig {
     this.camera.lookAt(this.focus);
     this.camera.userData.followPitch = pitch;
     this.camera.userData.followDistance = dist;
+    // The longer lens must not put the player inside the fog bank.
+    this.camera.userData.fogOffset = (t.distance - 27.5) * this.zoomShown;
     this.camera.position.x += shake.x;
     this.camera.position.z += shake.z;
     this.camera.updateMatrixWorld();
