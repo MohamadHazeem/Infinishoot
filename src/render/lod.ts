@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Game } from '../game/game';
+import { alignSafetyRing } from './rigOverlay';
 
 /**
  * Presentation LOD for big co-op teams (eightp lane). Nothing here touches
@@ -63,10 +64,8 @@ export const characterTuning = {
   restoreCrowd: 96,
   trimAbove: 72,
   restoreBelow: 55,
-  contactReach: 4.5,
-  contactPush: 0.84,
-  swarmScale: 0.78,
-  depthPush: 0.47,
+  contactReach: 2.4,
+  contactPush: 0.28, // fraction of authored radius
   smallRadius: 0.55,
 };
 
@@ -112,12 +111,13 @@ function playerRim(root: THREE.Object3D): void {
 /** Spread only the live draw matrices. Enemies.render has already marked
  * this range for upload. Held frames reuse the version, so never push twice.
  * Pick the nearest living hero, including remote heroes on a client. */
-function separateContacts(mesh: THREE.InstancedMesh, detail: boolean): void {
+function separateContacts(mesh: THREE.InstancedMesh): void {
   const attr = mesh.instanceMatrix;
   if (mesh.userData.contactVersion === attr.version) return;
   mesh.userData.contactVersion = attr.version;
   const a = attr.array;
   const { contactReach, contactPush } = characterTuning;
+  const push = contactPush * mesh.geometry.userData.drawRadius;
   for (let i = 12; i < mesh.count * 16; i += 16) {
     let best = contactReach * contactReach, dx = 0, dz = 0;
     for (let j = 0; j < centres.length; j++) {
@@ -131,19 +131,11 @@ function separateContacts(mesh: THREE.InstancedMesh, detail: boolean): void {
     }
     if (!dx && !dz) continue;
     const d = Math.sqrt(best);
-    // Don't compress the second rank back into the first. The camera
-    // foreshortens Z and hovering flyers project over the hero's boots.
-    const fade = Math.min(1, (contactReach - d) / (contactReach - 1.9));
-    const bopper = mesh.userData.bopper;
-    const k = (bopper ? 0.72 : 1) * fade / Math.max(0.25, d);
-    a[i] += dx * contactPush * k;
-    a[i + 2] += dz * (contactPush + (detail ? characterTuning.depthPush : 0)) * k;
-    if (!detail) continue;
-    // Preserve elite size and outline classification. Only scale the three
-    // linear columns, never the translation or the gameplay radius.
-    if (a[i-12] ** 2 + a[i-11] ** 2 + a[i-10] ** 2 >= 1.3 ** 2) continue;
-    const s = 1 - (bopper ? 0.11 : 1 - characterTuning.swarmScale) * fade;
-    for (let j = i - 12; j < i; j++) a[j] *= s;
+    // Radial only. At full contact a swarmer moves at most 10 cm.
+    // Never distort pose, scale, hit extent or outline classification.
+    const k = push * Math.min(1, contactReach - d) / Math.max(0.25, d);
+    a[i] += dx * k;
+    a[i + 2] += dz * k;
   }
 }
 
@@ -157,15 +149,6 @@ export function presentCrowd(scene: THREE.Scene, level: number, active = 0): voi
   const t = characterTuning;
   centres.length = 0;
   for (const root of scene.children) {
-    // readability2 adds an independent, depth-disabled safety ring. Respect
-    // depth on BOTH layers so the rig and its x-ray stay in front. Identify
-    // the pair by the dedicated orders and geometry, never a VFX ring pool.
-    if (root.renderOrder === 90 && root instanceof THREE.Mesh &&
-        root.geometry instanceof THREE.RingGeometry && root.children.length === 1) {
-      const rim = root.children[0];
-      if (!root.material.depthTest && rim.renderOrder === 89 && rim instanceof THREE.Mesh && rim.geometry instanceof THREE.RingGeometry)
-        root.material.depthTest = rim.material.depthTest = true;
-    }
     if (root.visible && root.userData.crowdCentre) {
       playerRim(root);
       centres.push(root);
@@ -173,13 +156,17 @@ export function presentCrowd(scene: THREE.Scene, level: number, active = 0): voi
   }
   for (let i = 0; i < scene.children.length; i++) {
     const mesh = scene.children[i] as THREE.InstancedMesh;
-    if (!mesh.isInstancedMesh || !mesh.count) continue;
+    if (!mesh.isInstancedMesh) {
+      if (centres.length && mesh.children.length === 1) alignSafetyRing(mesh, centres);
+      continue;
+    }
+    if (!mesh.count) continue;
     const g = mesh.geometry;
     const base = g.userData.characterIndices as number | undefined;
     if (base === undefined || !g.attributes.instanceFlash) continue;
     const small = g.userData.drawRadius <= t.smallRadius;
     if (centres.length && (small || level >= t.closeLevel && mesh.userData.bopper))
-      separateContacts(mesh, level >= t.closeLevel);
+      separateContacts(mesh);
     const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
     if (mesh.userData.major === undefined) {
       // outlineInstanced can run first and sets castShadow even on swarmers.
