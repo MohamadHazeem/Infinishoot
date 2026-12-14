@@ -4612,6 +4612,7 @@ export const ar = {
   ...menusAr,
   ...uxpassAr,
   // v3-ui lane: key art alt text.
+  "v3ui.titleScene": "تينكر بدرع ذهبي ونظارات فيروزية يندفع على درب يمر بمرج مشمس.",
   "v3ui.titleArt": "مقاتل إنفيني شوت يقفز فوق جزيرة مرج عائمة مشمسة ويطلق أشعة طاقة على روبوتات لولبية",
   "v3ui.heroArt": "رسم البطل ⟪name⟫",
   "v3ui.modeArt": "لوحة طور ⟪name⟫",

@@ -6501,6 +6501,7 @@ export const tr = {
   "uxpass.more": "DİĞER",
   "menuhud.life": "CAN",
   "menuhud.details": "DETAY İÇİN ÜSTÜNE GEL VEYA ODAKLAN",
+  "v3ui.titleScene": "Altın zırhlı, turkuaz gözlüklü Tinker güneşli çayırdaki patikada koşuyor.",
   "v3ui.titleArt": "Güneşli yüzen çayır adasında zıplayarak kurmalı robotlara enerji ateşleyen InfiniShoot öğrencisi",
   "v3ui.heroArt": "⟪name⟫ kahraman çizimi",
   "v3ui.modeArt": "⟪name⟫ modu görseli",

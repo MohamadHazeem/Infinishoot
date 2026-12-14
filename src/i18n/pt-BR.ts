@@ -6501,6 +6501,7 @@ export const ptBR = {
   "uxpass.more": "MAIS",
   "menuhud.life": "VIDA",
   "menuhud.details": "APONTE OU DÊ FOCO PARA VER DETALHES",
+  "v3ui.titleScene": "Tinker, de armadura dourada e óculos turquesa, corre por uma trilha no prado ensolarado.",
   "v3ui.titleArt": "Cadete de InfiniShoot saltando sobre uma ilha flutuante ensolarada disparando rajadas de energia contra robôs de corda",
   "v3ui.heroArt": "Ilustração do herói ⟪name⟫",
   "v3ui.modeArt": "Arte do modo ⟪name⟫",

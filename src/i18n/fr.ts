@@ -6501,6 +6501,7 @@ export const fr = {
   "uxpass.more": "PLUS",
   "menuhud.life": "VIE",
   "menuhud.details": "POINTE OU SÉLECTIONNE POUR LES DÉTAILS",
+  "v3ui.titleScene": "Tinker, en armure dorée et lunettes turquoise, fonce sur un sentier à travers la prairie ensoleillée.",
   "v3ui.titleArt": "Cadet d'InfiniShoot bondissant sur une île flottante ensoleillée tout en tirant des salves d'énergie sur des robots mécaniques",
   "v3ui.heroArt": "Illustration du héros ⟪name⟫",
   "v3ui.modeArt": "Illustration du mode ⟪name⟫",

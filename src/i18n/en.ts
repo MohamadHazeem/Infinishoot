@@ -3925,6 +3925,7 @@ export const en = {
   ...menusEn,
   ...uxpassEn,
   // v3-ui lane: key art alt text.
+  "v3ui.titleScene": "Tinker in gold armour and turquoise goggles charges down a sunlit meadow path.",
   "v3ui.titleArt": "InfiniShoot cadet leaping across a sunlit floating meadow island firing an energy blaster at wind-up robots",
   "v3ui.heroArt": "⟪name⟫ hero illustration",
   "v3ui.modeArt": "⟪name⟫ mode artwork",
