@@ -51,3 +51,28 @@ export function soloist(st: Style, section: Section, bar: number): Patch {
   if (section === 'verse' && bar % 8 >= 4) return st.arp;
   return colours[st.name] ?? st.lead;
 }
+
+// Live battles have to clear the effects bed, especially after the phase
+// sting. Lift the existing rhythmic accents and answering melody on the
+// next downbeat. Keep the sustained pad and low end out of their way.
+export const bossMixTuning = {
+  drums: [1.12, 1.52, 1.62],
+  melody: [1.09, 1.38, 1.46],
+  bass: [1, 1.13, 1.18],
+  hat: [1, 1.22, 1.28],
+} as const;
+
+export function bossLayerGain(layer: string, phase: number): number {
+  const i = phase >= 3 ? 2 : phase >= 2 ? 1 : 0;
+  const t = bossMixTuning;
+  switch (layer) {
+    case 'drums': return t.drums[i];
+    case 'bass': return t.bass[i];
+    case 'hat': return t.hat[i];
+    case 'lead':
+    case 'counter':
+    case 'arp':
+    case 'duel': return t.melody[i];
+    default: return 1;
+  }
+}

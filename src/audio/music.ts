@@ -1,4 +1,4 @@
-import { bassLength, bassMidi, feel, padMidi, soloist } from './music/arranger';
+import { bassLength, bassMidi, bossLayerGain, feel, padMidi, soloist } from './music/arranger';
 import { sfx, audioSettings } from './sfx';
 import { MUSIC_GAINS } from './loudness';
 import { silenceDuration } from './mix';
@@ -416,6 +416,7 @@ export class Music {
       if (p.duel === 2 && layer === 'arp') k *= 0.3;
       if (p.duel === 1 && layer === 'lead') k *= 1.15;
       if (layer === 'duel') k = p.duel ? 1 : p.tense ? 0.8 : 0;
+      if (boss && inRun) k *= bossLayerGain(layer, p.phase);
       p.layers[layer].gain.setTargetAtTime(VOLUME[layer] * k, t, 0.06);
     }
   }

@@ -4,6 +4,11 @@ import { laneCuePriority } from './featureCues';
 /** Pure mix policy shared by samples and synth voices. */
 export const soundTuning = {
   voices: 32,
+  // Reserve transient headroom when hits, death accents and blasts pile up.
+  overlapStart: 10,
+  overlapFull: 25,
+  thumpFloor: 0.42,
+  detailFloor: 0.72,
   sampleGain: 0.5,
   synthLayer: 0.42,
   crossfade: 1.6,
@@ -116,6 +121,20 @@ export function cuePriority(name: string): number {
   if (/^(die|hit|step|eshoot|spawn)/.test(name)) return 0;
   return 2;
 }
+/** Scale only the overlapping layers of busy hits. The dry weapon attack,
+ * threat cues, boss slams and one-off heavy blasts retain their full dynamics. */
+export function impactGain(name: string, voices: number): number {
+  const t = soundTuning;
+  if (voices <= t.overlapStart) return 1;
+  let floor: number;
+  if (name === 'impact') floor = t.thumpFloor;
+  else if (name === 'die' || (name.startsWith('die:') && name !== 'die:boss') ||
+    name === 'hit' || name === 'hitMetal' || name.startsWith('hit:') || name === 'explode' || name === 'w:explode') floor = t.detailFloor;
+  else return 1;
+  const pressure = Math.min(1, (voices - t.overlapStart) / Math.max(1, t.overlapFull - t.overlapStart));
+  return 1 - (1 - floor) * pressure;
+}
+
 export function swarmGap(enemies: number): number {
   return 0.07 + Math.min(1, Math.max(0, enemies) / 150) * 0.17;
 }
