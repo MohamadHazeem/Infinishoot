@@ -51,11 +51,11 @@ export class Palette {
     const tint = new THREE.Color(glow);
     for (let i = 0; i < 1024; i++) {
       const d = Math.hypot((i % 32) - 15.5, (i >> 5) - 15.5) / 15;
-      const halo = spill ? Math.min(1, d * 1.61) : 0;
+      const halo = spill ? Math.min(1, d * 1.29) : 0;
       pixels[i * 4] = tint.r * halo * 255;
       pixels[i * 4 + 1] = tint.g * halo * 255;
       pixels[i * 4 + 2] = tint.b * halo * 255;
-      pixels[i * 4 + 3] = Math.round((spill ? 95 : 120) * Math.max(0, 1 - d * d) ** 2);
+      pixels[i * 4 + 3] = Math.round((spill ? 136 : 164) * Math.max(0, 1 - d * d) ** 3);
     }
     const map = new THREE.DataTexture(pixels, 32, 32);
     map.magFilter = map.minFilter = THREE.LinearFilter;
@@ -121,9 +121,9 @@ export class Model {
       pos.fromBufferAttribute(vertices, i).applyMatrix4(transform);
       normal.fromBufferAttribute(normals, i).applyNormalMatrix(nm);
       const rise = Math.min(1, Math.max(0, 0.5 + (pos.y - y) / h));
-      const contact = Math.min(1, Math.max(0, pos.y * 1.65));
+      const contact = Math.min(1, Math.max(0, pos.y * 2.3));
       // Bake cavity shade into underside vertices and short-range occlusion at the foot.
-      const ao = 0.66 + 0.17 * rise + 0.17 * contact + 0.14 * Math.min(0, normal.y);
+      const ao = 0.56 + 0.19 * rise + 0.25 * contact + 0.14 * Math.min(0, normal.y);
       const k = finish === 'light' ? 1 : 0.72 + 0.23 * rise + 0.09 * normal.y + 0.05 * normal.x;
       dst.xyz.push(pos.x, pos.y, pos.z);
       dst.normal.push(normal.x, normal.y, normal.z);

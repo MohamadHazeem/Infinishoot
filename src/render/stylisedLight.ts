@@ -1,8 +1,9 @@
 import * as THREE from 'three';
+import { heroPaintMaps } from '../game/heroModelTextures';
 import { fullscreenVert } from './postfx';
 import { renderQuality } from './quality';
 import { shadowUniforms } from './shadows';
-import { filterPaint, retroGlobals } from './retroMaterial';
+import { retroGlobals } from './retroMaterial';
 
 // The primary renderer folds contact shading into its light buffer and adds
 // distance haze at the material. Standalone renderers still use the opaque pass.
@@ -11,13 +12,13 @@ export const integratedLighting = new WeakSet<THREE.RenderTarget>();
 // The clear radius is measured on the playfield, so zoom and screen aspect do
 // not move a bank of mist across the hero. Night and rain bring the bank closer.
 export const lightTuning = {
-  key: 1.25,
-  skyFill: 0.83,
-  bounce: 0.58,
+  key: 1.61,
+  skyFill: 0.64,
+  bounce: 0.42,
   sunShadow: 0.99,
-  contact: 0.21,
+  contact: 0.31,
   rim: 0.18,
-  actorRim: 0.56,
+  actorRim: 0.48,
   shafts: 0.12,
   fogReach: 14,
   dayClear: 11,
@@ -44,7 +45,7 @@ export class KeyLight {
     this.far = g.uFogFar.value;
     g.uFogFar.value += t.fogReach * THREE.MathUtils.smoothstep(this.far, 33, 70);
     this.shadow = shadowUniforms.uGfxShadow.value.x;
-    g.uSunColor.value.multiplyScalar(t.key + .36 * night);
+    g.uSunColor.value.multiplyScalar(t.key + .64 * night);
     g.uSkyColor.value.multiplyScalar(t.skyFill - .08 * night);
     g.uGroundColor.value.multiplyScalar(t.bounce - .12 * night);
     if (this.shadow > 0 && renderQuality.level === 4) shadowUniforms.uGfxShadow.value.x = t.sunShadow;
@@ -103,8 +104,8 @@ float depthM(vec2 uv) {
   return uClip.x * uClip.y / (uClip.y - d * (uClip.y - uClip.x));
 }
 float contact(float d) {
-  // Occluders farther than two metres from the receiver cannot shadow it.
-  return smoothstep(.06, .45, d) * (1. - smoothstep(.85, 2., d));
+  // Occluders farther than the contact range from the receiver cannot shadow it.
+  return smoothstep(.035, .27, d) * (1. - smoothstep(.68, 1.55, d));
 }
 void main() {
   vec4 src = texture(uScene, vUv);
@@ -156,30 +157,6 @@ function screenMaterial(fragmentShader: string, uniforms: Record<string, THREE.I
   });
 }
 
-// Player and GroundDecals submit textures.blob() on order-one planes.
-// Replace the two-step purple ink (which adds light on dark ground) in
-// place on creation, including late joins. Keep the owning texture's lifetime.
-function softenContact(mesh: THREE.InstancedMesh): void {
-  const mat = mesh.material;
-  if (mesh.renderOrder !== 1 || !(mat instanceof THREE.MeshBasicMaterial) ||
-      !mat.transparent || mat.depthWrite || !(mat.map instanceof THREE.CanvasTexture) ||
-      !(mesh.geometry instanceof THREE.PlaneGeometry)) return;
-  const { width, height } = mesh.geometry.parameters;
-  if (width !== height || width !== (mesh.isInstancedMesh ? 1 : 1.4)) return;
-  const canvas = mat.map.image as HTMLCanvasElement;
-  if (canvas.width !== 16 || canvas.height !== 16) return;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  const ink = ctx.createImageData(16, 16);
-  for (let i = 0; i < 256; i++) {
-    const r2 = ((i % 16 - 7.5) ** 2 + ((i >> 4) - 7.5) ** 2) / 64;
-    ink.data[i * 4 + 3] = Math.round(187 * Math.max(0, 1 - r2) ** 2);
-  }
-  ctx.putImageData(ink, 0, 0);
-  mat.map.needsUpdate = true;
-  filterPaint(mat.map, retroGlobals.uRetro.value);
-}
-
 export class StylisedLight {
   biome = 'meadow';
   rain = 0;
@@ -193,10 +170,21 @@ export class StylisedLight {
   private tint = new THREE.Color();
 
   /** Hero skins retain their named retro materials through pose and colour changes. */
-  watchRig(rig: { materials: THREE.ShaderMaterial[] }): void {
+  watchRig(rig: { materials: THREE.ShaderMaterial[]; mats?: { face: THREE.ShaderMaterial } }): void {
     if (this.rigs.has(rig)) return;
     this.rigs.add(rig);
-    for (const material of rig.materials) this.rimMaterial(material);
+    // Expressions swap the face map in place. The skin is not exposed by
+    // rig.mats, but its cached paint is shared by every hero and detail tier.
+    const skin = rig.mats && heroPaintMaps().skin;
+    for (const material of rig.materials) {
+      this.rimMaterial(material);
+      const isSkin = skin && material.uniforms.uMap?.value === skin;
+      if (material === rig.mats?.face || isSkin) {
+        material.userData.v3.toon = 0;
+        // Keep the painted peach bounce even under the helmet at full night.
+        if (isSkin) material.uniforms.uUnlit.value = 0.58;
+      }
+    }
   }
 
   private rimMaterial(material: THREE.ShaderMaterial): void {
@@ -209,7 +197,6 @@ export class StylisedLight {
     // Enemy batches are created lazily as enemy types first enter the arena.
     const watchBatch = (object: THREE.Object3D) => {
       const mesh = object as THREE.InstancedMesh;
-      if (mesh.isMesh) softenContact(mesh);
       const paint = mesh.material;
       if (!mesh.isInstancedMesh || !mesh.geometry.hasAttribute('instanceFlash')) return;
       const mat = (Array.isArray(paint) ? paint[0] : paint) as THREE.ShaderMaterial;
