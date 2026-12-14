@@ -1,5 +1,5 @@
 /**
- * v3-ui lane: original pixel-ink key art registry for menus (title, heroes, modes).
+ * v3-ui lane: original key art registry for menus (title, heroes, modes).
  * All assets live under `public/art/*.webp` (<= 250 KB each) and carry localized alt text.
  */
 import { escapeHtml, localize, t } from '../i18n';
@@ -16,22 +16,22 @@ export const TITLE_KEY_ART: KeyArtEntry = {
   kind: 'title',
   id: 'title',
   file: 'title-keyart.webp',
-  width: 1024,
-  height: 768,
+  width: 1920,
+  height: 1080,
 };
 
 export const HERO_KEY_ART: Record<string, KeyArtEntry> = {
-  rookie: { kind: 'hero', id: 'rookie', file: 'hero-rookie.webp', width: 448, height: 448 },
-  bulwark: { kind: 'hero', id: 'bulwark', file: 'hero-bulwark.webp', width: 448, height: 448 },
-  dash: { kind: 'hero', id: 'dash', file: 'hero-dash.webp', width: 448, height: 448 },
-  ace: { kind: 'hero', id: 'ace', file: 'hero-ace.webp', width: 448, height: 448 },
-  duelist: { kind: 'hero', id: 'duelist', file: 'hero-duelist.webp', width: 448, height: 448 },
-  furnace: { kind: 'hero', id: 'furnace', file: 'hero-furnace.webp', width: 448, height: 448 },
-  twin: { kind: 'hero', id: 'twin', file: 'hero-twin.webp', width: 448, height: 448 },
-  ronin: { kind: 'hero', id: 'ronin', file: 'hero-ronin.webp', width: 448, height: 448 },
-  tinker: { kind: 'hero', id: 'tinker', file: 'hero-tinker.webp', width: 448, height: 448 },
-  medic: { kind: 'hero', id: 'medic', file: 'hero-medic.webp', width: 448, height: 448 },
-  brawler: { kind: 'hero', id: 'brawler', file: 'hero-brawler.webp', width: 448, height: 448 },
+  rookie: { kind: 'hero', id: 'rookie', file: 'hero-rookie.webp', width: 360, height: 360 },
+  bulwark: { kind: 'hero', id: 'bulwark', file: 'hero-bulwark.webp', width: 360, height: 360 },
+  dash: { kind: 'hero', id: 'dash', file: 'hero-dash.webp', width: 360, height: 360 },
+  ace: { kind: 'hero', id: 'ace', file: 'hero-ace.webp', width: 360, height: 360 },
+  duelist: { kind: 'hero', id: 'duelist', file: 'hero-duelist.webp', width: 360, height: 360 },
+  furnace: { kind: 'hero', id: 'furnace', file: 'hero-furnace.webp', width: 360, height: 360 },
+  twin: { kind: 'hero', id: 'twin', file: 'hero-twin.webp', width: 360, height: 360 },
+  ronin: { kind: 'hero', id: 'ronin', file: 'hero-ronin.webp', width: 360, height: 360 },
+  tinker: { kind: 'hero', id: 'tinker', file: 'hero-tinker.webp', width: 360, height: 360 },
+  medic: { kind: 'hero', id: 'medic', file: 'hero-medic.webp', width: 360, height: 360 },
+  brawler: { kind: 'hero', id: 'brawler', file: 'hero-brawler.webp', width: 360, height: 360 },
 };
 
 export const MODE_KEY_ART: Record<string, KeyArtEntry> = {
@@ -70,8 +70,8 @@ export function modeArtEntry(id: string): KeyArtEntry {
 
 export function titleArtHtml(): string {
   const e = TITLE_KEY_ART;
-  const alt = escapeHtml(t('v3ui.titleArt'));
-  return `<figure class="v3-title-art px"><div class="v3-art-frame"><img src="${artUrl(e.file)}" alt="${alt}" width="${e.width}" height="${e.height}" loading="lazy" decoding="async" fetchpriority="low" /></div></figure>`;
+  const alt = escapeHtml(t('v3ui.titleScene'));
+  return `<figure class="v3-title-art px"><div class="v3-art-frame"><img src="${artUrl(e.file)}" alt="${alt}" width="${e.width}" height="${e.height}" loading="eager" decoding="async" fetchpriority="high" /></div></figure>`;
 }
 
 export function heroArtHtml(id: string, name: string, cls = 'v3-hero-art', decorative = false): string {

@@ -37,7 +37,7 @@ import { sfx } from '../../audio/sfx';
 import { bossTrack, music, type TrackId } from '../../audio/music';
 import { biomeForStage } from '../../data/biomes';
 import { skillTuning } from '../style';
-import { attractLead } from './attract';
+import { attractLead, frameTitle, titleLook } from './attract';
 import { applyTimeOfDay } from '../../render/biomeLook';
 import { retroGlobals } from '../../render/retroMaterial';
 import { BULLET_Y } from '../bullets';
@@ -159,7 +159,7 @@ export function updateSky(this: Game, frameDt: number): void {
   }
   // A new stage starts back at midday straight away; otherwise ease.
   this.dayK = want < this.dayK - 0.5 ? want : this.dayK + (want - this.dayK) * Math.min(1, frameDt * 0.8);
-  applyTimeOfDay(this.dayK);
+  applyTimeOfDay(this.screens.current === 'title' ? 0.38 : this.dayK);
   // Fog bank event: the fog rolls in close, then lifts.
   const fog = this.role === 'client' ? eventBehavior(this.netEvent?.[0]) === 'fog' : this.runEvents.fog;
   const k = this.fogK + ((fog ? 1 : 0) - this.fogK) * Math.min(1, frameDt * 1.2);
@@ -284,6 +284,8 @@ export function render(this: Game, alpha: number, frameDt: number): void {
   this.scars.render(rdt);
   streaks.render(rdt);
   lap('ren.particles+scars');
+  const onTitle = this.screens.current === 'title';
+  if (onTitle && this.ambience.raining) this.ambience.setRain(false);
   this.ambience.render(rdt, this.playerPos.x, this.playerPos.z, this.heroes.filter((h) => !h.left && !h.player.dead).map((h) => h.player));
   lap('ren.ambience');
   this.pickups.render(this.animTime);
@@ -367,6 +369,7 @@ export function render(this: Game, alpha: number, frameDt: number): void {
   this.renderStory();
   this.renderCinematics(frameDt); // cinematics lane: sky fall, reveal camera, overlays (systems/cinematics.ts)
 
+  if (onTitle) frameTitle(this);
   if (local.loadoutDirty) {
     local.loadoutDirty = false;
     this.hud.setLoadout(local.loadout());
@@ -395,7 +398,8 @@ export function render(this: Game, alpha: number, frameDt: number): void {
   this.updateMusic(frameDt, boss);
   this.updateSky(frameDt);
   lap('ren.music+sky');
-  this.updateLook(frameDt);
+  if (onTitle) titleLook(this, frameDt);
+  else this.updateLook(frameDt);
   renderField(this, a, held);
   lap('ren.look');
   this.updateSkyFx(frameDt);

@@ -1,4 +1,4 @@
-import { localizeHtml, localize } from '../i18n';
+import { getLanguage, localizeHtml, localize } from '../i18n';
 import type { Objective } from '../game/objectives';
 
 /**
@@ -149,7 +149,7 @@ export class ObjectiveHud {
     const on = Math.floor((Math.min(o.cur, o.max) / Math.max(1, o.max)) * segs + 1e-6);
     const hp = (o.kind === 'beacon' || o.kind === 'escort') && o.active ? Math.round(o.hp) : -1; // escort: the core's life
     const sub = o.state === 'done' ? 'COMPLETE! CHEST + GOLD' : o.state === 'failed' ? 'FAILED' : o.hint;
-    const key = `${o.kind}|${o.state}|${o.title}|${o.count}|${sub}|${on}|${hp}`;
+    const key = `${getLanguage()}|${o.kind}|${o.state}|${o.title}|${o.count}|${sub}|${on}|${hp}`;
     if (key !== this.last) {
       this.last = key;
       let bar = '';
