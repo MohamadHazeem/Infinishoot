@@ -1,21 +1,27 @@
-# Where InfiniShoot stands (updated 2026-12-13 evening, working until Thu 17 Dec)
+# Where InfiniShoot stands (updated 2026-12-14, paused)
 
 Roadmap: docs/ROADMAP.md. Gate lane briefs: docs/parallel-builds/gates/. v3 north star, lane contract and round-1 briefs: docs/parallel-builds/v3/.
 
+## Scope (owner, 13 Dec 2026)
+Only graphics, 3D, gameplay and the sound system. Languages, mobile, console, launch and online services are out of scope; new strings are English only (missing translations fall back to English and only warn in tests).
+
 ## Branches (all on GitHub)
-- `main`: Gates 1-10 and v3 rounds 1-2 (PR #10, merged 2026-12-13; GitHub Pages and the Worker redeployed).
-- `v3-int`: integration branch = main + v3 round 3 (`lane/v3r3-light`, `lane/v3r3-fx`).
-- Ready to merge into `v3-int`: `lane/g11-det2` (the determinism lane plus its review fixes; shifts the balance numbers on purpose, see notes/lanes/g11-det2.md) and `lane/g11-lang` (native-quality Spanish and Brazilian Portuguese pass).
+- `main` = `v3-int`: Gates 1-10, v3 rounds 1-5 lighting, the sound recorder and first mix fixes, determinism (PR #11, merged 2026-12-14; GitHub Pages redeployed).
+- Committed, not merged (each lane branch's last commit says whether it was finished or paused):
+  - `lane/gp-pace` (finished): pressure cycles with releases, no adaptive resistance, fewer bigger level-ups, readable lava, six elite modifiers. Normal skilled-bot clear rose to 67.5% (target 45-55%) and the legacy tests elites2, g2pressure and g4nemesis need updating.
+  - `lane/gp-feel` (paused, WIP): hit impact and kill-stops, breakable armour, rank behaviours (`fx` on track ranks), faster first dash.
+  - `lane/gp-bosses` (paused, WIP): counters open a damage window instead of fixed damage, less boss dead time, final-phase climax.
+  - `lane/snd-music` (paused, WIP): per-biome motifs and form, music that follows the pressure cycles.
 
-## v3 visual leap: state on 2026-12-13
-- Round 3 lanes self-scored 6-8 per scene (lighting) and 6-7 (effects and readability); an independent re-score by another model family follows the round-3 screenshots (`shots/v3-r3`).
-- Still open after round 3 (lane notes notes/lanes/v3r3-light.md and v3r3-fx.md): dense magma and snow scenes where hostile rings and beams cross the hero, the snow stage reads dark and blue, the title scene, LOW performance not re-measured, level-up card fit not checked by eye.
+## Scores (independent reviewer, another model family, absolute 0-10 per scene)
+Round 3: 2.5-4.5. Round 4: 4.5-5. Round 5 (lighting only so far) not scored. Gameplay review (2026-12-14): feel 6, enemies 6, bosses 7, builds 5, pacing 5, bloat 3.
 
-## Next steps
-1. Merge `lane/g11-det2` and `lane/g11-lang` into `v3-int`; run typecheck, tests and smoke once; refresh the macOS visual baselines for the round-3 look (`npm run visual -- --update`, look at every image).
-2. Independent re-score of round 3 (brief .agent-logs/briefs/review-v3r3-visual.md, AUTHOR=gpt), then round 4 on the lowest criteria, two lanes at a time.
-3. PR `v3-int` -> `main`: CI needs new Linux visual and balance baselines from the run's artifacts (`visual-diffs`, `balance-replay` into tests/visual/linux/); look at them before committing.
-4. Owner-only launch steps in docs/LAUNCH.md; real playtests; re-capture the trailer masters.
+## Resume order
+1. Finish and review the paused lanes (restart each from its branch with its brief in .agent-logs/briefs/, or review the WIP diff directly).
+2. Balance lane on gp-int = v3-int + gp-pace + gp-feel: fix the three legacy tests, bring Normal back to 45-55% (skillbot 40 runs), then merge.
+3. Round 5 effects/HUD lane (brief v3r5-fx.md), then re-capture (`node scripts/agents/showcase.mjs shots/v3-r5`) and an independent re-score.
+4. Sound: a listening review by Gemini (brief review-sound.md; the clips are in the snd-listen worktree's shots/), then mix and impact lanes.
+5. The owner's open decision: whether to cut and merge the overlapping systems the gameplay review flagged (crafting, mutations, last stand, rewind outside Assist, the cash-in button, the opening shop; fold rule cards, capstones, curses with pacts, and the four event systems).
 
 ## Known open items
 - After `git pull` on a machine with existing node_modules, run `npm install` (or `npm run postinstall`): a guarded postinstall patch makes Three.js UUIDs use Web Crypto so model construction never consumes the seeded Math.random stream.
