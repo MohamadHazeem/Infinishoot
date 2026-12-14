@@ -17,7 +17,7 @@ import { music } from '../../audio/music';
 import { sfx } from '../../audio/sfx';
 import { Team } from '../bullets';
 import { access, settings } from '../settings';
-import { PHASE_LINES, bossMoveTuning, bossTuning, phaseGate, startIntro, startPhase, type BossApi } from '../bosses';
+import { PHASE_LINES, bossMoveTuning, bossTuning, coreBoss, phaseGate, startIntro, startPhase, type BossApi } from '../bosses';
 import type { BossNet } from '../bossField';
 import { introTuning } from '../bossIntro';
 import type { Enemy, EnemyCtx } from '../enemies';
@@ -140,7 +140,10 @@ export function bossHpGate(this: Game, e: Enemy): void {
   const lines = e.def.remixLines ? ['', ...e.def.remixLines] : (PHASE_LINES[e.def.behavior] ?? []);
   const mini = !!e.def.miniboss;
   const last = phase > (e.def.phases?.length ?? 0);
-  this.vfx.banner(mini ? `${e.def.name.toUpperCase()} ENRAGED!` : last ? 'FINAL PHASE!' : `PHASE ${phase}!`, mini ? 'LOOK OUT' : (lines[phase - 1] ?? ''), mini ? 1.4 : 2);
+  // The final roar already plays the named act. Keep the first title off the next puzzle.
+  if (!last || !coreBoss(e)) {
+    this.vfx.banner(mini ? `${e.def.name.toUpperCase()} ENRAGED!` : last ? 'FINAL PHASE!' : `PHASE ${phase}!`, mini ? 'LOOK OUT' : (lines[phase - 1] ?? ''), mini ? 1.4 : coreBoss(e) ? e.roarT + 0.4 : 2);
+  }
   this.vfx.sound(cue('bossPhase', 'boss'), e.x, e.z);
   const voice = bossVoiceCue(e.def, 'phase'); // own roar, choir stab, phase line (src/audio/voices.ts)
   this.vfx.sound(voice || cue('bossRoar', 'bossWindup'), voice ? NaN : e.x, voice ? NaN : e.z, 0.7);
@@ -161,14 +164,16 @@ export function startBossIntro(this: Game, e: Enemy): void {
   this.director.resetBossClock(e.def.id);
   this.director.enrageIn = enrageTarget(this.stage, this.difficulty.id);
   const on = settings.bossIntros !== false;
-  startIntro(e, on ? bossTuning.intro : 0.6);
+  const core = coreBoss(e);
+  const cinematic = on && settings.cinematics !== 'off';
+  startIntro(e, core ? (cinematic ? bossTuning.coreIntro : bossTuning.quickIntro) : on ? bossTuning.intro : 0.6);
   this.introUid = e.uid;
   this.introLeft = introTuning.length;
   const voice = bossVoiceCue(e.def, 'intro'); // own roar, then the intro line (src/audio/voices.ts)
   this.vfx.sound(voice || cue('bossRoar', 'boss'), voice ? NaN : e.x, voice ? NaN : e.z);
   this.vfx.shake(NaN, NaN, 0.6);
   if (on) {
-    this.slowMoT = Math.max(this.slowMoT, 0.9);
+    if (!core || cinematic) this.slowMoT = Math.max(this.slowMoT, core ? bossTuning.quickIntro : 0.9);
     this.bossIntro.start(e.uid, e.def.name, e.def.title ?? '', e.def.bodyColor);
   } else this.hud.showBanner('WARNING!', `${e.def.name.toUpperCase()} APPROACHES`, 2.2);
   remixArrival.call(this, e); // rematches say so (systems/bossLane.ts)
@@ -178,7 +183,10 @@ export function startBossIntro(this: Game, e: Enemy): void {
 export function skipBossIntro(this: Game): void {
   if (!this.authority) return;
   this.slowMoT = 0;
-  if (this.boss && this.boss.uid === this.introUid && this.boss.roarT > 0.3 && this.boss.phase === 1) this.boss.roarT = 0.3;
+  const b = this.boss;
+  if (b && b.uid === this.introUid && b.phase === 1 && b.roarT > 0) {
+    b.t = b.roarT = Math.min(b.roarT, coreBoss(b) ? bossTuning.quickIntro : 0.3);
+  }
   this.introLeft = 0;
 }
 

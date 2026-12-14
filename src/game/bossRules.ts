@@ -9,7 +9,7 @@ import type { Enemy } from './enemies';
 export const bossRuleTuning = {
   /** Freezes on boss-like enemies last this fraction of their normal time. */
   freezeMul: 0.15,
-  enrageTargets: [45, 55, 65, 85],
+  enrageTargets: [60, 70, 65, 85],
   enrageInterval: 20,
   assistDelay: 90,
   damagePerStep: 0.10,

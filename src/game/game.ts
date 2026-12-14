@@ -122,7 +122,7 @@ import * as AnimSys from './systems/anim';
 import * as LookSys from './systems/look';
 import * as BossFightSys from './systems/bossFight';
 import { BossField } from './bossField';
-import { BossActs } from './bossesActs';
+import { BossActs, actTuning, counterOpen } from './bossesActs';
 import { enemyPhotoSubjects } from '../ui/photoSubjects';
 import { SceneBossIntro as BossIntro } from './cutscene';
 import type { BossApi } from './bosses';
@@ -803,7 +803,10 @@ export class Game implements HeroWorld {
   mods2Crit = Mods2Sys.mods2Crit;
   mods2Heal = Mods2Sys.mods2Heal;
   setsStep = SetsSys.setsStep;
-  setsDamageMul = SetsSys.setsDamageMul;
+  // Compose at the non-fixed, post-Mod multiplier so flat bonuses double too.
+  setsDamageMul(e: Enemy, by: Hero): number {
+    return SetsSys.setsDamageMul.call(this, e, by) * (counterOpen(e) ? actTuning.damageMul : 1);
+  }
   setsHit = SetsSys.setsHit;
   setsKill = SetsSys.setsKill;
   setsBlastMul = SetsSys.setsBlastMul;
@@ -1804,6 +1807,8 @@ export class Game implements HeroWorld {
     updateElites2.call(this, dt);
     const previousLure = EnemyAiSys.preparePatrols(this, dt);
     if (this.bossMaker.active) this.bossMaker.step(this, dt);
+    // Frozen brains skip their timer tick. The counter still runs on combat time.
+    if (this.boss && this.boss.frozen > 0 && counterOpen(this.boss)) this.boss.t -= dt;
     if (this.director.enrageStep && this.boss?.active) BossFightSys.enragedEnemyStep(this, dt);
     else this.enemies.update(dt, this.enemyCtx);
     this.enemyCtx.lure = previousLure;

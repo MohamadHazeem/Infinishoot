@@ -1,0 +1,508 @@
+{
+  "date": "2026-12-14",
+  "firstSeed": 1,
+  "secondsCap": 2100,
+  "requestedRunsPerDifficulty": 40,
+  "difficulties": [
+    "normal"
+  ],
+  "hero": "rookie",
+  "season": "off",
+  "pet": "none",
+  "results": [
+    {
+      "seed": 1,
+      "difficulty": "normal",
+      "tuning": {
+        "reactionMs": 180,
+        "aimErrorDeg": 4,
+        "decisionHz": 10
+      },
+      "log": [
+        "st1 t=0 lv=1 hp=100",
+        "st1 t=28 lv=3 hp=94",
+        "st1 t=57 lv=4 hp=100",
+        "st1 t=85 lv=8 hp=100",
+        "st1 t=113 lv=10 hp=100",
+        "st1 t=139 lv=12 hp=104",
+        "st1 t=165 lv=14 hp=110",
+        "st1 t=191 lv=15 hp=113",
+        "st1 t=218 lv=17 hp=120",
+        "st1 t=243 lv=18 hp=107",
+        "st1 t=268 lv=18 hp=16",
+        "st2 t=18 lv=19 hp=140",
+        "st2 t=46 lv=19 hp=140",
+        "st2 t=75 lv=20 hp=140",
+        "st2 t=101 lv=21 hp=140",
+        "st2 t=127 lv=22 hp=140",
+        "st2 t=153 lv=23 hp=140",
+        "st2 t=180 lv=23 hp=108",
+        "st2 t=205 lv=24 hp=112",
+        "st2 t=230 lv=25 hp=140",
+        "st2 t=256 lv=26 hp=123",
+        "st3 t=7 lv=26 hp=140",
+        "st3 t=33 lv=27 hp=140",
+        "st3 t=60 lv=28 hp=170",
+        "st3 t=88 lv=29 hp=170",
+        "st3 t=115 lv=30 hp=170",
+        "st3 t=138 lv=31 hp=170",
+        "st3 t=163 lv=32 hp=126",
+        "st3 t=190 lv=33 hp=156",
+        "st3 t=217 lv=34 hp=162",
+        "st3 t=244 lv=35 hp=153",
+        "st4 t=11 lv=35 hp=141",
+        "st4 t=39 lv=36 hp=170",
+        "st4 t=66 lv=37 hp=162",
+        "st4 t=91 lv=38 hp=143",
+        "st4 t=118 lv=39 hp=170",
+        "st4 t=145 lv=40 hp=161",
+        "st4 t=171 lv=41 hp=190",
+        "st4 t=199 lv=42 hp=190",
+        "st4 t=225 lv=43 hp=183",
+        "st4 t=250 lv=44 hp=154"
+      ],
+      "mode": "dead",
+      "stage": 4,
+      "stageReached": 4,
+      "t": 258,
+      "level": 44,
+      "kills": 38956,
+      "alive": 112,
+      "maxAlive": 327,
+      "hp": 0,
+      "weapons": "buster12 charge15 glass_gale1 swarm6 crafted3 drones3",
+      "passives": "{\"magnet\":5,\"heart\":3,\"armor\":5,\"focus_lens\":2,\"power_cell\":4,\"sneakers\":5}",
+      "avgMs": 14.3,
+      "worstMs": 840426.92,
+      "ranks": 30,
+      "stages": [
+        "st1: lv18 ranks 7 evos 0",
+        "st2: lv26 ranks 19 evos 1",
+        "st3: lv35 ranks 24 evos 2"
+      ],
+      "firstEvo": "st2 lv22",
+      "bosses": [
+        {
+          "stage": 1,
+          "id": "king",
+          "seconds": 30.85,
+          "killed": true
+        },
+        {
+          "stage": 2,
+          "id": "rex",
+          "seconds": 28.4,
+          "killed": true
+        },
+        {
+          "stage": 3,
+          "id": "queen",
+          "seconds": 9.94,
+          "killed": true
+        },
+        {
+          "stage": 4,
+          "id": "omega",
+          "seconds": 17.72,
+          "killed": false
+        }
+      ],
+      "died": true,
+      "causeOfDeath": "omega",
+      "lastHits": [
+        {
+          "stage": 4,
+          "seconds": 1045.96,
+          "source": "v_shooter",
+          "damage": 40,
+          "hp": 146
+        },
+        {
+          "stage": 4,
+          "seconds": 1049.77,
+          "source": "slug",
+          "damage": 5,
+          "hp": 152
+        },
+        {
+          "stage": 4,
+          "seconds": 1053.14,
+          "source": "v_chonk",
+          "damage": 72,
+          "hp": 116
+        },
+        {
+          "stage": 4,
+          "seconds": 1053.87,
+          "source": "omega",
+          "damage": 95,
+          "hp": 24
+        },
+        {
+          "stage": 4,
+          "seconds": 1056.25,
+          "source": "omega",
+          "damage": 27,
+          "hp": 0
+        }
+      ],
+      "damageByStage": {
+        "1": 206,
+        "2": 194,
+        "3": 124,
+        "4": 750
+      },
+      "dashes": 303,
+      "parries": 366,
+      "clearedStages": [
+        1,
+        2,
+        3
+      ],
+      "loopCleared": false,
+      "runSeconds": 1056.25,
+      "simulatedSeconds": 1208.38
+    },
+    {
+      "seed": 2,
+      "difficulty": "normal",
+      "tuning": {
+        "reactionMs": 180,
+        "aimErrorDeg": 4,
+        "decisionHz": 10
+      },
+      "log": [
+        "st1 t=0 lv=1 hp=100",
+        "st1 t=28 lv=3 hp=100",
+        "st1 t=57 lv=4 hp=81",
+        "st1 t=84 lv=6 hp=100",
+        "st1 t=111 lv=9 hp=96",
+        "st1 t=137 lv=11 hp=88",
+        "st1 t=163 lv=13 hp=100",
+        "st1 t=188 lv=15 hp=87",
+        "st1 t=213 lv=17 hp=97",
+        "st1 t=237 lv=18 hp=68",
+        "st1 t=260 lv=19 hp=92",
+        "st2 t=22 lv=19 hp=100",
+        "st2 t=47 lv=20 hp=100",
+        "st2 t=73 lv=21 hp=83",
+        "st2 t=101 lv=21 hp=90",
+        "st2 t=126 lv=22 hp=91",
+        "st2 t=150 lv=23 hp=71",
+        "st2 t=174 lv=24 hp=4",
+        "st2 t=199 lv=25 hp=81",
+        "st2 t=221 lv=26 hp=59",
+        "st2 t=244 lv=27 hp=79",
+        "st3 t=1 lv=27 hp=170",
+        "st3 t=27 lv=28 hp=170",
+        "st3 t=53 lv=29 hp=170",
+        "st3 t=77 lv=30 hp=153",
+        "st3 t=100 lv=31 hp=170",
+        "st3 t=125 lv=32 hp=170",
+        "st3 t=147 lv=33 hp=170",
+        "st3 t=173 lv=34 hp=170",
+        "st3 t=195 lv=35 hp=190",
+        "st3 t=218 lv=36 hp=168",
+        "st3 t=240 lv=36 hp=190",
+        "st3 t=258 lv=37 hp=190",
+        "st4 t=27 lv=38 hp=190",
+        "st4 t=53 lv=39 hp=188",
+        "st4 t=77 lv=40 hp=185",
+        "st4 t=101 lv=41 hp=190",
+        "st4 t=126 lv=42 hp=190",
+        "st4 t=148 lv=43 hp=173",
+        "st4 t=173 lv=44 hp=190",
+        "st4 t=197 lv=45 hp=180",
+        "st4 t=221 lv=46 hp=101",
+        "st4 t=246 lv=48 hp=115"
+      ],
+      "mode": "cleared",
+      "stage": 4,
+      "stageReached": 4,
+      "t": 263,
+      "level": 48,
+      "kills": 40857,
+      "alive": 0,
+      "maxAlive": 398,
+      "hp": 210,
+      "weapons": "buster12 charge15 tesla5 aura5 discs6 drones6",
+      "passives": "{\"armor\":5,\"magnet\":4,\"heart\":4,\"nanobots\":3,\"growth\":5,\"capacitor\":4}",
+      "avgMs": 14.05,
+      "worstMs": 857655.9,
+      "ranks": 31,
+      "stages": [
+        "st1: lv19 ranks 7 evos 0",
+        "st2: lv27 ranks 13 evos 1",
+        "st3: lv37 ranks 24 evos 1",
+        "st4: lv48 ranks 31 evos 3"
+      ],
+      "firstEvo": "st2 lv25",
+      "bosses": [
+        {
+          "stage": 1,
+          "id": "king",
+          "seconds": 19.74,
+          "killed": true
+        },
+        {
+          "stage": 2,
+          "id": "rex",
+          "seconds": 22.45,
+          "killed": true
+        },
+        {
+          "stage": 3,
+          "id": "queen",
+          "seconds": 17.73,
+          "killed": true
+        },
+        {
+          "stage": 4,
+          "id": "omega",
+          "seconds": 22.57,
+          "killed": true
+        }
+      ],
+      "died": false,
+      "causeOfDeath": null,
+      "lastHits": [
+        {
+          "stage": 4,
+          "seconds": 1005.33,
+          "source": "spinner",
+          "damage": 21,
+          "hp": 117.93
+        },
+        {
+          "stage": 4,
+          "seconds": 1006.39,
+          "source": "slug",
+          "damage": 12,
+          "hp": 107.88
+        },
+        {
+          "stage": 4,
+          "seconds": 1007.23,
+          "source": "slug",
+          "damage": 12,
+          "hp": 97.63
+        },
+        {
+          "stage": 4,
+          "seconds": 1010.32,
+          "source": "lava",
+          "damage": 15,
+          "hp": 86.42
+        },
+        {
+          "stage": 4,
+          "seconds": 1045.87,
+          "source": "slug",
+          "damage": 11,
+          "hp": 140.41
+        }
+      ],
+      "damageByStage": {
+        "1": 157,
+        "2": 418,
+        "3": 259,
+        "4": 260
+      },
+      "dashes": 617,
+      "parries": 738,
+      "clearedStages": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "loopCleared": true,
+      "runSeconds": 1052.1,
+      "simulatedSeconds": 1283.12
+    },
+    {
+      "seed": 3,
+      "difficulty": "normal",
+      "tuning": {
+        "reactionMs": 180,
+        "aimErrorDeg": 4,
+        "decisionHz": 10
+      },
+      "log": [
+        "st1 t=0 lv=1 hp=100",
+        "st1 t=28 lv=3 hp=87",
+        "st1 t=56 lv=7 hp=117",
+        "st1 t=84 lv=8 hp=112",
+        "st1 t=111 lv=10 hp=112",
+        "st1 t=138 lv=12 hp=117",
+        "st1 t=166 lv=14 hp=130",
+        "st1 t=189 lv=16 hp=124",
+        "st1 t=216 lv=17 hp=130",
+        "st1 t=241 lv=19 hp=126",
+        "st2 t=9 lv=19 hp=130",
+        "st2 t=37 lv=20 hp=130",
+        "st2 t=64 lv=21 hp=130",
+        "st2 t=90 lv=22 hp=130",
+        "st2 t=115 lv=23 hp=130",
+        "st2 t=142 lv=24 hp=130",
+        "st2 t=166 lv=25 hp=130",
+        "st2 t=192 lv=25 hp=130",
+        "st2 t=217 lv=27 hp=130",
+        "st2 t=240 lv=28 hp=112",
+        "st2 t=264 lv=28 hp=130",
+        "st3 t=18 lv=29 hp=130",
+        "st3 t=46 lv=30 hp=130",
+        "st3 t=72 lv=31 hp=130",
+        "st3 t=99 lv=32 hp=130",
+        "st3 t=125 lv=33 hp=130",
+        "st3 t=151 lv=34 hp=130",
+        "st3 t=167 lv=35 hp=97",
+        "st3 t=167 lv=35 hp=31",
+        "st3 t=185 lv=35 hp=103",
+        "st3 t=212 lv=36 hp=130",
+        "st3 t=238 lv=37 hp=130",
+        "st4 t=8 lv=37 hp=130",
+        "st4 t=35 lv=38 hp=130",
+        "st4 t=58 lv=39 hp=81",
+        "st4 t=83 lv=40 hp=130",
+        "st4 t=109 lv=41 hp=130",
+        "st4 t=132 lv=42 hp=125",
+        "st4 t=156 lv=43 hp=130",
+        "st4 t=182 lv=44 hp=130",
+        "st4 t=206 lv=45 hp=117",
+        "st4 t=231 lv=46 hp=130",
+        "st4 t=253 lv=47 hp=97"
+      ],
+      "mode": "cleared",
+      "stage": 4,
+      "stageReached": 4,
+      "t": 265,
+      "level": 47,
+      "kills": 40926,
+      "alive": 0,
+      "maxAlive": 434,
+      "hp": 92.42,
+      "weapons": "buster12 charge16 drones5 prism5 discs6 aura6",
+      "passives": "{\"capacitor\":5,\"big_bang\":3,\"nanobots\":4,\"magnet\":4,\"tesla_boots\":4,\"growth\":4}",
+      "avgMs": 2.38,
+      "worstMs": 671.84,
+      "ranks": 33,
+      "stages": [
+        "st1: lv19 ranks 9 evos 0",
+        "st2: lv28 ranks 19 evos 1",
+        "st3: lv37 ranks 27 evos 3",
+        "st4: lv47 ranks 33 evos 3"
+      ],
+      "firstEvo": "st2 lv26",
+      "bosses": [
+        {
+          "stage": 1,
+          "id": "king",
+          "seconds": 12.02,
+          "killed": true
+        },
+        {
+          "stage": 2,
+          "id": "rex",
+          "seconds": 24.25,
+          "killed": true
+        },
+        {
+          "stage": 3,
+          "id": "golden_king",
+          "seconds": 37.29,
+          "killed": true
+        },
+        {
+          "stage": 3,
+          "id": "queen",
+          "seconds": 9.3,
+          "killed": true
+        },
+        {
+          "stage": 4,
+          "id": "omega",
+          "seconds": 25.07,
+          "killed": true
+        }
+      ],
+      "died": false,
+      "causeOfDeath": null,
+      "lastHits": [
+        {
+          "stage": 4,
+          "seconds": 1062.71,
+          "source": "slug",
+          "damage": 8,
+          "hp": 95
+        },
+        {
+          "stage": 4,
+          "seconds": 1063.79,
+          "source": "omega",
+          "damage": 40,
+          "hp": 89.3
+        },
+        {
+          "stage": 4,
+          "seconds": 1068.35,
+          "source": "omega",
+          "damage": 65,
+          "hp": 50.78
+        },
+        {
+          "stage": 4,
+          "seconds": 1071.86,
+          "source": "the_ring_of_fire",
+          "damage": 7,
+          "hp": 53
+        },
+        {
+          "stage": 4,
+          "seconds": 1074.96,
+          "source": "the_ring_of_fire",
+          "damage": 7,
+          "hp": 49.72
+        }
+      ],
+      "damageByStage": {
+        "1": 88,
+        "2": 208,
+        "3": 349,
+        "4": 762
+      },
+      "dashes": 479,
+      "parries": 547,
+      "clearedStages": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "loopCleared": true,
+      "runSeconds": 1077.22,
+      "simulatedSeconds": 1279.28
+    }
+  ],
+  "summary": {
+    "normal": {
+      "runs": 3,
+      "stageClearPct": [
+        100,
+        100,
+        100,
+        66.66666666666667
+      ],
+      "loopClearPct": 66.66666666666667,
+      "medianStage": 4,
+      "meanRunSeconds": 1061.9,
+      "incomplete": 0,
+      "topCauses": [
+        [
+          "omega",
+          1
+        ]
+      ]
+    }
+  }
+}

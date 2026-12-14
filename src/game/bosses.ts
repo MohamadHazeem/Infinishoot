@@ -9,7 +9,7 @@ import { BIOME3_PHASE_LINES } from '../data/biome3';
  * Phases: every boss def lists the HP fractions where its next phase starts
  * (`EnemyDef.phases`). Game.damage clamps HP at the threshold (`phaseGate`), so
  * a burst can't skip a phase, and the boss roars: idle and invulnerable for
- * `bossTuning.roar` seconds, then it opens its new attack set.
+ * a brief beat, then it opens its new attack set.
  *
  *   King Bopper  P1 rings, summons, jump slam; P2 slams chain and send out
  *                shockwave rings (dash through them); P3 three-hop slams, double
@@ -47,8 +47,17 @@ export const bossTuning = {
   enragePace: 0.7, // Omega: extra pace multiplier from phase 2
   phaseSpeed: [1, 1.12, 1.25], // regular bosses: move speed per phase
   phasePace: [1, 0.85, 0.72], // regular bosses: pause multiplier per phase
-  roar: 1.4, // seconds of invulnerable roar at a phase change
-  intro: 1.5, // seconds the boss idles (invulnerable) during its entrance
+  roar: 1, // core bosses, first phase change
+  otherRoar: 1.4, // mini-bosses and encounters with their own choreography
+  lastRoar: 0.8, // second phase change of the four counter fights
+  lastLead: 0.15, // start the final puzzle almost on the downbeat
+  lastPace: 0.75, // tighten pauses, never the tell or the reward
+  lastWave: 0.4, // Rex fits all four gap waves in his 1.5 s volley
+  lastFan: 0.27, // Queen fits five fans in 1.2 s
+  lastSpiral: 0.085, // Omega alternates arms faster
+  intro: 1.5, // legacy encounters
+  coreIntro: 0.45, // brief landing after the cinematic
+  quickIntro: 0.25, // skipped or disabled entrance
 };
 
 /** Omega Overlord (final boss) phases; it uses bossTuning too (phase 2 counts as enraged). */
@@ -82,7 +91,7 @@ export const bossMoveTuning = {
 };
 
 /** Boss special moves (beyond the BossAction the codec carries). Index = net code. */
-export const BOSS_MOVES = ['', 'eight', 'breath', 'hive', 'wall', 'grid', 'drop', 'punch', 'pinball', 'gust', 'board', 'crown', 'brake', 'brood', 'scan', 'brakeRush', 'switchback', 'skipFork', 'skipCentre', 'petals'] as const; // grid..board: biome bosses (src/game/bosses3.ts)
+export const BOSS_MOVES = ['', 'eight', 'breath', 'hive', 'wall', 'grid', 'drop', 'punch', 'pinball', 'gust', 'board', 'crown', 'brake', 'brood', 'scan', 'brakeRush', 'switchback', 'skipFork', 'skipCentre', 'petals', 'open'] as const; // grid..board: biome bosses (src/game/bosses3.ts)
 export type BossMove = (typeof BOSS_MOVES)[number];
 
 /** Short line shown with each phase change. */
@@ -143,16 +152,21 @@ export function phaseGate(e: Pick<Enemy, 'hp' | 'maxHp' | 'phase'> & { def: { ph
   return e.phase + 1;
 }
 
+export function coreBoss(e: Enemy): boolean {
+  const id = e.def.id;
+  return id === 'king' || id === 'rex' || id === 'queen' || id === 'omega';
+}
+
 /** Enter a new phase: roar (idle, invulnerable), then the new attack set starts from its first move. */
 export function startPhase(e: Enemy, phase: number): void {
   e.phase = phase;
   e.enraged = true;
-  idle(e, bossTuning.roar);
+  idle(e, !coreBoss(e) ? bossTuning.otherRoar : phase === 3 ? bossTuning.lastRoar : bossTuning.roar);
   e.squash(-10);
 }
 
 /** Entrance: idle and invulnerable while the title card plays. */
-export function startIntro(e: Enemy, seconds = bossTuning.intro): void {
+export function startIntro(e: Enemy, seconds = coreBoss(e) ? bossTuning.coreIntro : bossTuning.intro): void {
   idle(e, seconds);
 }
 
@@ -209,8 +223,9 @@ export function bossSpeed(e: Enemy, speed: number): number {
 
 /** Multiplier on boss pauses and recovery (smaller = more aggressive). */
 export function pace(e: Enemy): number {
-  if (e.def.behavior === 'omega') return bossTuning.pace * (e.enraged ? bossTuning.enragePace : 1) * (e.phase >= 3 ? omegaTuning.phase3Pace : 1);
-  return bossTuning.pace * (bossTuning.phasePace[e.phase - 1] ?? 0.72);
+  const pause = bossTuning.pace * (e.phase === 3 && coreBoss(e) ? bossTuning.lastPace : 1);
+  if (e.def.behavior === 'omega') return pause * (e.enraged ? bossTuning.enragePace : 1) * (e.phase >= 3 ? omegaTuning.phase3Pace : 1);
+  return pause * (bossTuning.phasePace[e.phase - 1] ?? 0.72);
 }
 
 /** Telegraphed ground strike on (x, z) plus `n` more scattered around it, landing one after another. */
@@ -259,10 +274,15 @@ export function updateBoss(e: Enemy, dt: number, ctx: EnemyCtx, nx: number, nz: 
     if (e.roarT <= 0) {
       e.roarT = 0;
       e.state = 'move';
-      e.timerA = 0.5;
+      e.timerA = e.phase === 3 && coreBoss(e) ? bossTuning.lastLead : 0.5;
       e.squash(8);
     }
     return false;
+  }
+  // Hold the socket steady and pause arena twists while the team unloads.
+  if (e.move === 'open') {
+    if (e.t > 0) return true;
+    e.move = '';
   }
   if (e.def.id === 'maestro') {
     e.facing = Math.atan2(nx, nz);
@@ -592,7 +612,7 @@ function rex(e: Enemy, dt: number, ctx: EnemyCtx, nx: number, nz: number, dist: 
       }
     } else if (e.timerB <= 0 && e.burst > 0) {
       // Shockwave rings with a gap that rotates each wave.
-      e.timerB = 0.5;
+      e.timerB = ph === 3 && e.def.id === 'rex' ? bossTuning.lastWave : 0.5;
       e.burst--;
       e.squash(-6);
       const n = 22;
@@ -676,7 +696,7 @@ function queen(e: Enemy, dt: number, ctx: EnemyCtx, nx: number, nz: number, dist
       e.move = '';
       enter(e, 'recover', 1.4 * pace(e), 8);
     } else if (e.action === 'volley') {
-      e.burst = mini ? 2 : ph >= 2 ? 4 : 3;
+      e.burst = ph === 3 && e.def.id === 'queen' ? 5 : mini ? 2 : ph >= 2 ? 4 : 3;
       e.spin = 0;
       enter(e, 'attack', 1.2, 4);
     } else if (e.action === 'rain') {
@@ -695,7 +715,7 @@ function queen(e: Enemy, dt: number, ctx: EnemyCtx, nx: number, nz: number, dist
   if (e.state === 'attack') {
     e.spin -= dt;
     if (e.spin <= 0 && e.burst > 0) {
-      e.spin = 0.35;
+      e.spin = ph === 3 && e.def.id === 'queen' ? bossTuning.lastFan : 0.35;
       e.burst--;
       const base = Math.atan2(nz, nx);
       const fan = R?.fanBullets ?? 7; // the fan widens with the bullets, keeping its gaps
@@ -820,7 +840,7 @@ function omega(e: Enemy, dt: number, ctx: EnemyCtx, nx: number, nz: number, spee
     if (e.action === 'spiral') {
       // Fast arms one way, slower sparse arms the other: weave through the lattice.
       while (e.timerB <= 0) {
-        e.timerB += 0.1;
+        e.timerB += ph === 3 && e.def.id === 'omega' ? bossTuning.lastSpiral : 0.1;
         e.burst = e.burst ? 0 : 1;
         for (let k = 0; k < 3; k++) {
           const a = e.spin + (k / 3) * Math.PI * 2;
