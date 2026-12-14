@@ -1,3 +1,4 @@
+import { ISLAND_RULES } from '../data/biomeRules';
 import { Model, PI } from './propsModel';
 import { sides, bush, crystal, flame, cog, banner, themes } from './propsKits';
 
@@ -341,5 +342,60 @@ export function vault(id: string) {
       0,
       'light',
     );
+  return m;
+}
+
+/** The open chamber has two low braziers and a hinged treasure coffer.
+ * Keep the opening clear and the hinge on the north side. */
+export function furnaceVault() {
+  const floor = new Model(), lid = new Model();
+  const [base, mid, trim] = themes.magma;
+  floor.part('taper', '#35253b', 0, .09, 0, 2.58, .18, 1.92);
+  floor.part('drum', base, 0, .18, 0, 2.32, .13, 1.75);
+  floor.part('drum', '#332539', 0, .25, 0, 1.58, .08, 1.28);
+  floor.part('hoop', trim, 0, .30, 0, 1.43, 1.15, .42, 0, PI / 2);
+  for (const side of sides) {
+    const x = side * 1.78;
+    for (let j = 0; j < 3; j++) {
+      const h = 1.08 - .26 * j;
+      floor.part('taper', base, x, .21 + h / 2, -.95 + .6 * j, .54, h, .49);
+      floor.part('drum', mid, x, .21 + h, -.95 + .6 * j, .43, .1, .41);
+      floor.part('gem', trim, x, .25 + h, -.95 + .6 * j, .22, .24, .25);
+    }
+    flame(floor, x, 1.35, -.95, .72);
+    floor.part('stone', mid, side * 1.62, .23, .91, .4, .36, .38);
+    floor.part('stone', base, side * 1.34, .21, 1.15, .25, .25, .24);
+  }
+  floor.part('box', '#be5837', 0, .56, 0, 1.45, .56, .94);
+  floor.part('box', '#43314b', 0, .83, 0, 1.36, .07, .89);
+  floor.part('box', '#fff598', 0, .58, .51, .32, .28, .12, 0, 0, 0, 'light');
+  lid.part('box', '#ffba48', 0, .12, .47, 1.52, .25, .99);
+  lid.part('box', '#d75b28', 0, .23, .47, 1.44, .17, .7);
+  for (const s of sides) {
+    floor.part('bar', trim, .5 * s, .59, 0, .13, .55, 1.);
+    lid.part('box', '#ffe18c', .5 * s, .17, .47, .15, .36, 1.02);
+  }
+  return { floor, lid };
+}
+
+/** Surround the three field signs with iron and obsidian. Leave the
+ * raised glyphs, corners and coloured arch of the shelter exposed. */
+export function forgeSettings(sites: readonly number[]) {
+  const m = new Model();
+  const [base, mid, trim] = themes.magma;
+  for (const [i, kind] of ISLAND_RULES.magma.terrain.entries()) {
+    const x = sites[2 * i], z = sites[2 * i + 1];
+    if (x === undefined || x === 127) continue;
+    m.part('drum', '#402a3b', x, .081, z, 1.25, .094, 1.22);
+    m.part('hoop', trim, x, .13, z, 1.07, 1.07, .35, 0, PI / 2);
+    for (const side of sides) {
+      for (const k of sides)
+        m.part('taper', mid, x + side * 1.7, .082, z + k * 1.7, .55, .15, .55);
+      m.part('stone', base, x + side * .62, .21, z - 1.67, .43, .32, .38);
+      if (kind !== 'shelter') continue;
+      m.part('taper', mid, x + side * .51, .41, z - 1.7, .27, .68, .32);
+      m.part('peak', trim, x + side * .51, 1.02, z - 1.7, .25, .47, .29);
+    }
+  }
   return m;
 }

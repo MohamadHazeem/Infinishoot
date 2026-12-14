@@ -336,7 +336,8 @@ export class RetroRenderer {
         this.idle.push(o);
       }
     }
-    this.keyLight.apply();
+    const follow = pc.userData.followPitch && Math.abs(pc.rotation.x + pc.userData.followPitch) < .001;
+    this.keyLight.apply(follow ? pc.userData.fogOffset : 0);
     try {
       this.gl.render(scene, camera);
     } finally {

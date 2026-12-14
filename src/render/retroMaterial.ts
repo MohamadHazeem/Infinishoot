@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { clusterShader, clusterUniforms, firstLight } from './lightCluster';
+import { renderQuality } from './quality';
 import { shadowUniforms, shadowFragment } from './shadows';
 import { lightUniforms, MAX_LIGHTS } from './lights';
 
@@ -65,6 +66,9 @@ uniform vec4 uV3Options;
 in float ao;
 in float wind;
 out float vOcclusion;
+#ifdef RETRO_SOFT_DECAL
+  out float vPool;
+#endif
 
 out vec3 vColor;
 out vec3 vAmbient;
@@ -91,6 +95,15 @@ void main() {
     m = m * instanceMatrix;
   #endif
 
+  #ifdef RETRO_SOFT_DECAL
+    // Only the lamp and beam batches are instanced. USE_INSTANCING
+    // is provided by Three in the vertex stage on WebGL.
+    #ifdef USE_INSTANCING
+      vPool = 1.;
+    #else
+      vPool = 0.;
+    #endif
+  #endif
   vec4 wp = m * vec4(position, 1.0);
   // Phase follows the world, so adjacent plants bend in the same gust.
   if (uV3Options.x != 0.0) {
@@ -152,6 +165,10 @@ vec3 linearPaint(vec3 rgb) {
 }
 uniform float uAffine;
 uniform float uAlphaTest;
+#ifdef RETRO_SOFT_DECAL
+  uniform bool uSoftDecal;
+  in float vPool;
+#endif
 uniform vec4 uFlash;
 uniform float uUnlit;
 uniform vec3 uSunColor;
@@ -176,6 +193,7 @@ uniform vec3 uCloudCut;
 uniform vec3 uSunDir;
 #ifdef RETRO_MAP
   uniform sampler2D uMap;
+  uniform float uSkinDay;
 #endif
 
 in vec3 vColor;
@@ -202,6 +220,19 @@ void main() {
         float brush = texture(uCloudMap,vWorld.xz * 0.054).r;
         base.rgb = uColor * ink * mix(vec3(0.78,0.89,1.06),vec3(1.2,1.10,0.90),brush);
       }
+    #endif
+    // Night Raid lamps and beams.
+    // Sample the authored centre ink and reconstruct the penumbra at
+    // screen resolution instead of magnifying the checker at its edge.
+    #ifdef RETRO_SOFT_DECAL
+      if (uSoftDecal && vPool > .5) {
+        float r = length(2. * vUvP - 1.);
+        float core = 1. - smoothstep(.05,.92,r);
+        float lip = 1. - smoothstep(.01,.06,abs(r - .92));
+        base *= texture(uMap, vec2(.5));
+        base.rgb *= mix(vec3(.38,.89,1.58),vec3(1.,1.,1.),core);
+        base.a *= .72 * core + .32 * lip + .23 * (1. - smoothstep(.73,1.,r));
+      } else
     #endif
     base *= texture(uMap, mix(vUvP, vUvW.xy / vUvW.z, uAffine));
     if (base.a < uAlphaTest) discard;
@@ -295,6 +326,11 @@ void main() {
   }
   // At night faint self-glow (water, ice, belts) dims; real glow (>= 0.5: lava, bullets, sparks) stays.
   float unlit = uUnlit < 0.5 ? uUnlit * (1.0 - 0.75 * uNight) : uUnlit;
+  #ifdef RETRO_MAP
+    // Faces keep a half-strength bounce at night. In sunlight reveal
+    // more of the curved cheek and leave the decal ink alone.
+    if (uSkinDay > 0.) unlit = mix(uSkinDay, uUnlit, uNight);
+  #endif
   vec3 col = mix(lit, base.rgb * (1.0 + 1.05 * smoothstep(0.45,1.0,unlit)), unlit);
   col += uV3Emission;
   float ember = 0.0;
@@ -446,6 +482,10 @@ export function syncV3Hints(this: THREE.ShaderMaterial): void {
 }
 
 export function createRetroMaterial(opts: RetroMaterialOptions = {}): RetroMaterial {
+  // WorldEventView shares this 32px cutout format between the Night Raid
+  // light pools, beams and a shadow. The small warning masks stay pixel exact.
+  const disc = opts.map instanceof THREE.CanvasTexture ? opts.map.image as HTMLCanvasElement : null;
+  const soft = opts.transparent && opts.unlit === 1 && opts.alphaTest === .05 && disc?.width === 32 && disc.height === 32;
   const mat = new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3,
     vertexShader,
@@ -457,6 +497,7 @@ export function createRetroMaterial(opts: RetroMaterialOptions = {}): RetroMater
       MAX_LIGHTS,
       ...(opts.transparent ? {} : { RETRO_EMISSIVE_ALPHA: '' }),
       ...(opts.map ? { RETRO_MAP: '' } : {}),
+      ...(soft ? { RETRO_SOFT_DECAL: '' } : {}),
       ...(opts.instanceFlash ? { RETRO_INSTANCE_FLASH: '' } : {}),
     },
     uniforms: {
@@ -470,6 +511,7 @@ export function createRetroMaterial(opts: RetroMaterialOptions = {}): RetroMater
       uV3Emission: { value: new THREE.Color(0, 0, 0) },
       uColor: { value: new THREE.Color(opts.color ?? 0xffffff) },
       uMap: { value: opts.map ?? null },
+      uSkinDay: { value: 0 },
       uAlphaTest: { value: opts.alphaTest ?? 0 },
       uFlash: { value: new THREE.Vector4(1, 1, 1, 0) },
       uUnlit: { value: opts.unlit ?? 0 },
@@ -477,6 +519,11 @@ export function createRetroMaterial(opts: RetroMaterialOptions = {}): RetroMater
     },
   });
   Object.assign(mat.defaultAttributeValues, { ao: [1], wind: [0] });
+  if (soft) {
+    mat.uniforms.uSoftDecal = {
+      get value() { return renderQuality.level >= 2 && !retroGlobals.uRetro.value; },
+    };
+  }
   mat.onBeforeRender = syncV3Hints;
   return mat as RetroMaterial;
 }

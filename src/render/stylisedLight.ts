@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { heroPaintMaps } from '../game/heroModelTextures';
 import { fullscreenVert } from './postfx';
 import { renderQuality } from './quality';
 import { shadowUniforms } from './shadows';
@@ -15,10 +14,12 @@ export const lightTuning = {
   key: 1.61,
   skyFill: 0.64,
   bounce: 0.42,
-  sunShadow: 0.99,
+  sunShadow: 0.88,
   contact: 0.31,
   rim: 0.18,
   actorRim: 0.48,
+  bossRim: 1.02,
+  skinDay: 0.42,
   shafts: 0.12,
   fogReach: 14,
   dayClear: 11,
@@ -34,15 +35,19 @@ export class KeyLight {
   private ground = new THREE.Color();
   private shadow = 0;
   private far = 0;
+  private near = 0;
 
-  apply(): void {
+  apply(fogOffset = 0): void {
     const g = retroGlobals, t = lightTuning, night = g.uNight.value;
     this.sun.copy(g.uSunColor.value);
     this.sky.copy(g.uSkyColor.value);
     this.ground.copy(g.uGroundColor.value);
     // Extend the ordinary aerial perspective for bodies and outlines together.
     // Leave the event's 33 m fog wall intact and restore the camera value below.
+    this.near = g.uFogNear.value;
     this.far = g.uFogFar.value;
+    g.uFogNear.value += fogOffset;
+    g.uFogFar.value += fogOffset;
     g.uFogFar.value += t.fogReach * THREE.MathUtils.smoothstep(this.far, 33, 70);
     this.shadow = shadowUniforms.uGfxShadow.value.x;
     g.uSunColor.value.multiplyScalar(t.key + .64 * night);
@@ -55,6 +60,7 @@ export class KeyLight {
     retroGlobals.uSunColor.value.copy(this.sun);
     retroGlobals.uSkyColor.value.copy(this.sky);
     retroGlobals.uGroundColor.value.copy(this.ground);
+    retroGlobals.uFogNear.value = this.near;
     retroGlobals.uFogFar.value = this.far;
     shadowUniforms.uGfxShadow.value.x = this.shadow;
   }
@@ -167,30 +173,30 @@ export class StylisedLight {
   private rigs = new WeakSet<object>();
   private materials = new WeakSet<THREE.ShaderMaterial>();
   private rim = { value: new THREE.Vector4() };
+  private bossRim = { value: new THREE.Vector4() };
+  private readonly frost = new THREE.Color(0x43dfff).convertSRGBToLinear();
+  private readonly amber = new THREE.Color(0xffb658).convertSRGBToLinear();
   private tint = new THREE.Color();
 
   /** Hero skins retain their named retro materials through pose and colour changes. */
   watchRig(rig: { materials: THREE.ShaderMaterial[]; mats?: { face: THREE.ShaderMaterial } }): void {
     if (this.rigs.has(rig)) return;
     this.rigs.add(rig);
-    // Expressions swap the face map in place. The skin is not exposed by
-    // rig.mats, but its cached paint is shared by every hero and detail tier.
-    const skin = rig.mats && heroPaintMaps().skin;
     for (const material of rig.materials) {
       this.rimMaterial(material);
-      const isSkin = skin && material.uniforms.uMap?.value === skin;
-      if (material === rig.mats?.face || isSkin) {
-        material.userData.v3.toon = 0;
-        // Keep the painted peach bounce even under the helmet at full night.
-        if (isSkin) material.uniforms.uUnlit.value = 0.58;
+      const role = material.userData.heroSurface;
+      if (role === 'skin' || role === 'face') {
+        (material.userData.v3 ??= {}).toon = 0;
+        if (role === 'skin' && material.uniforms.uSkinDay)
+          material.uniforms.uSkinDay.value = lightTuning.skinDay;
       }
     }
   }
 
-  private rimMaterial(material: THREE.ShaderMaterial): void {
+  private rimMaterial(material: THREE.ShaderMaterial, boss = false): void {
     if (this.materials.has(material)) return;
     this.materials.add(material);
-    material.uniforms.uActorRim = this.rim;
+    material.uniforms.uActorRim = boss ? this.bossRim : this.rim;
   }
 
   constructor(scene: THREE.Scene) {
@@ -200,7 +206,7 @@ export class StylisedLight {
       const paint = mesh.material;
       if (!mesh.isInstancedMesh || !mesh.geometry.hasAttribute('instanceFlash')) return;
       const mat = (Array.isArray(paint) ? paint[0] : paint) as THREE.ShaderMaterial;
-      if (mat?.isShaderMaterial && mat.uniforms.uUnlit) this.rimMaterial(mat);
+      if (mat?.isShaderMaterial && mat.uniforms.uUnlit) this.rimMaterial(mat, mesh.geometry.hasAttribute('modelHealth'));
     };
     for (const object of scene.children) watchBatch(object);
     scene.addEventListener('childadded', (e) => watchBatch(e.child));
@@ -222,6 +228,10 @@ export class StylisedLight {
         this.tint.b,
         renderQuality.level >= 2 ? lightTuning.actorRim * (1 - 0.12 * night) : 0,
       );
+      // The main bosses have a dedicated damage batch. Cool edge on
+      // sunset and lava, warm edge on ice. Hit and status paint wins.
+      const rim = this.biome === 'peaks' ? this.amber : this.frost;
+      this.bossRim.value.set(rim.r, rim.g, rim.b, renderQuality.level >= 2 ? lightTuning.bossRim : 0);
       if (active && !this.pass) {
         this.pass = new StylisedLightPass(this);
         scene.add(this.pass.mesh);

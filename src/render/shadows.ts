@@ -2,8 +2,16 @@ import * as THREE from 'three';
 
 /** Tight, player-centred map on HIGH. The lower rungs use the contact decals. */
 export const shadowTuning = { mapSize: 512, span: 34, distance: 45, strength: 0.91, bias: 0.00055, normalBias: 0.026, hz: 60, propBatches: 18 };
+// Three allocates its depth attachment during the first shadow pass, after
+// prepareShadows but before uploading the colour uniforms. Resolve it then.
+// The WebGPU bridge supplies its own already-rendered texture by assignment.
+let webGLSun: THREE.DirectionalLightShadow | null = null;
+let suppliedMap: THREE.Texture | null = null;
 export const shadowUniforms = {
-  uGfxShadowMap: { value: null as THREE.Texture | null },
+  uGfxShadowMap: {
+    get value(): THREE.Texture | null { return webGLSun?.map?.depthTexture ?? suppliedMap; },
+    set value(map: THREE.Texture | null) { webGLSun = null; suppliedMap = map; },
+  },
   uGfxShadowMatrix: { value: new THREE.Matrix4() },
   uGfxShadow: { value: new THREE.Vector4(0, shadowTuning.bias, 1 / shadowTuning.mapSize, shadowTuning.normalBias) },
 };
@@ -82,6 +90,7 @@ export class DynamicShadows {
     this.light.shadow.needsUpdate = true;
   }
   dispose(): void {
+    if (webGLSun === this.light.shadow) webGLSun = null;
     this.light.shadow.dispose();
     this.light.removeFromParent(); this.light.target.removeFromParent();
     states.delete(this.scene);
@@ -94,10 +103,11 @@ export function prepareShadows(renderer: THREE.WebGLRenderer, scene: THREE.Scene
   renderer.shadowMap.enabled = !!s?.enabled;
   renderer.shadowMap.type = THREE.BasicShadowMap;
   shadowUniforms.uGfxShadow.value.x = 0;
+  shadowUniforms.uGfxShadowMap.value = null;
   if (!s?.enabled) return false;
   const shadow = s.light.shadow;
-  shadowUniforms.uGfxShadowMap.value = shadow.map?.depthTexture ?? null;
+  webGLSun = shadow;
   shadowUniforms.uGfxShadowMatrix.value = shadow.matrix;
-  shadowUniforms.uGfxShadow.value.set(shadow.map ? shadowTuning.strength : 0, shadowTuning.bias, 1 / shadowTuning.mapSize, shadowTuning.normalBias);
+  shadowUniforms.uGfxShadow.value.set(shadowTuning.strength, shadowTuning.bias, 1 / shadowTuning.mapSize, shadowTuning.normalBias);
   return shadow.needsUpdate;
 }
