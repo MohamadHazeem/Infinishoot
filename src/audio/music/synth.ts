@@ -3,6 +3,11 @@ import { makeKit, drumDuration, type Drum } from './drums';
 
 // Amplitude of the fundamental and each overtone. Zero DC throughout.
 const toneColours: Partial<Record<Patch, number[]>> = {
+  // A hollow flute, struck electric tine and narrow pulse. Reuse the existing
+  // wavetable oscillator and envelope budget for contrasting solo colours.
+  flute: [0, 1, 0.23, 0.09, 0.04, 0.035, 0.013],
+  tine: [0, 1, 0.11, 0.31, 0.04, 0.07, 0, 0.035],
+  pulse: [0, 1, 0.71, 0.34, 0, -0.2, -0.22, -0.12, 0, 0.08, 0.07],
   wide: [0, 1, 0.34, 0.29, 0.13, 0.12, 0.08, 0.045, 0.05, 0.03, 0.014],
   pluck: [0, 1, 0.62, 0.21, 0.4, 0.22, 0.12, 0.06, 0.14, 0.09, 0.04, 0.025],
   organ: [0, 1, 0.55, 0.34, 0.26, 0, 0.12, 0, 0.09],
@@ -17,6 +22,7 @@ const toneColours: Partial<Record<Patch, number[]>> = {
 export const musicTuning = {
   lookahead: 0.15,
   crossfade: 0.65,
+  pickup: 0.07,
   maxVoices: 96,
   padDuck: 0.38,
 };
@@ -111,7 +117,8 @@ export class MusicSynth {
   note(dest: AudioNode, patch: Patch, midi: number, t: number, dur: number, vol: number): void {
     const pad = patch === 'wide';
     const bass = patch === 'finger' || patch === 'growl';
-    const struck = patch === 'bell' || patch === 'pluck' || patch === 'mallet';
+    const tine = patch === 'tine';
+    const struck = tine || patch === 'bell' || patch === 'pluck' || patch === 'mallet';
     const end = t + dur + (pad ? 0.23 : struck ? 0.11 : 0.028);
     const voice = this.reserve(end);
     if (!voice) return;
@@ -119,17 +126,17 @@ export class MusicSynth {
     const osc = ctx.createOscillator(),
       env = ctx.createGain();
     const hz = midiHz(midi);
-    const attack = Math.min(dur / 4, pad ? 0.105 : struck || bass ? 0.003 : 0.014);
+    const attack = Math.min(dur / 4, pad ? 0.105 : patch === 'flute' ? 0.032 : struck || bass ? 0.003 : 0.014);
     const peak = vol * (pad ? 0.56 : 1);
     this.carrier(osc, patch);
     osc.frequency.value = hz;
     env.gain.setValueAtTime(0, t);
     env.gain.linearRampToValueAtTime(peak, t + attack);
     env.gain.exponentialRampToValueAtTime(
-      peak * (struck ? 0.3 : pad ? 0.84 : 0.73),
+      peak * (tine ? 0.53 : struck ? 0.3 : pad ? 0.84 : 0.73),
       t + dur * 0.53,
     );
-    env.gain.exponentialRampToValueAtTime(peak * (struck ? 0.095 : bass ? 0.36 : 0.61), t + dur);
+    env.gain.exponentialRampToValueAtTime(peak * (tine ? 0.24 : struck ? 0.095 : bass ? 0.36 : 0.61), t + dur);
     env.gain.exponentialRampToValueAtTime(0.00001, end);
     osc.connect(env);
     voice.nodes.push(osc, env);
@@ -168,7 +175,7 @@ export class MusicSynth {
       second.stop(end);
     } else if (patch !== 'organ') {
       // Tongued attacks approach pitch from below. A delayed vibrato only blooms on held notes.
-      osc.detune.setValueAtTime(bass || struck ? 27 : -38, t);
+      osc.detune.setValueAtTime(tine ? 9 : bass || struck ? 27 : patch === 'flute' ? -19 : -38, t);
       osc.detune.linearRampToValueAtTime(0, t + Math.min(0.044, dur * 0.22));
       if (!bass && !struck && dur > 0.28) {
         const lfo = ctx.createOscillator(),

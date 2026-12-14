@@ -1,4 +1,6 @@
 import { bassLength, bassMidi, bossLayerGain, feel, padMidi, soloist } from './music/arranger';
+import { cadence, islandSection, playsRefrain } from './music/refrains';
+import { scoreSeconds, pressureAt, releaseAt, scoreTuning } from './music/pressure';
 import { sfx, audioSettings } from './sfx';
 import { MUSIC_GAINS } from './loudness';
 import { silenceDuration } from './mix';
@@ -61,6 +63,8 @@ interface Playing {
   transpose: number;
   phase: number;
   energy: number;
+  rest: boolean;
+  phaseStart: number;
   end: number;
   finished: boolean;
   /** Style rank in effect this bar (set by arrange). */
@@ -69,6 +73,7 @@ interface Playing {
   instruments: InstrumentLayers;
   /** Boss duel phrase this bar, comeback tension this bar, the minor style and the boss's last called phrase. */
   duel: DuelTurn;
+  duelStart: number;
   tense: boolean;
   tenseStyle: Style | null;
   call: Int16Array;
@@ -96,6 +101,7 @@ export class Music {
   private old: Playing[] = [];
   private synth: MusicSynth | null = null;
   private intensity = 0;
+  private elapsed = 0;
   private bossPhase = 1;
   private styleRank = 0;
   private desiredTrack: TrackId | null = null;
@@ -151,7 +157,11 @@ export class Music {
 
   /** Phases 2/3 add counterpoint/arps and raise the key by 2/4 semitones next bar. */
   setBossPhase(phase: number): void {
-    this.bossPhase = Number.isFinite(phase) ? Math.max(1, Math.min(3, Math.floor(phase))) : 1;
+    // renderBossFight sends a phase edge on host and guests, then
+    // updateMusic sends a legacy HP estimate every frame. A lower estimate
+    // must not erase the edge. Zero means that the encounter has ended.
+    this.bossPhase = phase > 0 && Number.isFinite(phase)
+      ? Math.max(this.bossPhase, Math.min(3, Math.floor(phase))) : 1;
   }
 
   /** The local hero's style rank (0 = D .. 5 = SS); the style layer follows on the next bar. */
@@ -209,6 +219,7 @@ export class Music {
   }
 
   update(dt: number, want: MusicWant): void {
+    if (!want.track || !TRACK_BY_ID[want.track].boss) this.bossPhase = 1;
     this.pulse *= Math.exp(-Math.max(0, dt) * 7);
     const output = sfx.output('music');
     if (!output) return;
@@ -221,11 +232,17 @@ export class Music {
         this.old.splice(i, 1);
       }
     }
+    if (want.track !== this.desiredTrack || want.seed !== this.desiredSeed) this.elapsed = 0;
     this.desiredTrack = this.jukebox ?? (this.conductorBpm && want.track && TRACK_BY_ID[want.track].boss ? 'maestro' : want.track);
     this.desiredSeed = this.jukebox ? 7 + TRACKS.findIndex((t) => t.id === this.jukebox) : want.seed;
     this.desiredStage = this.jukebox || want.track === 'title' ? 1 : want.stage ?? 1;
     this.duck = !this.jukebox && want.duck;
-    this.intensity += ((this.jukebox ? 0.95 : want.intensity) - this.intensity) * Math.min(1, Math.max(0, dt) * 1.5);
+    let energy = this.jukebox ? 0.95 : want.intensity;
+    if (!this.jukebox && want.track && TRACK_BY_ID[want.track].stage > 0 && !TRACK_BY_ID[want.track].boss && !TRACK_BY_ID[want.track].bars) {
+      this.elapsed = scoreSeconds(this.elapsed, dt, energy, sfx.crowd, this.duck);
+      energy = pressureAt(this.elapsed, sfx.crowd);
+    }
+    this.intensity += (energy - this.intensity) * Math.min(1, Math.max(0, dt) * 2);
     if (!this.jukebox && want.cue && (want.cue !== this.lastCue || want.seed !== this.lastCueSeed)) {
       this.cue = want.cue;
       this.cueSeed = want.seed;
@@ -299,6 +316,7 @@ export class Music {
 
   stop(): void {
     this.jukebox = null;
+    this.bossPhase = 1;
     this.cue = null;
     if (this.cur && this.synth) this.fadeOut(this.cur, this.synth.ctx.currentTime);
     this.cur = null;
@@ -318,8 +336,9 @@ export class Music {
   private start(id: TrackId, seed: number, stage: number, t: number): Playing {
     const ctx = this.synth!.ctx;
     const out = ctx.createGain();
+    const quickAttack = id === 'title' || id === 'titleRemix' || id === 'victory' || TRACK_BY_ID[id].boss;
     out.gain.setValueAtTime(0, t);
-    out.gain.linearRampToValueAtTime(MUSIC_GAINS[id] ?? 1, t + musicTuning.crossfade);
+    out.gain.linearRampToValueAtTime(MUSIC_GAINS[id] ?? 1, t + (quickAttack ? musicTuning.pickup : musicTuning.crossfade));
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.frequency.value = 16000;
@@ -365,8 +384,8 @@ export class Music {
     const stems = new WeaponStems(ctx, out, nodes);
     const instruments = new InstrumentLayers(ctx, out, nodes);
     return { stems, id, seed, stage, song: makeSong(TRACK_BY_ID[id].style, seed, TRACK_BY_ID[id].theme), out, filter, menu, layers, nodes, padDuck,
-      step: 0, nextTime: t, section: 'intro', transpose: 0, phase: 1, energy: 0, end: Infinity, finished: false, rank: 0,
-      instruments, duel: 0, tense: false, tenseStyle: null, call: new Int16Array(32).fill(NO_CALL) };
+      step: 0, nextTime: t, section: 'intro', transpose: 0, phase: 1, energy: 0, rest: false, phaseStart: 0, end: Infinity, finished: false, rank: 0,
+      instruments, duel: 0, duelStart: 0, tense: false, tenseStyle: null, call: new Int16Array(32).fill(NO_CALL) };
   }
 
   private fadeOut(p: Playing, t: number): void {
@@ -386,15 +405,27 @@ export class Music {
     const bar = Math.floor(p.step / 16);
     const boss = TRACK_BY_ID[p.id].boss;
     const inRun = !this.jukebox && p.id !== 'title' && p.id !== 'titleRemix' && !TRACK_BY_ID[p.id].bars;
-    p.duel = boss && inRun && this.duelOn ? duelTurnAt(bar) : 0;
+    if (!p.duel) p.duelStart = bar;
+    p.duel = boss && inRun && this.duelOn ? duelTurnAt(bar - p.duelStart) : 0;
     p.tense = this.tension && inRun;
-    const stemMul = p.duel === 1 ? duelTuning.bossStems : p.duel === 2 ? duelTuning.heroStems : 1;
+    const liveIsland = inRun && !!p.song.refrain;
+    const rest = liveIsland && releaseAt(this.elapsed);
+    p.rest = rest;
+    const left = scoreTuning.seconds - this.elapsed;
+    const stemMul = rest ? 0.55 : p.duel === 1 ? duelTuning.bossStems : p.duel === 2 ? duelTuning.heroStems : 1;
     p.stems.commit(audioSettings.interactiveMusic && inRun && p.id !== 'shop' ? this.weapons : this.noWeapons, t, stemMul);
     p.instruments.commit(inRun ? this.band : 0, t);
+    const lastPhase = p.phase;
     p.phase = boss && !this.jukebox ? Math.max(this.bossPhase, legacyKeyUp ? 2 : 1) : 1;
-    p.energy = Math.max(0, Math.min(1, this.intensity));
+    if (p.phase !== lastPhase) p.phaseStart = bar;
+    p.energy = rest ? scoreTuning.rest : Math.max(0, Math.min(1, this.intensity));
     p.rank = this.jukebox || TRACK_BY_ID[p.id].bars ? 0 : this.styleRank;
-    if (bar % 4 === 0) p.section = sectionAt(bar, p.energy);
+    if (p.song.refrain) {
+      p.section = islandSection(bar);
+      if (rest) p.section = 'bridge';
+      else if (liveIsland && left <= scoreTuning.finale)
+        p.section = left <= scoreTuning.lastRing ? 'final' : left <= 21 ? 'chorus' : 'turnaround';
+    } else if (bar % 4 === 0) p.section = sectionAt(bar, p.energy);
     p.transpose = stageTranspose(p.stage) + (p.phase - 1) * 2 + (p.section === 'final' ? 2 : 0);
     const full = !!TRACK_BY_ID[p.id].bars || p.section === 'chorus' || p.section === 'final';
     const intro = p.section === 'intro' && !boss && !TRACK_BY_ID[p.id].bars;
@@ -407,7 +438,7 @@ export class Music {
       if (layer === 'drums') k = intro || bridge ? 0.45 : 0.6 + p.energy * 0.4;
       if (layer === 'lead') k = intro ? 0.85 : full ? 1 : 0.9;
       if (layer === 'arp') k = intro || bridge ? 0 : full ? 0.85 : p.energy * 0.45;
-      if (layer === 'counter') k = full ? 0.85 : bridge ? 0.7 : 0;
+      if (layer === 'counter') k = full ? 0.78 : bridge ? 0.7 : 0;
       if (boss && layer === 'counter') k = p.phase >= 2 ? 0.85 : 0;
       if (boss && layer === 'arp') k = p.phase >= 3 ? 1 : p.phase >= 2 ? 0.65 : 0.25;
       if (layer === 'style') k = p.rank >= styleLayerTuning.shakerAt ? (0.55 + 0.09 * p.rank) * styleLayerTuning.gain : 0;
@@ -417,7 +448,16 @@ export class Music {
       if (p.duel === 1 && layer === 'lead') k *= 1.15;
       if (layer === 'duel') k = p.duel ? 1 : p.tense ? 0.8 : 0;
       if (boss && inRun) k *= bossLayerGain(layer, p.phase);
-      p.layers[layer].gain.setTargetAtTime(VOLUME[layer] * k, t, 0.06);
+      if (liveIsland) {
+        // Crowd can add urgency but never defeat the release. Preserve the
+        // upper melody through the drop so the stage retains its identity.
+        if (layer === 'drums' || layer === 'hat') k *= rest ? 0.28 : 0.77 + 0.36 * p.energy;
+        if (layer === 'bass') k *= rest ? 0.39 : 0.78 + 0.24 * p.energy;
+        if (layer === 'style' || layer === 'counter') k *= rest ? 0 : 0.8;
+        if (layer === 'lead') k *= rest ? 0.79 : 0.94 + 0.12 * p.energy;
+      }
+      if (bar === 0) p.layers[layer].gain.setValueAtTime(VOLUME[layer] * k, t);
+      else p.layers[layer].gain.setTargetAtTime(VOLUME[layer] * k, t, 0.06);
     }
   }
 
@@ -429,27 +469,32 @@ export class Music {
     const s = p.step % 16;
     const bar = Math.floor(p.step / 16);
     const chord = chordAt(song, p.section, bar);
-    const root = bassMidi(degreeMidi(st, chord, p.transpose));
+    const key = degreeMidi(st, 0, p.transpose);
     const L = p.layers;
-    const intro = p.section === 'intro';
+    const intro = p.section === 'intro' && !TRACK_BY_ID[p.id].boss;
     const bridge = p.section === 'bridge';
+    const rest = p.rest;
     const full = p.section === 'chorus' || p.section === 'final';
     const drift = feel(p.step, p.seed);
     const loose = t + 0.006 * drift;
     const accent = (s % 4 === 0 ? 1 : s % 2 === 0 ? 0.89 : 0.76) + drift * 0.045;
     const phrase = bar % 4;
     const fill = phrase === 3 && s >= 12 && !bridge;
-    const light = intro && bar < 2 && !TRACK_BY_ID[p.id].boss;
+    const movement = Math.floor(Math.max(0, bar - 4) / 48) % 3;
+    const light = intro && bar < 2;
     const lead = soloist(st, p.section, bar);
     const pulse = st.drums === 'gallop';
     if (s === 0) {
       for (let k = 0; k < (pulse || light ? 3 : 4); k++) {
         synth.note(L.pad, 'wide', padMidi(st, chord, k, p.transpose), t + k * 0.013, d * 15.4, k === 3 ? 0.24 : 0.4);
       }
-      if ((!intro && phrase === 0) || (p.phase >= 2 && phrase === 2)) synth.drum(L.hat, 'crash', t, 0.91);
+      if ((!intro && !rest && phrase === 0) || (p.phase >= 2 && bar === p.phaseStart)) synth.drum(L.hat, 'crash', t, 0.91);
     }
-    if (song.hat[s] && (!light || s % 4 === 2) && (!bridge || s % 8 === 2)) {
-      const open = s === 14 || (full && s === 6);
+    // Leave the gallop's off-beat air for the bass. Open up to running
+    // sixteenths only in the answering half of a full phrase.
+    const skipHat = pulse && s % 2 !== 0 && !(full && phrase >= 2 || p.phase >= 2);
+    if (!rest && !skipHat && song.hat[s] && (!light || s % 4 === 2) && (!bridge || s % 8 === 2)) {
+      const open = (s === 14 && phrase % 2 === 1) || (full && s === 6 && phrase % 2 === 0);
       synth.drum(L.hat, open ? 'open' : 'hat', loose + 0.003, (open ? 0.66 : 0.48) * accent, 1 + drift * 0.055);
     }
     const b = song.bass[s];
@@ -457,72 +502,91 @@ export class Music {
       const walk = p.section === 'turnaround' && s >= 12;
       const note = degreeMidi(st, walk ? 6 - (s - 12) : chord + b, p.transpose);
       const length = light || bridge ? 6.8 : bassLength(song.bass, s);
-      const root = degreeMidi(st, 0, p.transpose);
-      const bass = note + bassMidi(root) - root;
+      const bass = note + bassMidi(key) - key;
       synth.note(L.bass, st.bass === 'sawtooth' ? 'growl' : 'finger', bass, t + 0.005, d * length, 0.84 * accent);
     }
-    if (song.kick[s] && (!light && !bridge || s === 0 || s === 8)) {
+    const kick = movement === 1 && phrase % 2 === 1 && st.drums === 'four'
+      ? s === 0 || s === 6 || s === 10 : song.kick[s];
+    if (kick && (!rest || s === 0) && (!light && !bridge || s === 0 || s === 8)) {
       synth.drum(L.drums, 'kick', t, accent, pulse ? 1.13 : st.drums === 'half' ? 0.94 : 1);
       p.padDuck.gain.cancelScheduledValues(t);
       p.padDuck.gain.setValueAtTime(musicTuning.padDuck, t);
       p.padDuck.gain.linearRampToValueAtTime(1, t + Math.min(0.18, d * 1.8));
     }
-    if (song.snare[s] && !light && !fill) synth.drum(L.drums, 'snare', loose + 0.009, bridge ? 0.34 : 0.84 * accent, 1 + drift * 0.025);
+    if (song.snare[s] && !light && !fill && !rest) synth.drum(L.drums, 'snare', loose + 0.009, bridge ? 0.34 : 0.84 * accent, 1 + drift * 0.025);
     if (fill && (s % 2 === 0 || full || p.phase >= 2)) {
-      synth.drum(L.drums, s === 12 ? 'snare' : 'tom', loose, 0.47 + (s - 12) * 0.08, 1.25 - (s - 12) * 0.17);
+      synth.drum(L.drums, s === 12 ? 'snare' : 'tom', loose, 0.47 + (s - 12) * 0.08,
+        bar % 8 === 3 ? 1.25 - (s - 12) * 0.17 : 0.78 + (s - 12) * 0.15);
     } else if (!light && !bridge && (full || p.energy > 0.6) && s === 11 && phrase % 2) {
       synth.drum(L.drums, 'snare', loose, 0.21, 1.13);
     }
 
-    // A quieter second verse answers the hook with a seeded, chord-relative line.
-    // On returns the lower harmony tracks the hook; arps leave room for the pickup.
-    const th = song.themeAt?.[p.step % 64];
-    const answer = p.section === 'verse' && bar % 8 >= 4 && phrase >= 2;
+    // Keep the pickup intact, even over the sparse introduction. Change the
+    // harmony and the melody together. Leave the bridge to the seeded player.
+    const line = playsRefrain(p.section, bar) ? song.refrainAt ?? song.themeAt : song.themeAt;
+    const th = line?.[p.step % 64];
+    const tail = song.refrain ? cadence(bar) : undefined;
+    const answer = !song.refrain && p.section === 'verse' && bar % 8 >= 4 && phrase >= 2;
     let leadDeg: number | null = null;
     let length = 1;
-    if (song.themeAt && !bridge && !answer && p.section !== 'turnaround') {
-      if (th && (!light || phrase === 0 || s % 4 === 0)) {
+    if (tail && s >= 8) {
+      const n = tail[s - 8];
+      if (n) {
+        leadDeg = chord + n[1] + (chord < 2 ? 7 : 0);
+        length = n[2];
+      }
+    } else if (line && !bridge && !answer && p.section !== 'turnaround') {
+      if (th) {
         leadDeg = th[1];
-        length = th[2];
+        length = tail ? Math.min(th[2], 8 - s) : th[2];
       }
     } else {
       const n = song.melody[p.step % 64];
       if (n && (!bridge || s < 9)) {
         leadDeg = n.deg - song.chords[phrase] + chord;
-        length = n.len;
+        // Two-step pickups can follow a long generated note.
+        length = song.melody[(p.step + 2) % 64] ? 2 : Math.min(n.len, (tail ? 8 : 16) - s);
       }
     }
-    if (leadDeg !== null) {
-      const octave = st.root + p.transpose > 52 || p.id === 'titleRemix' && leadDeg > 11 ? 12 : 24;
+    if (leadDeg !== null && p.duel !== 2) {
+      // Pick the octave for the whole phrase. A high note must never fold
+      // below the lower neighbour that led into it.
+      const octave = st.root + stageTranspose(p.stage) >= 48 ? 12 : 24;
       const midi = degreeMidi(st, leadDeg, p.transpose) + octave;
       synth.note(L.lead, lead, midi, loose + 0.005, d * length * (length > 2 ? 0.97 : 0.82), 0.79 * accent);
-      if ((full || p.phase >= 2) && (length > 2 || p.phase === 3)) {
+      if ((full || p.phase >= 2) && (length > 3 || p.phase === 3)) {
         const third = degreeMidi(st, leadDeg - 2, p.transpose) + octave;
         synth.note(L.counter, p.phase >= 2 ? 'organ' : 'reed', third, loose + 0.018, d * length * 0.89, 0.58);
       }
     }
-    if (p.rank >= styleLayerTuning.shakerAt) this.playStyle(p, t, d, s, bar, chord, leadDeg, b);
+    if (!rest && p.rank >= styleLayerTuning.shakerAt) this.playStyle(p, t, d, s, bar, chord, leadDeg, b);
     if (p.duel) this.playDuel(p, st, t, d, s, chord, leadDeg);
     // Comeback: a heartbeat under the tense song.
     else if (p.tense && (s === 0 || s === 3)) synth.kick(L.duel, t);
-    if ((!intro && !bridge && (full || p.energy > 0.45)) && (s % 2 === 0 || p.phase === 3)) {
-      const arp = degreeMidi(st, chord + TONES[song.arp[s]], p.transpose);
-      synth.note(L.arp, st.arp, arp + (arp > 62 ? 12 : 24), loose, d * 0.85, 0.53 * accent);
+    // Give the lead attack first claim on the midrange. Let the arpeggiator
+    // answer between attacks, with the counter on the other off-beat.
+    const reply = leadDeg === null && s % 8 === 2 && (bridge || full || p.phase >= 2) &&
+      (!TRACK_BY_ID[p.id].boss || p.phase >= 2) && !rest && p.duel !== 2;
+    if (leadDeg === null && !reply && !intro && !bridge && (full || p.energy > 0.45) &&
+        (s % 2 === 0 || (p.phase === 3 && phrase % 2)) && (p.phase !== 1 || !TRACK_BY_ID[p.id].boss || s % 4 === 2)) {
+      const index = (p.phase === 3 ? s : s / 2) + phrase + movement;
+      const arp = degreeMidi(st, chord + TONES[song.arp[index % 16]], p.transpose);
+      synth.note(L.arp, st.arp, arp + (st.root + p.transpose >= 44 ? 12 : 24), loose, d * 0.85, 0.5 * accent);
     }
-    if ((full || bridge || p.phase >= 2) && (!TRACK_BY_ID[p.id].boss || p.phase >= 2) && s % 4 === 2) {
+    if (reply) {
       synth.note(L.counter, st.lead === 'bell' ? 'pluck' : 'bell', degreeMidi(st, chord + TONES[3 - Math.floor(s / 4)], p.transpose) + 12, t, d * 2.8, 0.65);
     }
     p.stems.play(synth, st, chord, p.transpose, p.step, t, d);
     p.instruments.play(synth, st, chord, p.transpose, p.step, p.section, t, d);
     // Phase 3 adds an octave pulse without changing the tempo/bonus grid.
-    if (p.phase === 3 && s % 4 === 3) synth.note(L.bass, 'triangle', root + 12, t, d * 0.8, 0.4);
+    if (p.phase === 3 && s % 4 === 3 && b === null) synth.note(L.bass, 'triangle', bassMidi(degreeMidi(st, chord, p.transpose)) + 12, t, d * 0.8, 0.4);
   }
 
   /** Boss duel for one step: record the boss's call, or answer it (src/audio/musicDuel.ts). */
   private playDuel(p: Playing, st: Style, t: number, d: number, s: number, chord: number, leadDeg: number | null): void {
     const synth = this.synth!;
     const L = p.layers.duel;
-    const i = p.step % 32;
+    const i = (p.step - p.duelStart * 16) % p.call.length;
     if (p.duel === 1) {
       p.call[i] = leadDeg ?? NO_CALL;
       // The boss's voice: its lead doubled an octave down, gritty.
@@ -564,8 +628,8 @@ export class Music {
       // Authored fanfare (quotes the title's leitmotif).
       const th = p.song.themeAt[s % 64];
       if (th) {
-        synth.note(p.layers.lead, 'brass', degreeMidi(p.song.style, th[1], p.transpose) + 24, t, d * th[2] * 0.95, 0.7);
-        synth.note(p.layers.counter, 'bell', degreeMidi(p.song.style, th[1], p.transpose) + 36, t, d * Math.min(3, th[2]), 0.4);
+        synth.note(p.layers.lead, 'brass', degreeMidi(p.song.style, th[1], p.transpose) + 12, t, d * th[2] * 0.95, 0.88);
+        synth.note(p.layers.counter, 'bell', degreeMidi(p.song.style, th[1], p.transpose) + 24, t, d * Math.min(3, th[2]), 0.48);
       }
     } else {
       const notes = win ? VICTORY : GAMEOVER;
@@ -577,12 +641,20 @@ export class Music {
       }
     }
     if (s === 0 || s === 16) {
-      if (win) synth.drum(p.layers.hat, 'crash', t);
-      for (let k = 0; k < 3; k++) synth.note(p.layers.pad, 'wide', degreeMidi(p.song.style, k * 2, p.transpose) + 12, t, d * 14, 0.5);
-      synth.note(p.layers.bass, 'finger', bassMidi(p.song.style.root + p.transpose), t, d * 12, 0.7);
+      if (win) synth.drum(p.layers.hat, 'crash', t, s ? 1 : 0.62);
+      // Suspend the fourth over a dominant pedal, then open out to a
+      // rolled tonic. The last bell can decay into the shop handoff.
+      const suspended = win && s === 0;
+      for (let k = 0; k < 3; k++) {
+        const degree = suspended ? (k === 0 ? 1 : k === 1 ? 4 : 7) : k * 2;
+        synth.note(p.layers.pad, 'wide', degreeMidi(p.song.style, degree, p.transpose) + 12,
+          t + (win ? k * 0.016 : 0), d * 14, 0.5);
+      }
+      const bass = bassMidi(p.song.style.root + p.transpose + (suspended ? 7 : 0));
+      synth.note(p.layers.bass, 'finger', bass, t, d * 12, win ? 0.79 : 0.7);
       if (win) synth.kick(p.layers.drums, t);
     }
-    if (win && s >= 4 && s < 8) synth.snare(p.layers.drums, t, 0.45 + (s - 4) * 0.15);
+    if (win && s >= 12 && s < 16) synth.snare(p.layers.drums, t, 0.32 + (s - 12) * 0.15);
   }
 }
 
