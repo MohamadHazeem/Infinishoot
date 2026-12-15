@@ -80,7 +80,7 @@ import { Juice } from './juice';
 import { contractView, mirrorContracts, prepareRejoins, withRuleDamage, ruleKill } from './ruleCards';
 import { couchHeat, payPacts, showPacts } from './pacts';
 import { damageWithFeedback, escapeBeat, hurtBeat } from './juiceCombat';
-import { Particles } from './particles';
+import { CombatParticles as Particles } from '../render/combatParticles';
 import { PickupType, type Collector } from './pickups';
 import { Portal } from './portal';
 import { markSeen, save, unlockedWeapons } from './save';
@@ -1166,6 +1166,7 @@ export class Game implements HeroWorld {
     this.dmg = new DamageNumbers(hudRoot);
     this.dmg.localHero = () => this.hero?.index ?? 0;
     this.hud = new Hud(hudRoot);
+    this.dmg.bindArena(this.hash, this.hud.dock);
     this.bossField = new BossField(this.scene, access);
     const bossActs = this.bossApi.acts = new BossActs(this, hudRoot);
     this.renderBossFight = (dt, paused) => {

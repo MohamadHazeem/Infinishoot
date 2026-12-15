@@ -342,13 +342,24 @@ function paintHero(p: Painter, look: PortraitLook, expr: Expression, blink: bool
   p.ellipse(25.5 + wide, 17 + hurt, 3.4, 3.8, armor);
   p.ellipse(6.5 - wide, 17 + hurt, 1.6, 1.8, accent, { shade: 'flat' });
   p.ellipse(25.5 + wide, 17 + hurt, 1.6, 1.8, accent, { shade: 'flat' });
-  // Accent ridge and the forehead gem.
-  p.rect(14, 2 + hurt, 17, 7 + hurt, accent, { clip: (x, y) => ((x - 15.5) / 10.6) ** 2 + ((y + 0.5 - hy) / 10) ** 2 <= 0.92 });
-  p.rect(14, 8 + hurt, 17, 10 + hurt, gem, { ink: true, shade: 'flat' });
-  p.dot(15, 9 + hurt, mix(gem, 0xffffff, 0.6));
-  p.dot(16, 9 + hurt, gem);
-  // Brim line
-  p.line(8, 12 + hurt, 23, 12 + hurt, mix(armor, 0x1a1c2c, 0.45));
+  if (id === 'rookie') {
+    // Match the shell swatches so wardrobe and teammate colours carry through.
+    for (const side of [0, 1]) {
+      const x = (v: number) => side ? 32 - v : v;
+      p.poly([x(2),1+hurt,x(12),6+hurt,x(6),14+hurt], armor, { ink: true });
+      p.poly([x(4),4+hurt,x(9),7+hurt,x(6),10+hurt], accent, { shade: 'flat' });
+      p.ellipse(x(6.5),17+hurt,1.6,1.8,gem,{ ink:true, shade:'flat' });
+    }
+    p.poly([7,10+hurt,16,12+hurt,25,10+hurt,23,13+hurt,16,14+hurt,9,13+hurt],accent,{ink:true});
+  } else {
+    // Accent ridge and the forehead gem.
+    p.rect(14, 2 + hurt, 17, 7 + hurt, accent, { clip: (x, y) => ((x - 15.5) / 10.6) ** 2 + ((y + 0.5 - hy) / 10) ** 2 <= 0.92 });
+    p.rect(14, 8 + hurt, 17, 10 + hurt, gem, { ink: true, shade: 'flat' });
+    p.dot(15, 9 + hurt, mix(gem, 0xffffff, 0.6));
+    p.dot(16, 9 + hurt, gem);
+    // Brim line
+    p.line(8, 12 + hurt, 23, 12 + hurt, mix(armor, 0x1a1c2c, 0.45));
+  }
 
   if (id === 'dash') {
     // Wing fins sweeping back off the ear covers.

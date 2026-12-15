@@ -33,22 +33,18 @@ class Streaks {
   // A direct, unscoped rocket stroke remains available to presentation
   // fixtures. Live weapons always set the style before drawing.
   private style: StreakStyle = 'missile';
-  private launcher?: Missiles;
-  private index = 0;
   private originX = 0;
   private originZ = 0;
 
   beginWeapon(w: Weapon, x: number, z: number): void {
-    this.launcher = effectWeapon(w, 'missiles');
-    this.style = this.launcher ? 'missile' : 'ribbon';
+    this.style = effectWeapon(w, 'missiles') ? 'missile' : 'ribbon';
     this.originX = x;
     this.originZ = z;
-    this.index = 0;
   }
 
   endWeapon(): void {
-    this.launcher = undefined;
-    this.style = 'ribbon';
+    this.style = 'missile';
+    this.originX = this.originZ = 0;
   }
 
   private noise?: NoiseGovernor;
@@ -70,21 +66,20 @@ class Streaks {
     trails.attach(scene);
   }
 
+  /** Explicit interpolation endpoints from Missiles.render. The launch
+   * origin comes from beginWeapon on both live and snapshot draws. */
+  missile(x0: number, z0: number, x: number, z: number, color: THREE.ColorRepresentation = 0xffd23f): void {
+    this.add(x0, z0, x, z, 1, .16, color, .22, 'missile');
+  }
+
   /** A streak from (x0, z0) to (x1, z1) at height y. */
   add(x0: number, z0: number, x1: number, z1: number, y: number, width: number, color: THREE.ColorRepresentation, life = 0.18, style: StreakStyle = this.style): void {
     if (!trails.enabled) return;
     if (style === 'missile') {
-      // Missiles.render submits one streak per slot. A new client snapshot
-      // clears lx/lz, but retains px/pz for interpolation. Reuse those same
-      // endpoints and reject jumps on slot recycling. Never write weapon state.
-      const m = this.launcher?.['list']?.[this.index++];
-      if (m && m.lx === undefined) {
-        x0 = m.px;
-        z0 = m.pz;
-        if (x0 === x1 && z0 === z1 && (x1 - this.originX) ** 2 + (z1 - this.originZ) ** 2 < 1.44) {
-          x0 = this.originX;
-          z0 = this.originZ;
-        }
+      // On the first frame of a nearby launch there is no previous sample.
+      if (x0 === x1 && z0 === z1 && (x1 - this.originX)**2 + (z1 - this.originZ)**2 < 1.44) {
+        x0 = this.originX;
+        z0 = this.originZ;
       }
       const d2 = (x1 - x0) ** 2 + (z1 - z0) ** 2;
       if (d2 > 9) return; // snapshot slot reused for a different missile

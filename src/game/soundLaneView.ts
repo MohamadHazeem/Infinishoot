@@ -62,7 +62,7 @@ class Marks {
   constructor(kind: 0 | 1, parent: THREE.Object3D, readonly cap = 64) {
     const mat = createRetroMaterial({ map: tellTex(kind), unlit: 1, transparent: true, alphaTest: 0.5 });
     mat.depthWrite = false;
-    this.mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.54, 0.54), mat, cap);
+    this.mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.39, 0.39), mat, cap);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 6;
@@ -96,6 +96,8 @@ export class SoundLaneView {
   private kind = -1;
   private time = 0;
   private marks: [Marks, Marks];
+  private readonly nearest = new Array<TellSource>(8);
+  private readonly distance = new Float32Array(8);
   private readonly noise: NoiseGovernor;
 
   constructor(scene: THREE.Scene) {
@@ -144,19 +146,28 @@ export class SoundLaneView {
       this.ring.scale.setScalar(1.5 + 0.3 * Math.sin(this.time * 4));
     } else this.note.visible = this.ring.visible = false;
     const q = cam.quaternion;
-    // One hint per sector, outside the melee. Keep it attached to its
-    // source instead of building a wall of glyphs over the target.
-    let occupied = 0;
-    for (const t of tells) {
+    // Raid eyes already communicate detection. Otherwise take the nearest
+    // in each octant before spending the screen budget, independent of order.
+    const d = this.distance;
+    d.fill(Infinity);
+    if (!this.noise.raid) for (const t of tells) {
       if (t.state !== 1 && t.state !== 2) continue;
       const dx = t.x - this.noise.x, dz = t.z - this.noise.z;
-      if (dx * dx + dz * dz < 4.8 ** 2) continue;
-      const bit = 1 << ((dx < 0 ? 1 : 0) + (dz < 0 ? 2 : 0) + (Math.abs(dx) > Math.abs(dz) ? 4 : 0));
-      if (occupied & bit) continue;
-      occupied |= bit;
-      const y = 1.4 + t.radius * 1.4 + (t.state === 1 ? Math.abs(Math.sin(this.time * 8 + t.x)) * 0.25 : Math.sin(this.time * 2 + t.z) * 0.1);
-      this.marks[t.state - 1].add(t.x + (t.state === 2 ? 0.25 : 0), y, t.z, q);
-      if (occupied === 0xff) break;
+      const r = dx * dx + dz * dz;
+      if (r < (this.noise.arena ? 1.25 : 4.8) ** 2) continue;
+      const i = (dx < 0 ? 1 : 0) + (dz < 0 ? 2 : 0) + (Math.abs(dx) > Math.abs(dz) ? 4 : 0);
+      if (r >= d[i]) continue;
+      d[i] = r;
+      this.nearest[i] = t;
+    }
+    for (let n = 0; n < 3; n++) {
+      let b = 0;
+      for (let i = 1; i < 8; i++) if (d[i] < d[b]) b = i;
+      if (d[b] > 144 || (n && d[b] > 36)) break;
+      const t = this.nearest[b];
+      d[b] = Infinity;
+      const y = .87 + t.radius * 1.65 + (this.noise.calm ? 0 : Math.sin(this.time * 4 + t.x) * .05);
+      this.marks[t.state - 1].add(t.x, y, t.z, q);
     }
     this.marks[0].end();
     this.marks[1].end();

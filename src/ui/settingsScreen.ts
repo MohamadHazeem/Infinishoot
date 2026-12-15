@@ -71,6 +71,7 @@ row('GAMEPLAY', 'language', 'LANGUAGE', 'English · العربية · Español �
 rows.push({ tab: 'GAMEPLAY', key: 'beatCombat', get label() { return t('beat.setting'); }, get desc() { return t('beat.help'); } });
 row('GAMEPLAY', 'autoFire', 'AUTO-FIRE', 'Automatically fires the primary weapon with keyboard and mouse.');
 row('GAMEPLAY', 'tips', 'FIRST-TIME TIPS', 'Shows help when you encounter a mechanic for the first time.');
+row('GAMEPLAY', 'classicHud', 'FULL COMBAT HUD', 'Show the loadout, dash panel and extra objective details. In compact view, the ring shows dash segments and a gold charge arc.');
 row('GAMEPLAY', 'damageNumbers', 'DAMAGE NUMBERS', 'AUTO: thins out in crowded fights. ALL: every hit. MINE: your hits only. OFF: hides hit numbers; important labels remain.', undefined, ['auto', 'all', 'mine', 'off']);
 row('GAMEPLAY', 'dynamicCamera', 'DYNAMIC CAMERA', 'Automatic swarm zoom and cinematic camera moves.');
 row('GAMEPLAY', 'bossIntros', 'BOSS INTROS', 'Boss entrance camera pans and title cards.');

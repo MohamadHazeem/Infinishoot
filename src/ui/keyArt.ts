@@ -71,7 +71,7 @@ export function modeArtEntry(id: string): KeyArtEntry {
 export function titleArtHtml(): string {
   const e = TITLE_KEY_ART;
   const alt = escapeHtml(t('v3ui.titleScene'));
-  return `<figure class="v3-title-art px"><div class="v3-art-frame"><img src="${artUrl(e.file)}" alt="${alt}" width="${e.width}" height="${e.height}" loading="eager" decoding="async" fetchpriority="high" /></div></figure>`;
+  return `<figure class="v3-title-art px"><div class="v3-art-frame"><img src="${artUrl(e.file)}" alt="${alt}" width="${e.width}" height="${e.height}" loading="lazy" decoding="async" fetchpriority="low" /></div></figure>`;
 }
 
 export function heroArtHtml(id: string, name: string, cls = 'v3-hero-art', decorative = false): string {

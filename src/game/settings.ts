@@ -101,6 +101,7 @@ export interface Settings extends DisplayOptions {
   /** UI SCALE in percent (75-150): zooms the HUD panels and menus. */
   uiScale: number;
   /** DAMAGE NUMBERS: automatic thinning, all, only your hits (co-op), or none. */
+  classicHud: boolean;
   damageNumbers: 'auto' | 'all' | 'mine' | 'off';
   /** Weather: rain, snow and other motes, lightning (off = always clear skies). */
   weather: boolean;
@@ -224,6 +225,7 @@ export const SETTINGS_DEFAULTS: Readonly<Settings> = {
   slowMo: true,
   tips: true,
   uiScale: 100,
+  classicHud: false,
   damageNumbers: 'auto',
   weather: true,
   weatherEffects: true,
@@ -273,6 +275,7 @@ if (!Object.hasOwn(COLORBLIND_MATRICES, settings.colorblindMode)) settings.color
 settings.difficulty = savedDifficulty(settings.difficulty);
 Object.assign(settings, displayOptions(settings));
 settings.highlightClips = settings.highlightClips !== false;
+settings.classicHud ??= false;
 settings.damageNumbers ??= 'auto';
 settings.gameSpeed = settings.gameSpeed === '85' || settings.gameSpeed === '70' ? settings.gameSpeed : '100';
 for (const key of ['oneStick', 'assistDash', 'assistIframes', 'assistDamage', 'assistBullets', 'assistMagnet'] as const) settings[key] = settings[key] === true;

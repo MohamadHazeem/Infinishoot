@@ -6,6 +6,8 @@ import { Cell, cells, fireFrame, vfxAtlas } from './vfxAtlas';
 import { ImpactPulse } from './vfxPunch';
 import { renderQuality } from './quality';
 import type { NoiseGovernor } from './noiseGovernor';
+import { BlastVolume } from './blastVolume';
+import { gfxPostUniforms } from './graphicsPost';
 import { cluster } from './lightCluster';
 
 // Inputs are authored display colours. Only modify our own working copy:
@@ -39,7 +41,7 @@ export function blastRadius(o: BurstOptions): number {
 }
 
 type Beat =
-  'blast' | 'crit' | 'robot' | 'goo' | 'shards' | 'phase' | NonNullable<BurstOptions['flourish']>;
+  'blast' | 'kill' | 'crit' | 'robot' | 'goo' | 'shards' | 'phase' | NonNullable<BurstOptions['flourish']>;
 class Accent {
   kind: Beat = 'blast';
   x = 0;
@@ -63,9 +65,27 @@ export class ImpactView {
   // Separate short FIFO for jets. A rapid salvo must never use up hit credits.
   private jets = new Float32Array(24 * 4);
   private nextJet = 0;
+  private volume?: BlastVolume;
+  private comicGap = 0;
+  private pending = false;
+
+  comic() {
+    if (this.comicGap <= 0 && !this.noise.calm && renderQuality.worldEffects) this.pending = true;
+  }
+
+  presentComic(enabled: boolean) {
+    if (!this.pending) return;
+    this.pending = false;
+    if (!enabled || this.noise.calm || !renderQuality.worldEffects) return;
+    this.comicGap = .9;
+    const u = gfxPostUniforms.uImpact.value;
+    // Nuke HUD flash may already own this tick’s flash budget. This is a
+    // tone change in the same frame, capped again by renderReadability.
+    if (!u.x) u.set(this.noise.flashCap, 0, .42);
+  }
 
   constructor(
-    scene: THREE.Scene,
+    private scene: THREE.Scene,
     private noise: NoiseGovernor,
   ) {
     this.pulse = new ImpactPulse(scene, noise);
@@ -107,6 +127,7 @@ export class ImpactView {
     life: number,
   ) {
     if (!(size > 0 && life > 0) || !Number.isFinite(x + y + z)) return;
+    if (kind === 'phase') this.comic();
     const major = kind === 'phase' || kind === 'evolution' || (kind === 'blast' && size >= 3);
     if (major) this.pulse.trigger(x, z, kind === 'evolution' ? 0.65 : 1);
     if (this.noise.calm && kind !== 'blast') return;
@@ -132,9 +153,19 @@ export class ImpactView {
     s.life = life;
     s.angle = Math.round(x * 10) * 0.13 + Math.round(z * 10) * 0.47;
     friendlyTint(s.color.set(color));
+    if (kind === 'kill') {
+      // Warm the cut edges while retaining the hull's hue.
+      s.color.r = .42 + .58 * s.color.r;
+      s.color.g *= .86;
+      s.color.b *= .42;
+    }
   }
 
   clear() {
+    this.volume?.dispose();
+    this.volume = undefined;
+    this.comicGap = 0;
+    this.pending = false;
     this.count = 0;
     this.jets.fill(0);
     this.pulse.clear();
@@ -156,6 +187,7 @@ export class ImpactView {
 
   update(dt: number) {
     this.pulse.update(dt);
+    this.comicGap -= dt;
     for (let i = 3; i < this.jets.length; i += 4) {
       if (this.jets[i] > 0) this.jets[i] -= dt * 7;
     }
@@ -170,6 +202,14 @@ export class ImpactView {
     }
   }
 
+  private inBlast(x: number, z: number, limit: number) {
+    for (let i = 0; i < limit; i++) {
+      const s = this.slots[i];
+      if (s.kind === 'blast' && (x-s.x)**2 + (z-s.z)**2 < s.size*s.size) return true;
+    }
+    return false;
+  }
+
   /** Called after updateLook publishes the cluster and before the GPU upload. */
   light() {
     if (!(cluster.transform.w > 0) || this.noise.calm) return;
@@ -182,6 +222,8 @@ export class ImpactView {
     }
     for (let i = 0; i < this.count; i++) {
       const s = this.slots[i];
+      if (s.kind === 'kill' && s.age < .09 && renderQuality.worldEffects)
+        cluster.offer(s.x, .64, s.z, 1.8, 1, .36, .07, .72 * (1 - s.age / .09) * this.noise.alpha(s.x, s.z));
       if (s.kind !== 'blast') continue;
       const k = s.age / s.life;
       const a = Math.min(1, k * 8) * (1 - k) ** 2 * this.noise.alpha(s.x, s.z);
@@ -193,6 +235,7 @@ export class ImpactView {
   render(camera: THREE.Camera, game?: Game) {
     this.pulse.render(camera);
     const { ink, glow, noise } = this;
+    if (this.volume) this.volume.mesh.count = 0;
     ink.begin();
     glow.begin();
     const detail = renderQuality.worldEffects && !noise.calm && noise.pressure < 0.72;
@@ -218,12 +261,14 @@ export class ImpactView {
         const sc = size * boost * (1 - 0.6 * (1 - k) ** 5);
         const rise = y + size * (0.12 + 0.44 * k);
         const fade = Math.max(a, detail ? 0.42 : 0) * Math.min(1, (1 - k) * 4);
-        if (detail && size >= impactTuning.salvoRadius) {
+        const volume = game && detail && size >= impactTuning.salvoRadius &&
+          (this.volume ??= new BlastVolume(this.scene)).add(x, y, z, sc, k, angle);
+        if (!volume && detail && size >= impactTuning.salvoRadius) {
           // Hot lip around the cooling central cavity.
           glow.push(x, rise, z, sc * (1.62 + 0.42 * k), 1, 0.41, 0.025, fade * 0.95, angle, Cell.Crown);
           glow.push(x, rise, z, sc * 1.6, 1, 0.75, 0.27, fade * (1 - k), 0, Cell.Halo);
         }
-        ink.push(x, rise, z, sc * 2.13, 1, 0.89, 0.83, fade, angle, fireFrame(k));
+        if (!volume) ink.push(x, rise, z, sc * 2.13, 1, 0.89, 0.83, fade, angle, fireFrame(k));
         if (!noise.calm) {
           glow.push(x, rise, z, sc * 3.5, 1, 0.25, 0.025, a * (1 - k) * 0.32, 0, Cell.Halo);
           glow.push(x, rise, z, sc * 3, 1, 0.95, 0.66, a * (1 - 4 * k), angle, Cell.Star);
@@ -248,6 +293,11 @@ export class ImpactView {
               5.6,
             );
           }
+          if (volume) {
+            glow.push(x, rise + sc*.32, z, sc*2.43, 1, .54, .12, fade*(1-k), angle, Cell.Crown);
+            glow.push(x, rise + sc*.52, z, sc*2.2, 1, .86, .31, fade*(1-k), angle, Cell.Star);
+            continue;
+          }
           const n = size >= 3 ? 6 : 3;
           for (let j = 0; j < n; j++) {
             const t = angle + (j * 6.283) / n;
@@ -270,6 +320,18 @@ export class ImpactView {
         continue;
       }
       if (noise.calm) continue;
+      // The body-coloured burst already covers these corpse accents.
+      if (game && (kind === 'robot' || kind === 'goo' || kind === 'shards')) continue;
+      if (kind === 'kill') {
+        if (this.inBlast(x, z, limit)) continue;
+        for (let j = 0; j < 2; j++) {
+          const t = angle + j * 2.73, d = size * (.31 + .64*k);
+          ink.push(x + d*Math.cos(t), y + .35*k, z + d*Math.sin(t), size*(.24-.15*k),
+            c.r, c.g, c.b, a*(1-k), -t, Cell.Needle, 2.5);
+        }
+        if (detail && k < .52) glow.push(x, y, z, size*1.9, 1, .55, .12, a*(1-k*1.9), angle, Cell.Star);
+        continue;
+      }
       const fade = a * (1 - k * k);
       const crit = kind === 'crit';
       const reward = kind === 'level' || kind === 'evolution' || kind === 'chest';
@@ -376,6 +438,7 @@ export class ImpactView {
         }
       }
     }
+    this.volume?.end();
     ink.end();
     glow.end();
   }
