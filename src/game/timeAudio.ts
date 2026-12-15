@@ -1,6 +1,11 @@
 import { sfx } from '../audio/sfx';
 import { crowd } from '../audio/crowd';
 import { radioEvents } from '../audio/radio';
+import { music } from '../audio/music';
+import { setHarmonySource } from '../audio/harmony';
+
+// Combat sounds read the score's key and chord from here: the effects module never imports the music.
+setHarmonySource(() => music.harmony());
 
 /**
  * Time lane cues, synthesized through the shared voice budget (sfx.play),
@@ -67,6 +72,7 @@ export function timeSound(cue: TimeCue, gain = 1): void {
       crowd.react('gasp', 1); // the arena crowd gasps at the near miss
       radioEvents.closeCalls++; // only played for this machine's hero
       // Air sucked past the ears, then a low hum.
+      sfx.dive(0.9, 0.7 * v);
       sfx.play('tm-bt', 0.6, 'sfx', (k) => {
         k.noise(0.45, 0.22 * v, 5000, 300, 2);
         k.tone('sine', 900, 120, 0.5, 0.1 * v);
@@ -83,6 +89,7 @@ export function timeSound(cue: TimeCue, gain = 1): void {
     case 'replay':
       // Slow motion (sound lane): a reverse-cymbal swell sucks in, then everything drops into a deep,
       // dragged-out whoosh and the tape slurs down.
+      sfx.dive(1.2, 0.8 * v);
       sfx.play('tm-replay', 0.6, 'sfx', (k) => {
         k.noise(0.7, 0.14 * v, 2500, 9000, 1.2, 0, 0.65);
         k.noise(1.8, 0.2 * v, 1400, 140, 0.8, 0.65, 0.3);

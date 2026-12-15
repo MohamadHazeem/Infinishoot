@@ -25,6 +25,11 @@ const scenes = {
   'stage-clear': fight + '&swarm=36&clear=' + seconds * 0.45,
 };
 const pick = values.only?.split(',') ?? Object.keys(scenes);
+// Probes recorded only when named with --only (v3r6-audio): a boss dying in slow motion, a parry.
+Object.assign(scenes, {
+  'boss-kill': fight + '&stage=1&bossnow&nointro&killboss=7&swarm=20',
+  parry: fight + '&stage=1&swarm=20&parrygo=6',
+});
 if (!dir || !(seconds >= 1 && seconds <= 120) || pick.some(name => !Object.hasOwn(scenes, name)))
   throw Error('Usage: listen.mjs <outDir> [--seconds 1..120] [--only ' + Object.keys(scenes) + ']');
 
@@ -99,7 +104,8 @@ async function record({ name, seconds, meterCode }) {
     shot = args[0] === 'w:shoot';
     try {
       const result = begin.apply(this, args);
-      if (result) events.push([+(ctx.currentTime - start).toFixed(3), args[0]]);
+      // Third and fourth fields: the voice's final synth gain and the voice count (busy and dense) it met.
+      if (result) events.push([+(ctx.currentTime - start).toFixed(3), args[0], +(sfx.route?.gain.value ?? 0).toFixed(3), samples.budget.count, samples.budget.dense ?? -1]);
       return result;
     } finally { shot = false; }
   };

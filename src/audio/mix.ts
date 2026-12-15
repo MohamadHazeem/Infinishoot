@@ -118,7 +118,7 @@ export function cuePriority(name: string): number {
   if (/^(boss|bomb|elite|chest|lvl|evolve|legendary|clear|pdie|hurt|parry|perfect)/.test(name))
     return 4;
   if (name.startsWith('w:') || /^(dash|gem|coin|gear|menu)/.test(name)) return 3;
-  if (/^(die|hit|step|eshoot|spawn)/.test(name)) return 0;
+  if (/^(die|hit|step|casing|eshoot|spawn)/.test(name)) return 0;
   return 2;
 }
 /** Scale only the overlapping layers of busy hits. The dry weapon attack,
@@ -133,6 +133,18 @@ export function impactGain(name: string, voices: number): number {
   else return 1;
   const pressure = Math.min(1, (voices - t.overlapStart) / Math.max(1, t.overlapFull - t.overlapStart));
   return 1 - (1 - floor) * pressure;
+}
+
+/**
+ * While a telegraph starts, new swarm detail (hits, deaths, small blasts and their weight layers)
+ * comes in quieter, so the warning is the loudest new thing in its band. Sounds already ringing
+ * are left alone: nothing pumps. `until` is in performance seconds (sfx sets it).
+ */
+export const threatHush = { until: 0, gain: 0.7, hold: 0.45 };
+export function hushGain(name: string, now: number): number {
+  if (now >= threatHush.until) return 1;
+  return name === 'impact' || name === 'explode' || name === 'w:explode' || name === 'die' || name === 'hit' || name === 'hitMetal' ||
+    name.startsWith('hit:') || (name.startsWith('die:') && name !== 'die:boss') ? threatHush.gain : 1;
 }
 
 export function swarmGap(enemies: number): number {
@@ -156,14 +168,28 @@ export function comboLine(combo: number): string | null {
 interface Voice {
   id: string;
   priority: number;
+  light: boolean;
   stop(): void;
+}
+/**
+ * Quiet foley and tonal layers (v3r6-audio): shell casings, footsteps, the gem harp and the chord
+ * sweeteners. They hold voices like anything else, but they must not count as swarm pressure, or
+ * every casing would thin the hard hits (`impactGain`) that they sit under.
+ */
+export function lightVoice(id: string): boolean {
+  return id.startsWith('step_') || id === 'synth:casing' || id === 'synth:step' || id.startsWith('synth:gem') || id.startsWith('synth:sweet:');
 }
 /** Lower-priority voices can be stolen; equal priorities never churn at the cap. */
 export class VoiceBudget {
   private voices: Voice[] = [];
+  private lightN = 0;
   constructor(readonly limit = soundTuning.voices) {}
   get count(): number {
     return this.voices.length;
+  }
+  /** Voices that make the swarm dense: `count` without the quiet foley and tonal layers. */
+  get dense(): number {
+    return this.voices.length - this.lightN;
   }
   acquire(id: string, priority: number, perSound: number, stop: () => void): (() => void) | null {
     let matching = 0;
@@ -178,13 +204,18 @@ export class VoiceBudget {
     if (this.voices.length >= this.limit) {
       if (weakest < 0) return null;
       const [old] = this.voices.splice(weakest, 1);
+      if (old.light) this.lightN--;
       old.stop();
     }
-    const voice = { id, priority, stop };
+    const voice = { id, priority, light: lightVoice(id), stop };
     this.voices.push(voice);
+    if (voice.light) this.lightN++;
     return () => {
       const i = this.voices.indexOf(voice);
-      if (i >= 0) this.voices.splice(i, 1);
+      if (i >= 0) {
+        this.voices.splice(i, 1);
+        if (voice.light) this.lightN--;
+      }
     };
   }
 }

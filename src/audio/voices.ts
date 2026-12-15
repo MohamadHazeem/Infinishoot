@@ -10,8 +10,9 @@
  */
 import { samples, type SampleOptions } from './samples';
 import { sfx } from './sfx';
-import { impactGain, swarmGap } from './mix';
+import { hushGain, impactGain, swarmGap } from './mix';
 import { voiceGate } from './announcer';
+import { clearRatio, liveHarmony } from './harmony';
 import { a11yAudio, caption, captionDuration } from './captions';
 import { VOICE_TEXT } from './voiceText';
 import type { EnemyDef, Material } from '../data/enemies';
@@ -468,12 +469,15 @@ function playImpact(material: Material, crit: boolean, pitch: number, pan: numbe
   }
   const p = Math.max(0.8, Math.min(1.4, pitch || 1));
   const id = MATERIAL_SAMPLES[material];
-  const level = voiceTuning.impactGain * impactGain('hit', samples.budget.count);
+  const level = voiceTuning.impactGain * impactGain('hit', samples.budget.dense) * hushGain('hit', performance.now() / 1000);
   if (crit) {
-    const bright = samples.play('crit', { pan, distance: gain, priority: 4, cooldown: 0.04 });
+    // The recorded crit rings on C7, inside the band the telegraphs own: lift it onto the first tone of the
+    // bar's chord above that band. Its tuned body is the sweetener below.
+    const bright = samples.play('crit', { pan, distance: gain, priority: 4, cooldown: 0.04, pitch: clearRatio(liveHarmony(), 96) });
     samples.play(id, { pan, distance: gain, priority: 3, gain: level * voiceTuning.critLayer, pitch: voiceTuning.critPitch, cooldown: 0.03, limit: 2 });
     if (!bright) sfx.crit();
     sfx.material(material, voiceTuning.critPitch, bright ? 0.49 : 0.87);
+    sfx.sweeten('crit');
     return;
   }
   const v = samples.play(id, { pan, distance: gain, priority: 0, gain: level, pitch: p, cooldown: 0.03, limit: 2 });

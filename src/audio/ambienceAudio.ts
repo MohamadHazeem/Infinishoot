@@ -47,7 +47,7 @@ class AmbienceAudio {
         }
         this.impulses.set(biome, impulse);
       }
-      sfx.setReverb(impulse, tuning.wet);
+      sfx.setReverb(impulse, tuning.wet, biome);
       this.room = biome;
       this.areaId = 'amb_' + bed;
       this.textureId = 'air:' + biome;

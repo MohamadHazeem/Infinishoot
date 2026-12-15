@@ -48,19 +48,21 @@ export function playThreat(k: SynthKit, id: ThreatId): void {
   switch (id) {
     case 'sniper':
       // Lock-on: three rising beeps then a held high tone.
-      [1760, 2093, 2489].forEach((f, i) => k.tone('square', f, f, 0.045, 0.09, i * 0.09));
-      k.tone('sine', 2960, 2960, 0.35, 0.08, 0.28);
+      // Keep the pips distinct but let each decay across a gun transient.
+      [1760, 2093, 2489].forEach((f, i) => k.tone('square', f, f, 0.085, 0.114, i * 0.09));
+      k.tone('sine', 2960, 2960, 0.35, 0.105, 0.28);
       break;
     case 'mortar':
       // Incoming whistle: a falling sine with a slight wobble.
-      k.tone('sine', 2600, 700, 0.75, 0.13);
-      k.tone('sine', 2650, 720, 0.75, 0.05, 0.01);
+      // The detuned answer peaks after the shot that can hide the onset.
+      k.tone('sine', 2600, 700, 0.75, 0.165);
+      k.swell('sine', 2650, 720, 0.75, 0.13, 0.065);
       break;
     case 'leap':
       // Spring wind-up: a rising rubbery boing.
       k.tone('triangle', 160, 520, 0.3, 0.12);
       // The short upper bounce crests just after the take-off thud.
-      k.swell('triangle', 620, 1620, 0.27, 0.072, 0.056);
+      k.swell('triangle', 620, 1620, 0.27, 0.086, 0.056);
       break;
     case 'elite':
       // Brassy two-tone horn.

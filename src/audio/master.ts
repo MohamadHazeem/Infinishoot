@@ -88,9 +88,42 @@ export async function masterChain(
 
 /** Two crossfading convolution returns. Retire the old IR after its input decays.
  * Bass stays dry. Music joins downstream of its own sidechain and volume fader. */
+export const diveTuning = {
+  /** Hit-stops at least this long (seconds) dive; shorter ones keep the light dip. */
+  from: 0.18,
+  /** Where the low-pass bottoms out, and where a dive starts when the filter is open. */
+  floor: 520,
+  top: 8000,
+  /** Seconds to sweep down, and to open again afterwards. */
+  sweep: 0.14,
+  restore: 0.5,
+  /** Resonance at the bottom of the sweep (dB). */
+  q: 5,
+  /** Pitch drop while it lasts (0.045 = 4.5% flat, 0 turns it off): the mix plays through a delay that grows this fast. */
+  drop: 0.045,
+  /** The delay never grows past this (seconds); past it the pitch settles back while the filter stays down. */
+  maxDelay: 0.09,
+  /** Seconds to cross from the sagged path back to the straight one when the dive ends. */
+  snap: 0.07,
+  maxHold: 1.6,
+  /** How long a boss's, a mini-boss's and the finishing blast's dive lasts (the boss falls in 1.4 s of slow motion). */
+  bossHold: 1.6,
+  miniHold: 0.5,
+  /** Seconds the mix takes to open again from the boss's finisher cue (the last blast lands 0.51 s after it). */
+  finisher: 0.45,
+  /** Reverb return lift during the dive, as a multiple of the room's own level. */
+  swell: 1.2,
+  /** Sub thump level at the start of a full dive. */
+  thump: 0.22,
+  /** Short hit-stops: cutoff and ramp of the light dip. */
+  dip: 900,
+  dipIn: 0.012,
+};
+
 export class RoomSend {
   private readonly feed: BiquadFilterNode;
   private active = 0;
+  private wet = 0;
   private readonly returns;
 
   constructor(
@@ -126,5 +159,26 @@ export class RoomSend {
     verb.buffer = impulse;
     this.feed.connect(verb);
     level.gain.setTargetAtTime(wet, t, 0.08);
+    this.wet = wet;
+  }
+
+  /** Lift the room for `hold` seconds, then let it settle back to its own level. */
+  swell(amount: number, hold: number, release: number): void {
+    const { verb, level } = this.returns[this.active];
+    if (!verb.buffer || amount <= 0) return;
+    const t = this.ctx.currentTime;
+    const gain = level.gain;
+    gain.cancelScheduledValues(t);
+    gain.setValueAtTime(gain.value, t);
+    gain.linearRampToValueAtTime(this.wet + Math.max(this.wet, 0.05) * amount, t + 0.12);
+    gain.setTargetAtTime(this.wet, t + hold, Math.max(0.05, release / 3));
+  }
+
+  /** Let a swell go now. */
+  settle(release: number): void {
+    const { level } = this.returns[this.active];
+    const t = this.ctx.currentTime;
+    level.gain.cancelScheduledValues(t);
+    level.gain.setTargetAtTime(this.wet, t, Math.max(0.05, release / 3));
   }
 }
