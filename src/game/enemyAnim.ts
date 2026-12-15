@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { EnemyDef } from '../data/enemies';
 import type { Enemy } from './enemies';
 import { GAIT_FREQ, gaitOf, toLocal, type Gait } from './animMath';
+import { beatPulse } from '../render/beatPulse';
 import { enemySlopeTilt, enemyWeightOf, evalEnemyFlinch, type FloorSampler } from './procAnim';
 
 /**
@@ -25,6 +26,8 @@ export const enemyAnimTuning = {
   gravity: 30,
   tumble: 13,
   corpseLife: 0.75,
+  /** March bounce on the music beat, as a share of the beat pulse (which never passes 6% scale). */
+  beat: 1,
 };
 
 /** Per-enemy cosmetic animation state (one per pooled Enemy, reused). */
@@ -283,6 +286,14 @@ export function poseEnemy(e: Enemy, a: EnemyAnim, x: number, z: number, dt: numb
       o.y += 0.12 * w * sc;
       o.roll += Math.sin(tm * 30) * 0.03 * w;
     }
+  }
+  // The grooving diorama: idle and walking enemies bob on the music beat, never
+  // while winding up, attacking or roaring, so telegraphs stay clean.
+  const groove = beatPulse.kick * T.beat;
+  if (groove > 0 && !boss && a.wind < 0.02 && a.roarAge <= 0 && e.state === 'move' && e.frozen <= 0 && e.hopY <= 0) {
+    o.sy *= 1 + groove;
+    o.sx *= 1 - groove * 0.45;
+    o.sz *= 1 - groove * 0.45;
   }
   if (e.state === 'attack') {
     const bh = def.behavior;

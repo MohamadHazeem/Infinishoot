@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { retroGlobals } from './retroMaterial';
+import { blastFromStamp } from './blastRings';
+import { combatLights } from './combatLights';
 import { renderQuality } from './quality';
 
 /**
@@ -28,8 +30,15 @@ export const scarTuning = {
   /** Fade per second, as a fraction of full strength. Scorch and craters last most of a stage. */
   scorchFade: 1 / 260,
   craterFade: 1 / 300,
-  heatFade: 1 / 5,
+  heatFade: 1 / 9,
   heatFadeMagma: 1 / 22,
+  /** Heat stamped into a fresh crater's rim: it smoulders, then cools to char in about 8 s. */
+  rimHeat: 0.9,
+  rimHeatMagma: 0.4,
+  /** Least heat in the heart of a scorch off Magma Isle (grass tips and dirt cracks smoulder). */
+  scorchHeat: 0.75,
+  /** Peak heat of a small blast's ember spot. */
+  emberHeat: 0.55,
   frostFade: 1 / 45,
   /** Seconds for the fade sweep to visit every row once. */
   sweep: 2,
@@ -39,7 +48,8 @@ export const scarTuning = {
   overBudget: 8,
 };
 
-export type ScarKind = 'scorch' | 'crater' | 'frost' | 'lava';
+/** `ember`: heat only (a small blast's smouldering spot, gone in seconds; no lasting mark). */
+export type ScarKind = 'scorch' | 'crater' | 'frost' | 'lava' | 'ember';
 
 const hash = (x: number, y: number) => {
   let h = Math.imul(x, 374761393) + Math.imul(y, 668265263);
@@ -124,6 +134,7 @@ export class ScarMap {
     const d = this.data;
     const s = Math.max(0, Math.min(1, strength));
     const heatK = this.magma ? 1 : 0.55;
+    const rimHeat = this.magma ? scarTuning.rimHeatMagma : scarTuning.rimHeat;
     for (let ty = y0; ty <= y1; ty++) {
       let touched = false;
       for (let tx = x0; tx <= x1; tx++) {
@@ -141,17 +152,23 @@ export class ScarMap {
         if (kind === 'crater') {
           cr = Math.max(0, 1 - q);
           sc = Math.min(1, Math.max(0, 1.3 - q * 0.9));
-          ht = q < 0.6 ? Math.min(1, (0.7 - q) * 1.6) * heatK : 0;
+          // The bowl cracks open hot; the thrown-up rim smoulders.
+          ht = q < 0.6 ? Math.min(1, (0.7 - q) * 1.6) * heatK : Math.max(0, Math.min(1, (1.02 - q) * 6)) * rimHeat;
         } else if (kind === 'scorch') {
           sc = Math.max(0, 1 - q * q * 0.8);
-          ht = q < 0.4 ? Math.min(1, (0.5 - q) * 1.6) * heatK * 0.7 : 0;
+          // A fresh blast leaves a smouldering heart that cools over a few seconds.
+          ht = q < 0.6 ? Math.min(1, (0.7 - q) * 1.7) * Math.max(heatK, scarTuning.scorchHeat) * 0.8 : 0;
+        } else if (kind === 'ember') {
+          ht = Math.max(0, Math.min(1, (1 - q) * 1.6)) * scarTuning.emberHeat;
         } else if (kind === 'lava') {
           sc = Math.max(0, 1 - q * 0.7);
           ht = Math.max(0, 1.1 - q);
         } else {
           fr = Math.min(1, Math.max(0, (1.05 - q) * 1.6));
         }
-        if (max(d, o, sc * s, ht * s, fr * s, cr * s)) touched = true;
+        // Shallow craters still carry a full eight seconds of heat at the rim.
+        const heat = kind === 'crater' && q >= 0.6 && s > 0 ? ht : ht * s;
+        if (max(d, o, sc * s, heat, fr * s, cr * s)) touched = true;
       }
       if (touched) {
         if (x0 < this.dirtyMin[ty]) this.dirtyMin[ty] = x0;
@@ -185,9 +202,12 @@ export class ScarMap {
         this.covCount = 0;
         const over = Math.max(0, Math.min(1, this.coverage / T.budget - 1));
         const boost = 1 + (T.overBudget - 1) * over;
-        const rates = [T.scorchFade * boost, this.magma ? T.heatFadeMagma : T.heatFade, T.frostFade, T.craterFade * boost];
+        const unit = T.sweep * 255;
+        this.carry[0] += T.scorchFade * boost * unit;
+        this.carry[1] += (this.magma ? T.heatFadeMagma : T.heatFade) * unit;
+        this.carry[2] += T.frostFade * unit;
+        this.carry[3] += T.craterFade * boost * unit;
         for (let c = 0; c < 4; c++) {
-          this.carry[c] += rates[c] * T.sweep * 255;
           this.step[c] = Math.min(255, Math.floor(this.carry[c]));
           this.carry[c] -= this.step[c];
         }
@@ -398,6 +418,17 @@ void main() {
   float ember = smoothstep(0.35, 1.0, heat) * 0.3;
   col = mix(col, lava, max(lv, ember));
   a = max(a, max(lv, ember * 0.8));
+  // A fresh crater's rim smoulders ember orange, sinks to a deep red and goes out (brighter at night).
+  // Missile blasts leave a scorch. Catch the broken edge of its hot core.
+  float cinders = smoothstep(.18, .42, scorch) * (1. - smoothstep(.45, .78, scorch))
+                * (1. - smoothstep(.0, .1, crater)) * (.22 + .48 * crack);
+  float smoulder = max(cinders, rim * (.8 + .2 * crack)) * smoothstep(.0, .34, heat);
+  vec3 emberCol = mix(vec3(0.5, 0.07, 0.04), vec3(1.95, 0.48, 0.065), smoothstep(0.08, 0.48, h)) * (1.0 + 0.3 * uNight);
+  col = mix(col, emberCol, smoulder * 0.92);
+  a = max(a, smoulder * 0.9);
+  // Just cooled: the rim stays charred for a moment before the dirt shows again.
+  float cooled = rim * (1.0 - smoothstep(0.0, 0.35, heat));
+  col = mix(col, vec3(0.09, 0.06, 0.07), cooled * 0.7);
   // Frost: pale ice, lit, with glints that come and go.
   float fr = smoothstep(0.04, 0.35, frost);
   vec2 cell = floor(vWorld.xz * 3.0);
@@ -410,6 +441,15 @@ void main() {
   outColor = vec4(col, a);
 }
 `;
+
+/**
+ * The live scar map for other ground layers (the grass singes and smoulders
+ * where blasts landed). One per page, like the light grid.
+ */
+export const scarField = {
+  uScarField: { value: null as THREE.Texture | null },
+  uScarExtent: { value: 0 },
+};
 
 /** The GPU side: the map as a texture plus the overlay that draws it. */
 export class GroundScars {
@@ -428,6 +468,8 @@ export class GroundScars {
     this.tex.magFilter = this.tex.minFilter = THREE.NearestFilter;
     this.tex.generateMipmaps = false;
     this.tex.needsUpdate = true;
+    scarField.uScarField.value = this.tex;
+    scarField.uScarExtent.value = T.extent;
     const crackN = 64;
     const crack = new THREE.DataTexture(crackPattern(crackN, 5), crackN, crackN, THREE.RedFormat, THREE.UnsignedByteType);
     crack.wrapS = crack.wrapT = THREE.RepeatWrapping;
@@ -486,6 +528,10 @@ export class GroundScars {
   }
 
   stamp(kind: ScarKind, x: number, z: number, r: number, strength = 1): void {
+    // Every mark is also a blast the world answers: a ring through the grass
+    // (the host replays stamps on clients, so every machine sees it).
+    blastFromStamp(kind, x, z, r);
+    combatLights.blast(kind, x, z, r);
     if (renderQuality.worldEffects) this.map.stamp(kind, x, z, r, strength);
   }
 
@@ -496,6 +542,7 @@ export class GroundScars {
 
   /** Fade, then upload what changed (only the dirty row spans). */
   render(dt: number): void {
+    scarField.uScarExtent.value = renderQuality.worldEffects ? scarTuning.extent : 0;
     this.mesh.visible = renderQuality.worldEffects;
     if (!this.mesh.visible) return;
     this.time.value += dt;
