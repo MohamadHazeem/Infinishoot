@@ -1,5 +1,5 @@
 import { refrains, playsRefrain } from './refrains';
-import { islandThemes, rhythmBass } from './themes';
+import { islandThemes, rhythmBass, shopTheme } from './themes';
 import { maestroTempos, maestroTheme } from '../../game/bossesMaestroTheme';
 import { Rng } from '../../core/rng';
 import { biomeForStage } from '../../data/biomes';
@@ -125,9 +125,9 @@ export const TRACKS: { id: TrackId; name: string; stage: number; boss?: boolean;
   { id: 'raid', stage: 1, boss: true, name: 'Raid · All Hands', theme: AUDIO3_THEMES.raid, style: { name: 'raid', bpm: 138, root: 33, scale: HARM_MINOR, lead: 'wide', arp: 'bell', bass: 'sawtooth', padCut: 1300, swing: 0, drums: 'half', density: 6 } },
   { id: 'pvp', stage: 0, name: 'Arena · Face Off', theme: AUDIO3_THEMES.pvp, style: { name: 'pvp', bpm: 156, root: 38, scale: DORIAN, lead: 'square', arp: 'pluck', bass: 'sawtooth', padCut: 1600, swing: 0.06, drums: 'break', density: 8 } },
   { id: 'gauntlet', stage: 0, name: 'Gauntlet · Never Yield', theme: AUDIO3_THEMES.gauntlet, style: { name: 'gauntlet', bpm: 148, root: 40, scale: MINOR, lead: 'pluck', arp: 'square', bass: 'sawtooth', padCut: 1500, swing: 0, drums: 'four', density: 7 } },
-  { id: 'titleRemix', stage: 0, name: 'Insert Coin · After Hours', theme: AUDIO3_THEMES.titleRemix, style: { name: 'titleRemix', bpm: 112, root: 43, scale: MIXO, lead: 'bell', arp: 'pluck', bass: 'triangle', padCut: 1500, swing: 0.18, drums: 'break', density: 5 } },
+  { id: 'titleRemix', stage: 0, name: 'Insert Coin · After Hours', theme: AUDIO3_THEMES.titleRemix, style: { name: 'titleRemix', bpm: 112, root: 43, scale: MIXO, lead: 'bell', arp: 'pluck', bass: 'triangle', padCut: 2400, swing: 0.18, drums: 'break', density: 5 } },
   { id: 'pumpking', stage: 2, boss: true, name: 'Pumpking · Pipe Fright', theme: AUDIO3_THEMES.pumpking, style: { name: 'pumpking', bpm: 124, root: 38, scale: HARM_MINOR, lead: 'organ', arp: 'bell', bass: 'triangle', padCut: 950, swing: 0, drums: 'half', density: 5 } },
-  { id: 'shop', stage: 0, name: 'Pocket Change', style: { name: 'shop', bpm: 96, root: 43, scale: MAJOR, lead: 'bell', arp: 'pluck', bass: 'triangle', padCut: 1000, swing: 0.2, drums: 'half', density: 4 } },
+  { id: 'shop', theme: shopTheme, stage: 0, name: 'Pocket Change', style: { name: 'shop', bpm: 104, root: 43, scale: MAJOR, lead: 'tine', arp: 'pluck', bass: 'triangle', padCut: 2200, swing: 0.2, drums: 'half', density: 4 } },
   { id: 'victory', stage: 1, bars: 2, name: 'Stage Clear!', theme: VICTORY_THEME, style: { name: 'victory', bpm: 132, root: 48, scale: MAJOR, lead: 'square', arp: 'bell', bass: 'triangle', padCut: 2400, swing: 0, drums: 'four', density: 6 } },
   { id: 'gameover', stage: 0, bars: 2, name: 'One More Coin', style: { name: 'gameover', bpm: 88, root: 48, scale: MINOR, lead: 'bell', arp: 'triangle', bass: 'triangle', padCut: 900, swing: 0, drums: 'half', density: 4 } },
   { id: 'halloween', theme: AUDIO3_THEMES.halloween, stage: 2, name: 'Midnight Candy Parade', style: { name: 'halloween', bpm: 116, root: 38, scale: HARM_MINOR, lead: 'sine', arp: 'square', bass: 'triangle', padCut: 750, swing: 0.12, drums: 'half', density: 4 } },
@@ -206,6 +206,13 @@ export function makeSong(style: Style, seed: number, theme?: Theme): Song {
   const chords = theme ? [...theme.chords] : picked;
   const bass = theme ? rhythmBass(style) : rng.pick(BASS_PATTERNS);
   const drums = drumPattern(style.drums, rng);
+  if (style.name === 'shop') {
+    // Leave the upbeats to the brushed hat, with one light kick per bar.
+    for (let i = 0; i < 16; i++) {
+      drums.kick[i] = i === 0;
+      drums.hat[i] = i % 4 === 2 || i === 7 || i === 15;
+    }
+  }
   // Melody: a 2-bar motif, repeated with a varied ending (A A' / A B).
   const motif: ({ deg: number; len: number } | null)[] = new Array(32).fill(null);
   let deg = rng.int(2, 6);

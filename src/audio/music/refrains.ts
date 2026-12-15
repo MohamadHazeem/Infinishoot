@@ -13,6 +13,14 @@ const title: Theme = { chords: [3, 0, 1, 4], notes: [
 export const refrains: Readonly<Record<string, Theme | undefined>> = {
   // The original jukebox cut keeps the hero changes throughout.
   titleRemix: title,
+  // Pocket Change B. A long plucked answer falls through the tonic, then
+  // a clipped echo leaves the last beat clear for the tine to return.
+  shop: { chords: [3, 2, 1, 4], notes: [
+    [0,10,5], [6,9,2], [8,7,3], [13,5,2],
+    [16,6,3], [19,7,1], [20,9,4], [26,6,2], [29,4,2],
+    [32,8,5], [38,7,2], [40,5,3], [45,3,2],
+    [48,4,2], [51,6,1], [52,8,3], [56,4,4],
+  ] },
   // The pickup is now a falling third. The last G hangs over the turnaround.
   meadow: { chords: [3, 0, 1, 4], notes: [
     [0,10,5], [6,9,1], [7,7,5], [14,5,2],

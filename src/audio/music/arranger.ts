@@ -58,6 +58,7 @@ const answers: Record<string, Patch> = {
 };
 
 export function soloist(st: Style, section: Section, bar: number): Patch {
+  if (st.name === 'shop') return playsRefrain(section, bar) ? 'pluck' : 'tine';
   if (section === 'bridge') return st.arp;
   if (playsRefrain(section, bar) && answers[st.name]) return answers[st.name];
   if ((section === 'intro' || section === 'verse') && bar % 4 >= 2) {
@@ -71,10 +72,10 @@ export function soloist(st: Style, section: Section, bar: number): Patch {
 // sting. Lift the existing rhythmic accents and answering melody on the
 // next downbeat. Keep the sustained pad and low end out of their way.
 export const bossMixTuning = {
-  drums: [1.12, 1.52, 1.62],
-  melody: [1.09, 1.38, 1.46],
-  bass: [1, 1.13, 1.18],
-  hat: [1, 1.22, 1.28],
+  drums: [1, 1.54, 1.68],
+  melody: [1, 1.48, 1.58],
+  bass: [0.94, 1.08, 1.12],
+  hat: [0.9, 1.16, 1.25],
 } as const;
 
 export function bossLayerGain(layer: string, phase: number): number {
@@ -91,3 +92,14 @@ export function bossLayerGain(layer: string, phase: number): number {
     default: return 1;
   }
 }
+
+// Correct the relative weight of the players, upstream of the track fader.
+// The hammered and syncopated patches have short duty cycles. Bring their
+// attacks forward, leaving bass, pads, stems and the release solo alone.
+export const islandMixTuning: Readonly<Record<string, readonly [number, number]>> = {
+  // soloist, kit
+  meadow: [1.28, 1.2], dunes: [1.32, 1.2], frost: [1, 1],
+  magma: [1.53, 1.31], neon: [1.56, 1.35], factory: [1.46, 1.26],
+  sky: [1.44, 1.27], candy: [1.47, 1.31], ruins: [1.27, 1.17],
+  halloween: [1.52, 1.32],
+};

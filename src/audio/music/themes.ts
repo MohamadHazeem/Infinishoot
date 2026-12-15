@@ -2,6 +2,15 @@ import type { Style, Theme } from './composition';
 
 // Scale degrees, with a 16-step clock. Rests are part of the tune. Keep the first
 // two bars recognizable when the band changes key or the verse trades its answer.
+// Pocket Change. A swung B–D–G tag lands a sixteenth early. The second
+// pair recalls the tag a step higher before the suspended D resolves.
+export const shopTheme: Theme = { chords: [0, 5, 1, 4], notes: [
+  [0,2,2], [3,4,1], [4,7,3], [9,7,1], [10,5,2], [13,4,2],
+  [16,2,2], [19,4,1], [20,7,3], [24,9,4], [30,7,2],
+  [32,3,2], [35,5,1], [36,8,3], [41,8,1], [42,7,2], [45,5,2],
+  [48,4,4], [54,7,2], [56,6,3], [61,1,1], [62,4,2],
+] };
+
 export const islandThemes = {
   // Springboard: short pickup, two upward skips, long landing across the beat.
   meadow: { chords: [0, 5, 3, 4], notes: [
@@ -104,6 +113,7 @@ const grooves = {
   gallop: '0..40..70.0.4.2.',
 };
 const figures: Record<string, string> = {
+  shop: '0....4.7..2...4.',
   meadow: '0..47.0.0..47.4.',
   dunes: '0.....0.4..2..4.',
   frost: '0.......4.....2.',
