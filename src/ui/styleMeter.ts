@@ -97,8 +97,22 @@ const CSS = `
 #ultpip { --c: var(--yellow); }
 #ultpip.ready { --ring: var(--yellow); animation: hop 0.5s steps(2) infinite; }
 #ultpip.active { --c: var(--white); --ring: var(--orange); }
-.reduce-flash #stylemeter .rank, .reduce-flash #ultpip, .reduce-flash #stylemeter.enter { animation: none !important; }
+#stylemeter.fever { --rc: var(--yellow); }
+#hud #ingame #stylemeter.fever .lbl, #stylemeter.fever .lbl { font: 20px var(--display); letter-spacing: 3px; color: var(--yellow); text-shadow: var(--outline); }
+#stylemeter.fever .mul { font: 13px var(--label); color: var(--white); }
+#stylemeter.fever .rank { color: var(--yellow); }
+#hud #ingame #stylemeter.fever .side { background: var(--ink); box-shadow: 0 0 0 var(--p) var(--orange), 0 0 0 calc(2 * var(--p)) var(--ink); }
+#stylemeter.fever .bar { width: 96px; height: calc(4 * var(--p)); animation: feverBar 0.4s steps(2) infinite; }
+#stylemeter.fever .bar i { background: var(--yellow); }
+@keyframes feverBar { 50% { background: var(--orange); } }
+.reduce-flash #stylemeter .rank, .reduce-flash #ultpip, .reduce-flash #stylemeter.enter, .reduce-flash #stylemeter.fever .bar { animation: none !important; }
 `;
+
+/**
+ * FEVER BREAK on the meter (written by src/game/systems/fever.ts every frame): while `k` > 0
+ * (the share of FEVER left) the meter turns gold, reads FEVER and its bar drains as the timer.
+ */
+export const feverHud = { k: 0 };
 
 /** Seconds the meter stays up after dropping back to D (so the drop shake reads). */
 export const styleHudTuning = { linger: 0.6 };
@@ -131,6 +145,8 @@ export class SkillHud {
   /** Shown at all (hidden at rank D); `lingerT` keeps a drop to D on screen long enough to read. */
   private shown = false;
   private lingerT = 0;
+  private lblEl: HTMLElement;
+  private fever = false;
 
   constructor(hudRoot: HTMLElement) {
     if (!document.getElementById('skill-css')) {
@@ -146,6 +162,7 @@ export class SkillHud {
     this.el.hidden = true; // shown from rank C up
     this.el.innerHTML = localizeHtml(`<div class="side"><div class="lbl">STYLE</div><div class="mul">x1</div><div class="bar"><i></i></div></div><div class="rank">D</div><div class="feed"></div>`);
     ingame.appendChild(this.el);
+    this.lblEl = this.el.querySelector('.lbl')!;
     this.rankEl = this.el.querySelector('.rank')!;
     this.mulEl = this.el.querySelector('.mul')!;
     this.barEl = this.el.querySelector('.bar i')!;
@@ -164,7 +181,8 @@ export class SkillHud {
     // Rank D is the resting state: the meter only takes screen space from C up, and slides in when it gets there.
     if (s.visible && s.rank === 0 && this.shownRank > 0) this.lingerT = styleHudTuning.linger;
     this.lingerT = Math.max(0, this.lingerT - dt);
-    const show = s.visible && (s.rank > 0 || this.lingerT > 0);
+    const fever = feverHud.k > 0;
+    const show = s.visible && (s.rank > 0 || this.lingerT > 0 || fever);
     if (show !== this.shown) {
       this.shown = show;
       this.el.hidden = !show;
@@ -174,12 +192,20 @@ export class SkillHud {
     this.updateUlt(s);
     if (!s.visible) return;
     const r = s.rank;
+    if (fever !== this.fever) {
+      // FEVER takes the meter over: same panel, gold, and the bar becomes its timer.
+      this.fever = fever;
+      this.lblEl.textContent = localize(fever ? 'FEVER' : 'STYLE');
+      this.el.classList.toggle('fever', fever);
+      this.mulEl.textContent = localize(fever ? 'DAMAGE x2' : `SCORE x${styleTuning.scoreMul[r]}`);
+      this.lastBar = -1;
+    }
     if (r !== this.shownRank) {
       const up = r > this.shownRank && this.shownRank >= 0;
       const down = r < this.shownRank;
-      this.el.className = `r${r}`;
+      this.el.className = fever ? `r${r} fever` : `r${r}`;
       this.rankEl.textContent = localize(STYLE_RANKS[r]);
-      this.mulEl.textContent = localize(`SCORE x${styleTuning.scoreMul[r]}`);
+      if (!fever) this.mulEl.textContent = localize(`SCORE x${styleTuning.scoreMul[r]}`);
       if (!reduceMotion() && (up || down)) {
         restartClass(this.el, up ? 'up' : 'down'); // restart the pop/drop animation (no forced layout)
         this.animT = 0.4;
@@ -189,7 +215,7 @@ export class SkillHud {
     if (this.animT > 0 && (this.animT -= dt) <= 0) this.el.classList.remove('up', 'down');
     const t = styleTuning.thresholds;
     const next = r + 1 < t.length ? t[r + 1] : styleTuning.cap;
-    const k = Math.max(0, Math.min(1, (s.points - t[r]) / Math.max(1, next - t[r])));
+    const k = fever ? Math.min(1, feverHud.k) : Math.max(0, Math.min(1, (s.points - t[r]) / Math.max(1, next - t[r])));
     const kq = Math.round(k * 20) / 20; // chunky steps
     if (kq !== this.lastBar) {
       this.lastBar = kq;

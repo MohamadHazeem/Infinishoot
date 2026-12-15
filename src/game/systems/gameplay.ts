@@ -50,6 +50,7 @@ import {
 } from '../gameplay';
 import { GameplayView } from '../gameplayView';
 import { gameplayHud } from '../../ui/gameplayHud';
+import { applyFeverNet, feverNet, feverStep, renderFever } from './fever';
 
 /** A mech suit or supply crate on the ground. `kind`: 'mech' or the super weapon inside. */
 export interface GpDrop {
@@ -185,6 +186,7 @@ export function updateGameplay(this: Game, dt: number): void {
   for (const h of this.heroes) if (!h.left) updateHeroPlay(this, h, dt);
   updateFinale(this, W, dt);
   localCashInput(this);
+  feverStep(this, dt); // FEVER BREAK: the style meter's climax (systems/fever.ts)
   while (W.sites.length && this.runTime - W.sites[0].t > finaleTuning.keepFor) W.sites.shift();
 }
 
@@ -741,13 +743,15 @@ export function gameplayNet(this: Game, forHero: Hero): Record<string, unknown> 
     d: W.drops.map((d) => [d.id, d.kind === 'mech' ? 0 : SUPER_IDS.indexOf(d.kind) + 1, r2(d.x), r2(d.z), r2(d.t)]),
     mu,
     cu: W.cashUses,
+    fv: feverNet(this), // FEVER BREAK timer and stars (systems/fever.ts)
   };
 }
 
 export function applyGameplayNet(this: Game, s: unknown): void {
   if (!s || typeof s !== 'object') return;
   const W = gpWorld(this);
-  const o = s as { d?: number[][]; mu?: number[]; cu?: number };
+  const o = s as { d?: number[][]; mu?: number[]; cu?: number; fv?: number[] };
+  applyFeverNet(this, o.fv);
   W.drops = (o.d ?? []).map(([id, k, x, z, t]) => ({ id, kind: k === 0 ? 'mech' : (SUPER_IDS[k - 1] ?? 'minigun'), x, z, t }));
   W.cashUses = o.cu ?? 0;
   const mu = new Set(o.mu ?? []);
@@ -769,6 +773,7 @@ export function renderGameplay(this: Game, alpha: number, netA: number, rdt: num
   W.view ??= new GameplayView(this.scene);
   const client = this.role === 'client';
   W.view.render(this, W.drops, client ? netA : alpha, rdt);
+  renderFever(this, rdt); // FEVER BREAK stars, confetti, vortex, chest reveals, meter and music (systems/fever.ts)
   // HUD: the local hero's mech, super weapon, overload and the cash-in panel.
   const h = this.hero;
   const pl = h.play;

@@ -35,6 +35,7 @@ import { updateSecrets, secretsHolding, NO_SECRET_REQUESTS } from './systems/sec
 import * as RaidSys from './systems/raid';
 import { installSpectate, spectating } from './systems/spectate';
 import * as GauntletSys from './systems/gauntlet';
+import * as FeverSys from './systems/fever';
 import * as Director2Sys from './systems/director2';
 import * as MvpSys from './systems/mvp';
 import * as StorySys from './systems/story';
@@ -579,11 +580,12 @@ export class Game implements HeroWorld {
   onHeroDown = StatusesSys.onHeroDown;
   collect: typeof StatusesSys.collect = function (h, type, value) {
     if (type !== PickupType.Gear || !salvageGear(this, h)) StatusesSys.collect.call(this, h, type, value);
+    if (type === PickupType.Chest) FeverSys.chestPickupReveal(this, h, value); // jackpot reveal (systems/fever.ts)
   };
   updateBullets = StatusesSys.updateBullets;
   updateChests = StatusesSys.updateChests;
   updateChestSpawns = GauntletSys.updateChestSpawns;
-  openChest = StatusesSys.openChest;
+  openChest = FeverSys.openChest; // statuses' openChest plus the jackpot reveal (systems/fever.ts)
   bulletBlast = StatusesSys.bulletBlast;
   makeSpecialApi = StatusesSys.makeSpecialApi;
   tryBomb = StatusesSys.tryBomb;
@@ -1212,7 +1214,7 @@ export class Game implements HeroWorld {
       heroHit: (hi, dx, dz, str) => AnimSys.onHeroHit.call(this, hi, dx, dz, str),
       finisher: (id, hi, x, z) => this.onFinisher(id, hi, x, z),
       portrait: (who, ex, text, sec) => portraits.popIn(who, ex as Parameters<typeof portraits.popIn>[1], text, sec),
-      cine: (kind, hero, x, z, data) => this.onCine(kind, hero, x, z, data),
+      cine: (kind, hero, x, z, data) => (kind.startsWith('fv') ? FeverSys.feverCine(this, kind, hero, x, z, data) : this.onCine(kind, hero, x, z, data)),
       listener: () => this.heroes[this.local]?.player ?? { x: 0, z: 0 },
     });
     registerVideoRows();
