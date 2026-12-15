@@ -6,6 +6,7 @@ import type { Enemy } from './enemies';
 import { BULLET_KINDS, type Game } from './game';
 import { lagOut, lagSteps, rewindEnemy } from './systems/netcode';
 import type { Hero } from './hero';
+import type { Timeline } from './timeline';
 import type { DamageOpts } from './weapons';
 
 /** Shots and beams supply a point on the incoming line. Intersect that line with
@@ -36,18 +37,72 @@ export function brokenPlates(g: Game, ids: number[]): void {
   for (const e of g.enemies.list) if (e.active && e.def !== intactDef(e.def)) ids.push(e.uid);
 }
 
-export function mirrorBreaks(g: Game, ids?: number[]): void {
+export function mirrorBreaks(g: Game, ids: number[] | undefined, previous: Enemy[]): void {
   if (!ids) return;
+  // A rewind can repair a plate without changing the mirrored enemy's UID.
+  for (const e of previous) e.def = intactDef(e.def);
+  previous.length = 0;
   for (const uid of ids) {
     const e = g.netEnemies.get(uid);
-    if (e) e.def = withoutPlate(e.def);
+    if (e) {
+      e.def = withoutPlate(e.def);
+      previous.push(e);
+    }
   }
 }
 
-export function plateLeft(e: Enemy): number {
-  if (e.def !== intactDef(e.def)) return 0;
+/** -1 means untouched. A break survives even if the timeline had to respawn the slot. */
+export function plateReserve(e: Enemy): number {
   const plate = plates.get(e);
-  return plate?.uid === e.uid ? plate.left : e.maxHp * tuning.plateLife;
+  if (plate?.uid === e.uid) return plate.left;
+  return e.def === intactDef(e.def) ? -1 : 0;
+}
+
+export function plateLeft(e: Enemy): number {
+  const left = plateReserve(e);
+  return left < 0 ? e.maxHp * tuning.plateLife : left;
+}
+
+export function restorePlate(e: Enemy, left: number): void {
+  const def = intactDef(e.def);
+  if (left < 0 && def === e.def && !plates.has(e)) return;
+  if (left >= 0 && armourOf(def, e.elite) !== 'plated') return;
+  e.def = left === 0 ? withoutPlate(def) : def;
+  const plate = plates.get(e);
+  if (plate) {
+    plate.uid = left < 0 ? -1 : e.uid;
+    plate.left = left;
+  } else if (left >= 0) plates.set(e, { uid: e.uid, left });
+}
+
+/** Like ranked points, store the extra state alongside the game's circular frames.
+ * Preserve fractional wear exactly. Only grow storage when the enemy pool grows. */
+export function installPlateHistory(timeline: Timeline): void {
+  const reserves = new Map(timeline.frames.map(f => [f, new Float64Array(f.uid.length)]));
+  const record = timeline.record.bind(timeline);
+  timeline.record = g => {
+    const frame = record(g);
+    let rows = reserves.get(frame)!;
+    if (rows.length < frame.enN) {
+      rows = new Float64Array(frame.uid.length);
+      reserves.set(frame, rows);
+    }
+    // Same row filter and order as Timeline.record.
+    let i = 0;
+    for (const e of g.enemies.list) if (e.active && e.pvpOwner < 0) rows[i++] = plateReserve(e);
+    return frame;
+  };
+  const restore = timeline.restore.bind(timeline);
+  timeline.restore = (g, frame, mode, next, k) => {
+    restore(g, frame, mode, next, k);
+    const rows = reserves.get(frame);
+    if (!rows) return;
+    // Reconcile after the timeline brings back fallen enemies, even during playback.
+    for (const e of g.enemies.list) if (e.active && e.pvpOwner < 0) {
+      const row = frame.rowOf(e.uid, timeline.stamp);
+      if (row >= 0) restorePlate(e, rows[row]);
+    }
+  };
 }
 
 /** Only the front fraction wears the plate. Carry excess through on the
