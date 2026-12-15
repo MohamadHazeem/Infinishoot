@@ -1,4 +1,18 @@
-# Where InfiniShoot stands (updated 2026-12-14, paused)
+# Where InfiniShoot stands (updated 2026-12-15, shift running until Thu 17 Dec 17:00 +03)
+
+## Current shift: 15 Dec 13:15 -> Thu 17 Dec 17:00 (+03)
+Owner's ask: "making the game just better in all aspects but special focus on the graphics, gameplay, sound system, visuals, effects... anything that could be seen with eyes, impress me please, research some ideas and get inspired, we need something impressive please and out of the box." Low, steady pace: 2-3 lanes, 10-20% of the Mac (`scripts/agents/lite.sh`, `scripts/agents/budget.sh`; sampler log .agent-logs/budget.log until Thu 17:00). Scope: graphics, 3D, gameplay, sound only.
+
+Running at the start of the shift (lead's files in the git-ignored .agent-logs/):
+- `research-wow` (design pool, read-only): ranked "wow" ideas with sources, three signature moments and a three-day lane plan. Report = .agent-logs/research-wow.log. Next: turn its top ideas into lane briefs in .agent-logs/briefs/ and run them in order.
+- `gp-int` (branch lane/gp-int = v3-int + lane/gp-pace + lane/gp-feel): update the four legacy tests, Normal back to 45-55% skilled-bot clears, plate wear across rewind and host migration. Next: review, merge into v3-int.
+- `snd-music` (branch lane/snd-music, resumed from its WIP commit): biome motifs and song form, music that follows the pressure cycles. Next: review, merge.
+
+Queue after those (2-3 at a time): `gp-bosses` (resume from its WIP commit on lane/gp-bosses, brief gp-bosses.md); `v3r5-fx` (effects/HUD round 5, brief v3r5-fx.md, after gp-int merges); the research lanes; a listening review by Gemini (brief review-sound.md) then mix/impact sound lanes; after merges: full tests and smoke once, `node scripts/agents/showcase.mjs shots/v3-rN` (1080 + 720), an independent re-score by a non-GPT model family, then a release PR v3-int -> main (CI needs new Linux visual and balance baselines from the run's artifacts: look at every image, wrap balance as {tolerance, runs}).
+
+How to check state without waiting inside a session: `ls -t .agent-logs/*.done`, `ps -axo pid,etime,command | grep "delegate.sh build"`, `tail -2 .agent-logs/budget.log`; wait only with `~/.claude/tools/wait-delegate.sh --timeout N <log>` as a background task. Lane brief rules: _common-gp.md (gameplay) and _common-v3r5.md (look/sound); lanes run only the small kit sweep and one 40-run skillbot.
+
+## State at the 14 Dec pause (still accurate unless the shift section says otherwise)
 
 Roadmap: docs/ROADMAP.md. Gate lane briefs: docs/parallel-builds/gates/. v3 north star, lane contract and round-1 briefs: docs/parallel-builds/v3/.
 
