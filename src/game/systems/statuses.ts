@@ -60,6 +60,7 @@ import { COOP2_SOURCE_NAMES } from '../coop2';
 import { SET_SOURCE_NAMES } from './sets';
 import { chemStamp, FIRE, FROST, SHOCK } from '../chemistry';
 import { CHEM_SOURCE_NAMES, updateChemistry } from './chemistry';
+import { chargeKillFrame } from '../../render/combatParticles';
 
 export function ignite(this: Game, e: Enemy, dps: number, by: Hero): void {
   if (!e.active || e.hp <= 0) return;
@@ -668,6 +669,8 @@ export function updateBullets(this: Game, dt: number): void {
       // Bullet ultimates (Mega Barrage, Mirror Storm: kind ULT_BULLET_KIND) take ultTuning.bossMul on bosses like every other ultimate (balance2).
       const bdmg = b.kind[i] === ULT_BULLET_KIND && hit.def.boss ? b.damage[i] * ultTuning.bossMul : b.damage[i];
       this.damage(hit, bdmg, { source: kind.source, tags: kind.tags, dirX: b.vx[i] / sp, dirZ: b.vz[i] / sp, knockback: b.knockback[i], hx: x, hz: z, canCrit: true, loud: true }, by);
+      // v3r6-fx: a confirmed full charge shot that kills gets the comic kill frame (full charge = knockback >= 16, charge.ts).
+      if (hit.hp <= 0 && kind.source === 'charge' && b.knockback[i] >= 16) this.vfx.burst(x, BULLET_Y, z, chargeKillFrame);
       if (b.blast[i] > 0 && IMPACT_BLAST.includes(b.kind[i])) {
         this.bulletBlast(i);
         b.blast[i] = 0;

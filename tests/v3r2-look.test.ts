@@ -164,11 +164,20 @@ fx.update(0.06);
 fx.render(camera);
 const instances = (name: string) =>
   (scene.getObjectByName(name) as THREE.Mesh<THREE.InstancedBufferGeometry>).geometry.instanceCount;
-assert.equal(instances('impact-ink'), 4); // core plus three lobes
+assert.equal(instances('impact-ink'), 4, 'sprite fallback has a core and three lobes');
 assert.ok(instances('impact-glow') >= 12);
 assert.ok(!scene.getObjectByName('impact-pulse')?.visible);
+// v3r6-fx draws the live blast in 3D and submits ion trails during the weapon render pass.
+fx.render(camera, game);
+const blast = scene.getObjectByName('blast-volume');
+assert.ok(blast instanceof THREE.InstancedMesh);
+assert.equal(blast.count, 7, 'one hot core and six lobes');
+assert.equal(instances('impact-ink'), 0, 'no duplicate sprite blast');
+assert.ok(instances('impact-glow') >= 12);
+assert.ok(!scene.getObjectByName('impact-pulse')?.visible);
+lightning.render();
 renderField(game, 1, false);
 trails.render(0.3);
-assert.equal(ribbon.geometry.instanceCount, 4);
+assert.equal(ribbon.geometry.instanceCount, 4, 'two ion segments with a glow each outlast the bolt');
 trails.render(0.5);
 assert.equal(ribbon.geometry.instanceCount, 0);

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { WeaponDef } from '../../data/weapons';
 import type { Enemy } from '../enemies';
+import { ionTrails } from '../../render/vfxField';
 import { Weapon, type WeaponCtx } from './base';
 import { trails } from '../trails';
 import { chemStamp, SHOCK } from '../chemistry';
@@ -117,6 +118,7 @@ export class Lightning extends Weapon {
   }
 
   render(): void {
+    ionTrails(this.scene, this.bolts, this.evolved);
     // Thick branching arcs (src/game/trails.ts), re-rolled a few times a second so they flicker.
     // On LOW quality trails are off and the thin lines below carry the bolt.
     this.lines.visible = !trails.enabled;
