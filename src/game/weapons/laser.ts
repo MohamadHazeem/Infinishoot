@@ -19,6 +19,9 @@ const PRISM = ['#fff35c', '#5cf2ff', '#a7f070'];
  * ignites (its Fire tag comes from the evolution).
  */
 export class Laser extends Weapon {
+  private pulse = 0;
+  private spread = FAN;
+  private flare = false;
   private on = 0;
   /** Beam count (3 once evolved), synced for clients. */
   private count = 1;
@@ -49,13 +52,15 @@ export class Laser extends Weapon {
   }
 
   net(): number[] {
-    return [this.on, this.muzzleT, this.count, Math.round(this.megaT * 100) / 100];
+    return [this.on, this.muzzleT, this.count, Math.round(this.megaT * 100) / 100, this.spread, this.flare ? 1 : 0];
   }
   setNet(a: number[]): void {
     this.on = a[0] ?? 0;
     this.muzzleT = a[1] ?? 0;
     this.count = a[2] ?? 1;
     this.megaT = a[3] ?? 0;
+    this.spread = a[4] ?? FAN;
+    this.flare = !!a[5];
   }
 
   private get range(): number {
@@ -87,9 +92,12 @@ export class Laser extends Weapon {
     // Hair Trigger: every Nth tick is a MEGA pulse.
     const mega = this.megaShot(ctx);
     if (mega) this.megaT = 0.15;
-    const width = p.width * Math.sqrt(ctx.stats.areaMul) * (mega ? 2 : 1);
+    const beat = ++this.pulse % 4 === 0;
+    this.flare = !!p.pulse && beat;
+    this.spread = p.fanPulse && beat ? 0.05 : p.sweep ? FAN + 0.10 * Math.sin(this.pulse * 0.7) : FAN;
+    const width = p.width * Math.sqrt(ctx.stats.areaMul) * (mega ? 2 : 1) * (this.flare ? 1.8 : 1);
     for (let b = 0; b < this.count; b++) {
-      const a = base + SLOT[b] * FAN;
+      const a = base + SLOT[b] * this.spread;
       const dmg = p.dps * TICK * (b === 0 ? 1 : 0.6) * (mega ? 4 : 1);
       this.burn(ctx, Math.cos(a), Math.sin(a), width, dmg);
     }
@@ -111,6 +119,9 @@ export class Laser extends Weapon {
       const t = (bx - ox) * dx + (bz - oz) * dz;
       return t > 0 && t < r && Math.abs((bx - ox) * dz - (bz - oz) * dx) < width * 0.5 + BARREL_RADIUS;
     });
+    const p = this.p;
+    let arc: Enemy | undefined;
+    let last = 0;
     for (const e of ctx.inRadius(cx, cz, r * 0.5 + 1.5, this.hits)) {
       const ex = e.x - this.mz.x;
       const ez = e.z - this.mz.z;
@@ -118,8 +129,12 @@ export class Laser extends Weapon {
       if (t < -e.radius || t > r + e.radius) continue;
       const off = Math.abs(ex * dz - ez * dx);
       if (off > e.radius + width * 0.5) continue;
-      ctx.damage(e, dmg, { source: 'laser', dirX: dx, dirZ: dz, knockback: 0.6, hx: this.mz.x + dx * t, hz: this.mz.z + dz * t, canCrit: true, loud: true });
+      const tip = p.tip && t > r * 0.75;
+      if (tip) ctx.fx.star(e.x, BULLET_Y, e.z, 0.7, '#73eff7', 0.1);
+      ctx.damage(e, dmg * (tip ? 1.12 : 1), { source: 'laser', dirX: dx, dirZ: dz, beamRadius: width * 0.5, knockback: p.pin && this.flare ? 6 : 0.6, hx: this.mz.x + dx * t, hz: this.mz.z + dz * t, canCrit: true, loud: true });
+      if (p.arcTip && t > last && e.hp > 0) { arc = e; last = t; }
     }
+    if (arc) ctx.zap(arc, 1, dmg * 0.2);
   }
 
   render(_alpha: number, ctx: WeaponCtx): void {
@@ -134,23 +149,24 @@ export class Laser extends Weapon {
     const ox = pl.rig.root.position.x - pl.x;
     const oz = pl.rig.root.position.z - pl.z;
     const base = Math.atan2(pl.aim.x, pl.aim.z); // three.js yaw: +Z forward
-    const flicker = 0.85 + Math.random() * 0.3;
-    const width = p.width * Math.sqrt(ctx.stats.areaMul) * flicker * (this.megaT > 0 ? 2 : 1);
-    this.beams.forEach((bm, i) => {
+    const flicker = 0.85 + (1 + Math.sin(ctx.time * 71)) * 0.15;
+    const width = p.width * Math.sqrt(ctx.stats.areaMul) * flicker * (this.flare ? 1.8 : 1) * (this.megaT > 0 ? 2 : 1);
+    for (let i = 0; i < this.beams.length; i++) {
+      const bm = this.beams[i];
       const shown = i < this.count;
       bm.core.visible = bm.glow.visible = shown;
-      if (!shown) return;
-      const yaw = base - SLOT[i] * FAN; // three.js yaw turns the other way
-      const len = this.range * (i === 0 ? 1 : 0.85);
-      for (const m of [bm.core, bm.glow]) {
-        m.position.set(this.mz.x + ox, BULLET_Y, this.mz.z + oz);
-        m.rotation.set(0, yaw, 0);
-      }
+      if (!shown) continue;
+      const yaw = base - SLOT[i] * this.spread; // three.js yaw turns the other way
+      const len = this.range;
+      bm.core.position.set(this.mz.x + ox, BULLET_Y, this.mz.z + oz);
+      bm.glow.position.copy(bm.core.position);
+      bm.core.rotation.set(0, yaw, 0);
+      bm.glow.rotation.copy(bm.core.rotation);
       bm.core.scale.set(width * 0.35, 1, len);
       bm.glow.scale.set(width * (evo ? 1.6 : 1.2), 2, len);
       bm.glowMat.color.set(this.megaT > 0 ? '#ff7a2f' : evo ? PRISM[(i + Math.floor(ctx.time * 8)) % 3] : scorch ? (Math.sin(ctx.time * 30) > 0 ? '#ff7a2f' : '#ef7d57') : this.def.color);
       bm.mat.color.set(scorch ? '#ffcd75' : '#ffffff');
-    });
+    }
   }
 
   dispose(): void {

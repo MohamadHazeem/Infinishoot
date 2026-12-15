@@ -98,9 +98,10 @@ async function checkArmour(): Promise<void> {
   const front = { source: 'buster', dirX: 0, dirZ: -1 };
   assert.equal(armourFactor(charger, ['projectile'], front), 0.6);
   assert.equal(armourFactor(charger, ['projectile'], { ...front, dirZ: 1 }), 1.5);
-  assert.equal(armourFactor(charger, ['projectile'], { ...front, dirX: 1, dirZ: 0 }), 0.85);
-  assert.equal(armourFactor(charger, ['projectile', 'explosive'], front), 1.4);
-  assert.equal(armourFactor(charger, ['shock'], front), 1.4);
+  assert.equal(armourFactor(charger, ['projectile'], { ...front, dirX: 1, dirZ: 0 }), 1);
+  // Counters double the wear, not the HP damage while the plate holds.
+  assert.equal(armourFactor(charger, ['projectile', 'explosive'], front), 0.6);
+  assert.equal(armourFactor(charger, ['shock'], front), 0.6);
   assert.equal(armourOf(ENEMIES.v_charger, false), 'plated');
   assert.equal(armourOf(ENEMIES.bopper, true), 'plated');
   assert.equal(armourOf(ENEMIES.bopper, false), undefined);
@@ -113,7 +114,7 @@ async function checkArmour(): Promise<void> {
   core.reset(-3, 8, { instant: true });
   core.facing = Math.PI / 2;
   const line = { source: 'laser', dirX: 3, dirZ: 0, hx: core.x - core.radius, hz: core.z - armourTuning.coreOffset * core.radius };
-  assert.equal(armourFactor(core, ['projectile'], line), 2);
+  assert.equal(armourFactor(core, ['projectile'], line), 1.5);
   assert.equal(hitsCore(core, { ...line, hz: core.z }), false);
   assert.equal(hitsCore(core, { ...line, dirX: 0 }), false);
   assert.equal(hitsCore(core, { source: 'burn' }), false);
@@ -160,7 +161,7 @@ async function checkArmour(): Promise<void> {
   net.history.record(51, [moving]);
   net.lag[mate.index] = 1;
   const oldLine = { source: 'buster', dirX: 0, dirZ: 1, hx: moving.radius * armourTuning.coreOffset, hz: 3, noStatus: true };
-  assert.equal(g.damage(moving, 100, oldLine, mate), 200);
+  assert.equal(g.damage(moving, 100, oldLine, mate), 150);
   assert.equal(g.damage(moving, 100, { ...oldLine, source: 'laser' }, mate), 100);
   target.def = ENEMIES.swarmer;
   g.damage(target, 100, { source: 'zap', tags: ['chain'], noStatus: true, loud: true }, g.hero);

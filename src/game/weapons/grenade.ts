@@ -88,7 +88,7 @@ export class Grenade extends Weapon {
 
   private lob(fx: number, fz: number, tx: number, tz: number, small: boolean): void {
     if (this.shells.length >= MAX) return;
-    const dur = small ? BOMBLET_FLIGHT : FLIGHT;
+    const dur = small ? BOMBLET_FLIGHT : FLIGHT * (this.p.fuse ? 0.74 : 1);
     this.shells.push({ fx, fz, tx, tz, t: 0, dur, peak: small ? 1.4 : 3.2, small, x: fx, y: 1, z: fz });
   }
 
@@ -105,7 +105,7 @@ export class Grenade extends Weapon {
       const a = this.after[i];
       if ((a.t -= dt) > 0) continue;
       this.after.splice(i, 1);
-      ctx.blast(a.x, a.z, a.r, a.dmg, this.color, 'grenade', THUNDER_TAGS);
+      ctx.blast(a.x, a.z, a.r, a.dmg, this.color, 'grenade', tags);
       ctx.fx.star(a.x, 2.5, a.z, 2.2, '#ffffff', 0.12);
       ctx.sound('zap');
     }
@@ -126,6 +126,13 @@ export class Grenade extends Weapon {
       ctx.shake(s.x, s.z, 0.3);
       ctx.sound('explode');
       if (p.after > 0) this.after.push({ x: s.x, z: s.z, r: p.radius * area * 1.15, dmg: dmg * p.after, t: AFTER_DELAY });
+      if (p.heel) {
+        const d = Math.hypot(s.tx - s.fx, s.tz - s.fz) || 1;
+        const reach = p.radius * area * 0.85;
+        const x = (s.tx - s.fx) / d * reach, z = (s.tz - s.fz) / d * reach;
+        this.lob(s.x, s.z, s.x - x, s.z - z, true);
+        if (p.toe) this.lob(s.x, s.z, s.x + x, s.z + z, true);
+      }
       for (let b = 0; b < p.bomblets; b++) {
         const a = (b / p.bomblets) * Math.PI * 2 + ctx.rng.next() * 0.5;
         const d = p.radius * area * (0.35 + ctx.rng.next() * 0.6); // bomblets land in the crowd, not past it

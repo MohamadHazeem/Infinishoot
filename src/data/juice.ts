@@ -1,6 +1,7 @@
 import type { NumKind } from '../game/vfx';
 
 export const combatJuiceTuning = {
+  stopLife: 40, stopBudget: 0.12, lightFlinch: 0.060, heavyFlinch: 0.040,
   levelSlow: 0.20, evolutionSlow: 0.38, heavyHurtFraction: 0.18,
   criticalLife: 0.25, critLift: 0.75, stackCell: 0.65,
 };

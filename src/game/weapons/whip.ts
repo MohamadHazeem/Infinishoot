@@ -26,6 +26,10 @@ export class Whip extends Weapon {
   private duration = 0.28;
   private base = 0;
   private side = 1;
+  private arced = false;
+  private get arc(): number {
+    return this.p.sweepFinish && this.side > 0 ? 360 : this.p.arc;
+  }
   private mega = false;
   private hit = new HitLedger();
   private near: Enemy[] = [];
@@ -51,13 +55,15 @@ export class Whip extends Weapon {
       this.swing = this.duration;
       this.base = Math.atan2(pl.aim.z, pl.aim.x);
       this.side *= -1;
+      if (p.backswing && this.side > 0) this.duration *= 0.5;
+      this.arced = false;
       this.hit.clear();
       this.mega = this.megaShot(ctx);
       this.muzzleT = 0.08;
       ctx.sound(this.evoId === 'sunlash' ? 'flame' : 'sweeper');
     }
     if (this.swing <= 0) return;
-    const arc = (p.arc * Math.PI) / 180;
+    const arc = (this.arc * Math.PI) / 180;
     const prev = (0.5 - this.swing / this.duration) * arc * this.side;
     this.swing = Math.max(0, this.swing - dt);
     const next = (0.5 - this.swing / this.duration) * arc * this.side;
@@ -86,14 +92,22 @@ export class Whip extends Weapon {
           radius,
         );
       if ((!front && !back) || !this.hit.add(e.uid)) continue;
-      ctx.damage(e, p.dmg * (this.mega ? 4 : 1), {
+      const tip = Math.hypot(e.x - pl.x, e.z - pl.z) > reach * 0.75;
+      const pull = p.hook && this.side < 0 && !(p.whipKick && tip);
+      const dir = pull ? -1 : 1;
+      if (p.snapTip && tip) ctx.fx.star(e.x, 1.1, e.z, 1.1, this.color, 0.13);
+      const dealt = ctx.damage(e, p.dmg * (this.mega ? 4 : 1) * (p.snapTip && tip ? 1.15 : 1), {
         source: 'whip',
-        dirX: (e.x - pl.x) / (reach || 1),
-        dirZ: (e.z - pl.z) / (reach || 1),
-        knockback: 4,
+        dirX: dir * (e.x - pl.x) / (reach || 1),
+        dirZ: dir * (e.z - pl.z) / (reach || 1),
+        knockback: p.whipKick && tip ? 14 : pull ? 8 : 4,
         canCrit: true,
         loud: true,
       });
+      if (p.whipArc && tip && !this.arced && dealt && e.hp > 0) {
+        this.arced = true;
+        ctx.zap(e, 1, p.dmg * 0.25);
+      }
     }
   }
   net(): number[] {
@@ -122,7 +136,7 @@ export class Whip extends Weapon {
         pl = ctx.player;
       const reach = p.range * Math.sqrt(ctx.stats.areaMul) * (this.mega ? 1.4 : 1);
       const angle =
-        this.base + (((0.5 - this.swing / this.duration) * p.arc * Math.PI) / 180) * this.side;
+        this.base + (((0.5 - this.swing / this.duration) * this.arc * Math.PI) / 180) * this.side;
       for (let arm = 0; arm < (p.twin ? 2 : 1); arm++) {
         let x = pl.x,
           z = pl.z;

@@ -6,7 +6,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { createRetroMaterial } from '../../render/retroMaterial';
 import { commit } from '../../render/instancing';
 import type GUI from 'lil-gui';
-import { adaptiveTuning } from '../director';
+import { adaptiveTuning, directorTuning } from '../director';
 import type { Game } from '../game';
 import type { Hero } from '../hero';
 import { director2Hooks, type Enemy } from '../enemies';
@@ -17,7 +17,8 @@ import { CURSE_BY_ID } from '../../data/curses';
 import { Team } from '../bullets';
 import { bossLike, bossRuleTuning, enrageTarget, isAssistDifficulty } from '../bossRules';
 import { en } from '../../i18n/en';
-import { t } from '../../i18n';
+import { localize, t } from '../../i18n';
+import { nextPassiveRank, passiveMilestones, PASSIVES } from '../../data/passives';
 
 export const director2Tuning = {
   gardenEvery: 2.4,
@@ -64,6 +65,40 @@ function relicState(h: Hero): RelicState {
   }
   return s;
 }
+/** A gem belongs to its collector, but its XP and milestones belong to the team.
+ * Leave the normal level and chest queues alone, even on a large folded gem. */
+function installGemRanks(g: Game): void {
+  const collect = g.collect.bind(g);
+  g.collect = (collector, type, value) => {
+    if (type !== PickupType.Gem || !g.authority) return collect(collector, type, value);
+    const level = g.level;
+    const before = Math.max(g.director.passiveMilestone, passiveMilestones(level, g.xp, g.xpNext));
+    collect(collector, type, value);
+    // Use the existing run-local offer exclusion keys. This costs no charge
+    // and applies equally to rerolls and replacement cards on every seat.
+    if (g.level > level) {
+      for (const h of g.heroes) {
+        if (h.left) continue;
+        for (const id in h.passives)
+          if (h.passives[id] && PASSIVES[id] && !PASSIVES[id].healOnPick) h.banished.add('p:' + id);
+      }
+    }
+    const after = passiveMilestones(g.level, g.xp, g.xpNext);
+    if (after > before) g.director.passiveMilestone = after;
+    for (let n = before; n < after; n++) {
+      for (const h of g.heroes) {
+        if (h.left) continue;
+        const d = nextPassiveRank(h.passives);
+        if (!d) continue;
+        h.applyOffer({ kind: 'passive', id: d.id, name: d.name, icon: d.icon, color: d.color, tag: '', text: d.desc });
+        const msg = d.name + ' · LV ' + h.passives[d.id];
+        if (h === g.hero || g.localCoop) g.hud.toast(localize(msg));
+        else g.tell(h, { t: 'toast', msg });
+      }
+    }
+  };
+}
+
 interface Blink {
   uid: number;
   t: number;
@@ -137,9 +172,18 @@ export function director2State(g: Game): LaneState {
       living: [],
     };
     states.set(g, s);
+    installGemRanks(g);
     // Count successful pool entries, including rings, summons and escorts. Recycled enemies only move.
     const spawn = g.enemies.spawn.bind(g.enemies);
     g.enemies.spawn = (def, x, z, opts) => {
+      // Direct waves (e.g. an Abyss mutation) bypass Director.pool. Keep the
+      // first sustained pattern on the field until its last veteran dies.
+      const pattern = def.shoot?.pattern;
+      if (g.authority && (pattern === 'spiral' || pattern === 'burst') && !def.boss && !def.miniboss) {
+        const other = pattern === 'spiral' ? 'burster' : 'spinner';
+        if (g.enemies.countOf(other) || g.enemies.countOf(pattern === 'spiral' ? 'v_burster' : 'v_spinner'))
+          def = ENEMIES[other];
+      }
       const e = spawn(def, x, z, opts);
       if (g.authority && !g.director.bossSpawned && !def.hidden) {
         g.director.adaptive.power.spawn();
@@ -195,8 +239,8 @@ export function updateDirector2(this: Game, dt: number): void {
     const fieldRoom = Math.min(1, Math.max(0, 1.5 - this.enemies.activeCount / Math.max(1, d.targetAlive)));
     pace.step(dt, weakest, this.kills - s.kills, players, this.stage, fieldRoom);
     if (!d.hold && this.runMode !== 'gauntlet' && this.runMode !== 'bossrush') {
-      const ring = d.acceleratedRing && d.nextRingAt < d.duration && d.time >= d.nextRingAt - 3;
-      const elite = d.acceleratedElite && d.nextEliteAt < d.duration && d.time >= d.nextEliteAt - 3;
+      const ring = d.acceleratedRing && d.nextRingAt < d.duration && d.time < d.nextRingAt && d.time >= d.nextRingAt - 3;
+      const elite = d.acceleratedElite && d.nextEliteAt < d.duration && d.time < d.nextEliteAt && d.time >= d.nextEliteAt - 3;
       if ((ring && s.warnedRing !== d.ringsSent) || (elite && s.warnedElite !== d.elitesSent)) {
         if (ring) s.warnedRing = d.ringsSent;
         if (elite) s.warnedElite = d.elitesSent;
@@ -240,7 +284,8 @@ export function director2Hurt(this: Game, h: Hero, damage: number): void {
 }
 
 /** Pure live modifiers; recomputed from base stats each step, so they never compound. */
-export function director2Live(h: Hero): void {
+export function director2Live(this: Game, h: Hero): void {
+  if (this.director.releasing) h.stats.magnet *= directorTuning.releaseMagnet;
   const s = relicState(h);
   if (h.hasRelic('r_anchor') && s.still >= 1) {
     h.stats.armor += 4;

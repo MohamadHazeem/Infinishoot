@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import type { Tag } from '../../data/tags';
 import type { WeaponDef } from '../../data/weapons';
 import type { Enemy } from '../enemies';
+import { catchFoe } from './rankHits';
+import { bossLike } from '../bossRules';
 import { Weapon, type WeaponCtx } from './base';
 
 const MAX = 9;
@@ -79,7 +81,21 @@ export class OrbitalStrike extends Weapon {
       const s = this.strikes[i];
       const before = s.t;
       s.t += dt;
+      if (s.t < s.delay && (p.snare || p.suction)) {
+        for (const e of ctx.inRadius(s.x, s.z, s.r, this.hits)) {
+          if (bossLike(e) || e.pvpOwner >= 0) continue;
+          if (p.snare) catchFoe(e, 0.4, 0.12);
+          if (p.suction) {
+            const pull = dt * 2 * (1 - e.def.knockbackResist);
+            e.x += (s.x - e.x) * pull;
+            e.z += (s.z - e.z) * pull;
+          }
+        }
+      }
+      if (p.echo && before < s.delay + 0.22 && s.t >= s.delay + 0.22)
+        ctx.blast(s.x, s.z, s.r * 0.48, dmg * 0.18, this.color, 'orbital');
       if (before < s.delay && s.t >= s.delay) {
+        if (p.halo) ctx.blast(s.x, s.z, s.r * 1.4, dmg * 0.10, this.color, 'orbital');
         ctx.blast(s.x, s.z, s.r, dmg, this.color, 'orbital');
         ctx.sound('beam');
         ctx.shake(s.x, s.z, 0.55);
@@ -106,8 +122,10 @@ export class OrbitalStrike extends Weapon {
     this.startCooldown((p.cd * ctx.stats.cooldownMul) / this.rightClickSpeed(ctx));
     const r = p.radius * Math.sqrt(ctx.stats.areaMul) * (over ? 1.3 : 1);
     const d = pl.landDist(2.5, p.range);
-    const tx = pl.x + pl.aim.x * d;
-    const tz = pl.z + pl.aim.z * d;
+    let tx = pl.x + pl.aim.x * d;
+    let tz = pl.z + pl.aim.z * d;
+    const target = p.lock && ctx.nearest(tx, tz, r * 0.55);
+    if (target) { tx = target.x; tz = target.z; }
     // Storm Barrage: beams in a ring around the target. Mega Buster: extra beams side by side.
     const ring = p.count ?? 1;
     const n = ring + ctx.flags.chargeSplit;
@@ -154,7 +172,7 @@ export class OrbitalStrike extends Weapon {
       marks.visible = aiming;
       const after = s.t - s.delay;
       const fade = aiming ? 1 : p.linger > 0 ? Math.min(1, (p.linger - after) / 0.3) : 1 - after / FLASH;
-      const w = aiming ? 0.06 * (0.5 + Math.random()) : s.r * (evo ? 0.9 : barrage ? 0.5 : 0.75) * Math.max(0, fade) * (1 + Math.sin(ctx.time * (barrage ? 90 : 40)) * (barrage ? 0.25 : 0.06));
+      const w = aiming ? 0.06 * (0.5 + 0.5 + 0.4 * Math.sin(ctx.time * 63)) : s.r * (evo ? 0.9 : barrage ? 0.5 : 0.75) * Math.max(0, fade) * (1 + Math.sin(ctx.time * (barrage ? 90 : 40)) * (barrage ? 0.25 : 0.06));
       beam.scale.set(w, 1, w);
       core.scale.set(w * 0.35, 1, w * 0.35);
       beam.rotation.y = ctx.time * 3;

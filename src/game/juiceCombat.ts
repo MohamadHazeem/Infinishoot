@@ -6,25 +6,37 @@ import type { DamageOpts } from './weapons';
 import type { BurstOptions } from './particles';
 import { combatJuiceTuning } from '../data/juice';
 import { damage } from './systems/combat';
+import { stealthHidden } from './systems/stealth';
 import { settings } from './settings';
 
 /** A transient colour for the material contact star. Nested Mod/status hits restore their caller. */
 export function damageWithFeedback(this: Game, e: Enemy, base: number, o: DamageOpts, by: Hero): number {
+  const previousBase = this.incomingBase;
+  this.incomingBase = base;
   const previous = this.vfx.contact;
   const previousContact = this.vfx.contactPending;
   this.vfx.contact = o.loud ? o : undefined;
   this.vfx.contactPending = false;
   try {
     const dealt = damage.call(this, e, base, o, by);
-    if (dealt > 0 && o.loud && e.alive && e.hp > 0 && e.pvpOwner < 0 && !e.roarT && !e.frozen && e.state !== 'windup') {
-      // Pose only. Do not increase knockback velocity, flash timers or contact reach.
-      const weight = Math.min(1, dealt / Math.max(1, e.maxHp * 0.32));
-      const compression = (0.07 + 0.14 * weight) * (e.def.boss ? 0.4 : 1);
-      e.sq = Math.min(e.sq, -compression);
-      e.sqV = Math.max(-4, e.sqV);
+    if (dealt > 0 && e.alive && e.hp > 0 && e.pvpOwner < 0) {
+      // Beams hit before the enemy timer tick, pooled rounds after it.
+      // Night Raid reads this latch after the timer tick. A late shot must
+      // still be visible to the next patrol scan, including between updates.
+      e.flash = this.juice.enemyStep === this.stepN && !stealthHidden(e) ? 1 / 60 : 1.5 / 60;
+      if (!e.roarT && !e.frozen && e.state !== 'windup') {
+        const weight = e.def.knockbackResist;
+        const duration = combatJuiceTuning.lightFlinch * (1 - weight) + combatJuiceTuning.heavyFlinch * weight;
+        const depth = (0.10 + 0.10 * Math.min(1, dealt / Math.max(1, e.maxHp * 0.32))) * (1 - 0.55 * weight);
+        // Compensate for damping in the enemy spring. At 60 Hz the first
+        // neutral crossing ranges from about 2.4 to 3.6 steps.
+        e.sq = -depth;
+        e.sqV = 1.28 * depth / duration;
+      }
     }
     return dealt;
   } finally {
+    this.incomingBase = previousBase;
     this.vfx.contact = previous;
     this.vfx.contactPending = previousContact;
   }

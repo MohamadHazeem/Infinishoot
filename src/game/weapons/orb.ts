@@ -6,6 +6,7 @@ import { createRetroMaterial, type RetroMaterial } from '../../render/retroMater
 import { BULLET_Y } from '../bullets';
 import type { Enemy } from '../enemies';
 import { Weapon, type WeaponCtx } from './base';
+import { catchFoe } from './rankHits';
 import { bossLike } from '../bossRules';
 
 const MAX = 12;
@@ -29,6 +30,7 @@ interface Orb {
  * big, slow and icy and freeze what they zap for a moment.
  */
 export class PlasmaOrb extends Weapon {
+  private volley = 0;
   private shotCd = 0;
   private orbs: Orb[] = [];
   private mz = { x: 0, z: 0 };
@@ -103,6 +105,13 @@ export class PlasmaOrb extends Weapon {
         if (near.length > p.zaps * (o.mega ? 2 : 1)) near.length = p.zaps * (o.mega ? 2 : 1);
         for (const e of near) {
           ctx.damage(e, p.dmg * (o.mega ? 4 : 1), { source: 'orb', tags: evo ? STORM_TAGS : undefined, knockback: 0, canCrit: true, loud: n < 3 });
+          if (n === 0 && p.snare) catchFoe(e, 0.45, 0.32);
+          if (n === 0 && p.chain && e.hp > 0) ctx.zap(e, 1, p.dmg * 0.28);
+          if (p.drag && e.hp > 0 && !bossLike(e)) {
+            const pull = 2 * (1 - e.def.knockbackResist);
+            e.kx += (o.x - e.x) * pull;
+            e.kz += (o.z - e.z) * pull;
+          }
           // Cryo Sphere: a short freeze on whatever it zaps (not bosses), opening the Frost combos.
           if (p.chill > 0 && e.hp > 0 && !bossLike(e)) e.frozen = Math.max(e.frozen, p.chill);
           if (n++ < 4) ctx.fx.star(e.x, 0.9, e.z, 0.7, this.color, 0.08);
@@ -129,7 +138,8 @@ export class PlasmaOrb extends Weapon {
     pl.muzzle(this.mz);
     const mega = this.megaShot(ctx);
     if (this.orbs.length >= MAX) this.orbs.shift();
-    this.orbs.push({ x: this.mz.x, z: this.mz.z, vx: pl.aim.x * p.speed, vz: pl.aim.z * p.speed, life: p.life, tickT: 0.05, mega });
+    const speed = p.speed * (p.skip ? (++this.volley % 2 ? 1.3 : 0.8) : 1);
+    this.orbs.push({ x: this.mz.x, z: this.mz.z, vx: pl.aim.x * speed, vz: pl.aim.z * speed, life: p.life, tickT: p.fastStart ? 0 : 0.05, mega });
     this.muzzleT = 0.06;
     pl.recoil = 1.2;
     ctx.sound('orb');

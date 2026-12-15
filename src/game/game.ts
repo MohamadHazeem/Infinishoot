@@ -287,7 +287,9 @@ export const REVIVE_RANGE = 2.4;
 /** XP needed to go from `level` to `level + 1`. */
 export function xpForLevel(level: number): number {
   const l = level - 1;
-  return Math.round((6 + 8 * l + 1.4 * l * l) * earlyXpMul(level)); // the first levels come quicker (src/game/firstten.ts)
+  // Front-load the extra cost. The old quadratic already paced later stages at ~10 picks.
+  const extra = Math.min(320, Math.max(0, l - 3) * 60);
+  return Math.round((6 + 8 * l + 1.4 * l * l + extra) * earlyXpMul(level));
 }
 
 /** PvP match state on this machine (see src/game/pvp.ts). Builds and progress are keyed by peer id ('' = host). */
@@ -529,6 +531,7 @@ export class Game implements HeroWorld {
   recycleFarEnemies = SpawningSys.recycleFarEnemies;
   nearestEnemy = CombatSys.nearestEnemy;
   enemiesInRadius = CombatSys.enemiesInRadius;
+  incomingBase = 0; // scoped to the current hit for front-plate wear
   damage = withRuleDamage(damageWithFeedback);
   updatePets = CompanionSys.updatePets;
   updateEliteMods = CombatSys.updateEliteMods;
@@ -549,12 +552,14 @@ export class Game implements HeroWorld {
   private readonly killScoped = withDifficulty(StatusesSys.killEnemy);
   killEnemy(e: Enemy, source: string, by: Hero | null): void {
     this.killDepth++;
+    this.juice.killing = true;
     try {
       const alive = e.active, wasBoss = e === this.boss;
       this.killScoped(e, source, by);
       if (alive && !e.active) this.mastery.kill(e, source, by, wasBoss);
     } finally {
       this.killDepth--;
+      this.juice.killing = this.killDepth > 0;
     }
   }
   blast = StatusesSys.blast;
@@ -1807,6 +1812,7 @@ export class Game implements HeroWorld {
     if (this.bossMaker.active) this.bossMaker.step(this, dt);
     if (this.director.enrageStep && this.boss?.active) BossFightSys.enragedEnemyStep(this, dt);
     else this.enemies.update(dt, this.enemyCtx);
+    this.juice.enemyStep = this.stepN;
     this.enemyCtx.lure = previousLure;
     HalloweenSys.halloweenStep.call(this, dt);
     lap('sim.enemies');

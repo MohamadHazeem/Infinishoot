@@ -132,9 +132,19 @@ const hp = capped.hpMul;
 capped.adaptive.pressure = adaptiveTuning.max;
 ok(capped.targetAlive === directorTuning.aliveCap && capped.hpMul === hp, 'pushing an eight-player field against its cap never converts surplus into health');
 
+// Calibrate late pressure through damage, keeping the opening and horde life curve.
+const curve = new Director();
+curve.start(1);
+ok(curve.hpMul === 1 && curve.dmgMul === 1, 'the first stage starts at base life and damage');
+curve.start(4);
+ok(Math.abs(curve.hpMul - 7) < 1e-9 && Math.abs(curve.dmgMul - 2.92) < 1e-9, 'stage four raises incoming damage without inflating horde life');
+curve.adaptive.pressure = adaptiveTuning.max;
+curve.time = directorTuning.ringEvery - 1;
+ok(curve.releasing && Math.abs(curve.dmgMul - 2.92) < 1e-9, 'release changes refill pressure without changing how hard a hit lands');
+
 const roll = 1.5 * elites2Tuning.championChance;
-ok(!pressureChampion(2, 0, 1) && !pressureChampion(3, roll, 0) && pressureChampion(3, roll, 1), 'pressure boosts champion odds only after their existing unlock');
-ok(!pressureChampion(3, 2 * elites2Tuning.championChance, 1), 'champion chance tops out at twice baseline');
+ok(!pressureChampion(4, 0, 1) && !pressureChampion(5, roll, 0) && pressureChampion(5, roll, 1), 'pressure boosts champion odds only after their existing unlock');
+ok(!pressureChampion(5, 2 * elites2Tuning.championChance, 1), 'champion chance tops out at twice baseline');
 
 const target = enrageTarget(1, 'normal');
 ok(enrageTarget(4, 'normal') > target && enrageTarget(5, 'normal') === target, 'target follows the stage slot each loop');
