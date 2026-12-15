@@ -1,6 +1,7 @@
 import { receiveDeath, type DeathPacket } from '../damageLog';
 import { applyArchitectNet, architectLocalStep } from './architect';
 import { applyWeather2Net, weather2Local } from './weather2';
+import { applyChemistryNet, chemGround } from './chemistry';
 import { applyElites2Net, discoverElite } from './elites2';
 import { ELITE_MODS } from '../../data/eliteMods';
 import { acceptTrialStart, applyTrialsNet } from './trials';
@@ -267,6 +268,7 @@ export function clientUpdate(this: Game, dt: number): void {
     (input.actionPressed('dash') || input.padButtonPressed(4) || input.padButtonPressed(6) || input.padButtonPressed(0));
   const moving = this.isCombatMode && this.mode !== 'levelup';
   this.groundAt(p.x, p.z, p.ground);
+  chemGround(this, p.x, p.z, p.ground);
   if (moving && p.update(dt, control ? input : null, this.arena.colliders, wantDash)) {
     this.client?.send({ t: 'dash' });
     this.juice.shake(0.05);
@@ -466,6 +468,7 @@ export function applySnapshot(this: Game, m: Record<string, unknown>): void {
   applyFollowupsNet(this, s.fu);
   this.applyWorldEventNet(s.we, s.wt);
   applyWeather2Net(this, s.w2);
+  applyChemistryNet(this, s.ch);
   applyGauntletNet(this, s.gl);
   this.applyRaidNet(s.rd);
   this.applyModesNet(s.md);

@@ -58,12 +58,15 @@ import { noteShock, overloadPartner, teamCombo, teamGame, teamTuning } from '../
 import { bossVoiceCue } from '../../audio/voices';
 import { COOP2_SOURCE_NAMES } from '../coop2';
 import { SET_SOURCE_NAMES } from './sets';
+import { chemStamp, FIRE, FROST, SHOCK } from '../chemistry';
+import { CHEM_SOURCE_NAMES, updateChemistry } from './chemistry';
 
 export function ignite(this: Game, e: Enemy, dps: number, by: Hero): void {
   if (!e.active || e.hp <= 0) return;
   e.burnT = statusTuning.burnTime;
   e.burnDps = Math.max(e.burnDps, dps);
   e.burnOwner = by.index;
+  chemStamp(this.enemies, FIRE, e.x, e.z, 0, by.index, e.x - by.player.x, e.z - by.player.z);
   if (e.shockT > 0) {
     // My Burn on your Shock: a team combo (src/game/teamPlay.ts).
     const mate = overloadPartner(this, e, by, 'burn');
@@ -86,6 +89,7 @@ export function expose(this: Game, e: Enemy): void {
 
 export function shock(this: Game, e: Enemy, by: Hero): void {
   if (!e.active || e.hp <= 0) return;
+  chemStamp(this.enemies, SHOCK, e.x, e.z, 0, by.index);
   const mate = e.burnT > 0 ? overloadPartner(this, e, by, 'shock') : -1;
   e.shockT = statusTuning.shockTime + by.synergy.flags.shockTime;
   noteShock(this, e, by);
@@ -156,11 +160,13 @@ export function updateStatuses(this: Game, dt: number): void {
     this.damage(e, e.burnDps * 0.5, { source: 'burn', tags: ['fire'], noStatus: true }, by);
     if (e.burnT <= 0) e.burnDps = 0;
   }
+  updateChemistry(this, dt); // the ground the statuses left behind (v3r6-chem)
 }
 
 export function sourceName(this: Game, id: string): string {
   if (SPECIALS[id]) return SPECIALS[id].name;
   if (ARENA_SOURCE_NAMES[id]) return ARENA_SOURCE_NAMES[id];
+  if (CHEM_SOURCE_NAMES[id]) return CHEM_SOURCE_NAMES[id];
   if (PASSIVES[id]) return PASSIVES[id].name;
   if (id === 'parry' || id === 'ult') return id === 'parry' ? 'Parry' : 'Ultimate'; // skill layer
   if (SET_SOURCE_NAMES[id]) return SET_SOURCE_NAMES[id]; // item sets
@@ -316,6 +322,8 @@ export function blast(this: Game, x: number, z: number, r: number, base: number,
   if (explosive) r *= 1 + by.synergy.flags.explosiveArea * by.synergy.tagCount('explosive');
   if (explosive) r *= this.setsBlastMul(by); // Boomsmith set
   this.vfx.sound('explode', x, z);
+  if (tags.includes('fire')) chemStamp(this.enemies, FIRE, x, z, r, by.index);
+  else if (tags.includes('frost')) chemStamp(this.enemies, FROST, x, z, r, by.index);
   this.vfx.ring(x, z, 1, r * 2, color, 0.25);
   this.vfx.star(x, 1, z, r, color, 0.12);
   this.vfx.burst(x, 0.6, z, { count: 8, color, color2: '#fff35c', speed: [3, 8], size: [0.15, 0.3], life: [0.2, 0.45], up: 4, gravity: 12, smoke: Math.round(Math.min(4, 1 + r * 0.8)), sparks: 5, scorch: r >= 1.2 ? 0 : r * 0.7 });

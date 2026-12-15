@@ -1,6 +1,7 @@
 import { dressProps } from '../../world/propsView';
 import { abyss, FLOOR_SECONDS } from '../abyss';
 import { renderWeather2, prepareWeather2 } from './weather2';
+import { renderChemistry } from './chemistry';
 import { eliteLabel, eliteDetail, installEliteStyle } from './elites2';
 import { reduceMotion } from '../../ui/hud';
 import { renderArchitect, architectActive, architectState } from './architect';
@@ -407,6 +408,7 @@ export function render(this: Game, alpha: number, frameDt: number): void {
   this.worldFx(frameDt);
   dressProps(this);
   renderWeather2(this);
+  renderChemistry(this, frameDt);
   lap('ren.worldfx');
   updateGraphics(this, frameDt); // graphics lane: destruction, anime look, water, fog, framing, customisation
   renderReadability.call(this);

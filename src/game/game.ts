@@ -94,6 +94,7 @@ import { Scars } from './scars';
 import { streaks } from './streaks';
 import { skinOf } from '../data/skins';
 import { updateWeather2, weather2Local } from './systems/weather2';
+import { chemGround } from './systems/chemistry';
 import { RunEvents } from './runEvents';
 import { assistedAction, withDifficulty, DIFF_BY_ID, MODE_BY_ID, type DifficultyDef, type ModeId } from '../data/modes';
 import { heroOf } from '../data/heroes';
@@ -1939,6 +1940,7 @@ export class Game implements HeroWorld {
         control &&
         (input.actionPressed('dash') || input.padButtonPressed(4) || input.padButtonPressed(6) || input.padButtonPressed(0));
       this.groundAt(p.x, p.z, p.ground);
+      chemGround(this, p.x, p.z, p.ground);
       if (p.update(dt, control ? input : null, this.arena.colliders, wantDash)) this.onDash(h);
       Assists.restoreAssistInput(this, h, input);
       const padFiring = input.padAim.x !== 0 || input.padAim.y !== 0 || input.padButton(7);

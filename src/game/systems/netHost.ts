@@ -1,5 +1,6 @@
 import { architectNet } from './architect';
 import { weather2Net } from './weather2';
+import { chemistryNet } from './chemistry';
 import { elites2Net } from './elites2';
 import { trialsNet } from './trials';
 import { modSession } from '../../mods/manager';
@@ -305,6 +306,7 @@ export function buildSnapshot(this: Game, forHero: Hero, events: VfxEvent[], vie
     gpw: this.gameplayNet(forHero),
     ss: secretsNet(this),
     w2: weather2Net(this),
+    ch: chemistryNet(this),
     we: this.worldEventNet(),
     wt: this.worldEventLive(forHero),
     tm: this.timeNet(forHero),

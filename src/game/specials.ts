@@ -2,6 +2,7 @@ import type { Rng } from '../core/rng';
 import type { Tag } from '../data/tags';
 import type { SpecialDef } from '../data/specials';
 import type { Enemy } from './enemies';
+import { chemStamp, FROST } from './chemistry';
 import type { Hero } from './hero';
 import type { Vfx } from './vfx';
 import type { DamageOpts } from './weapons';
@@ -186,6 +187,7 @@ function blizzard(h: Hero, p: Record<string, number>, api: SpecialApi): Enemy[] 
   const { x, z } = h.player;
   const R = p.radius;
   v.sound('w:freeze', x, z);
+  chemStamp(api.enemies, FROST, x, z, R, h.index); // the whole blizzard floor turns to slick ice
   v.flash(0.25);
   v.shake(x, z, 0.35);
   v.ring(x, z, 1, R * 2, '#73eff7', 0.55);
