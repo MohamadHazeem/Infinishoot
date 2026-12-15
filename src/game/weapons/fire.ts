@@ -3,6 +3,7 @@ import type { WeaponDef } from '../../data/weapons';
 import type { Enemy } from '../enemies';
 import { Weapon, type WeaponCtx } from './base';
 import { commit } from '../../render/instancing';
+import { chemStamp, FIRE } from '../chemistry';
 
 const MAX = 260;
 const TICK = 0.25;
@@ -78,11 +79,14 @@ export class Fire extends Weapon {
     const spacing = pl.dashing && p.dash ? 0.45 : 0.75;
     const moved = Math.hypot(pl.x - this.lastX, pl.z - this.lastZ);
     if (!pl.dead && moved > spacing) {
+      const mx = pl.x - this.lastX;
+      const mz = pl.z - this.lastZ;
       this.lastX = pl.x;
       this.lastZ = pl.z;
       if (this.flames.length >= MAX) this.flames.shift();
       const big = pl.dashing && p.dash ? 1.4 : 1;
       this.flames.push({ x: pl.x, z: pl.z, age: 0, life: p.life * big, r: r * big });
+      chemStamp(ctx.enemies, FIRE, pl.x, pl.z, 0, ctx.owner, mx, mz); // grass catches and runs on the way you ran
     }
     for (const f of this.flames) f.age += dt;
     this.flames = this.flames.filter((f) => f.age < f.life);

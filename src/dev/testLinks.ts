@@ -11,6 +11,7 @@ import { personalDeaths } from '../game/damageLog';
 import { casualLinks } from '../game/systems/assists';
 import { architectLinks } from '../game/systems/architect';
 import { weather2Links } from '../game/systems/weather2';
+import { chemistryLinks } from '../game/systems/chemistry';
 import { trialsTest } from '../game/systems/trials';
 import { pets2Links } from './pets2Links';
 import { squadCount } from '../game/aisquadBrain';
@@ -350,6 +351,7 @@ function setupLink(game: Game, q: URLSearchParams, timers: FixtureTimers): boole
   netcodeLinks(game, q); // netdemo, netdemo=rc, netdemo=lost (src/dev/netcodeLinks.ts)
   coopplayLinks(game, q); // coopobj=, cpme=, cpmate=, cpcore=, cpbomb, carry=, tether=, banter=, notether (src/dev/coopplayLinks.ts)
   weather2Links(game, q); // weather=sandstorm|blizzard|lightning|heatwave; weatheroff
+  chemistryLinks(game, q); // chem=ice,wet,fire,shock,steam|demo: ground chemistry patches around the hero
   hostmigLinks(game, q); // hostmig=probe|join|banner (src/dev/hostmigLinks.ts)
   worldEventLinks(game, q); // world events: wev=<kind>, wevat=, wevnow, wevt=, wevoff (src/dev/worldEventLinks.ts)
   timeLinks(game, q); // rewindgo=, standgo=, btgo=, replaygo=, clutchgo=, votego= (src/dev/timeLinks.ts)

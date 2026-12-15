@@ -3,6 +3,7 @@ import type { WeaponDef } from '../../data/weapons';
 import type { Enemy } from '../enemies';
 import { Weapon, type WeaponCtx } from './base';
 import { trails } from '../trails';
+import { chemStamp, SHOCK } from '../chemistry';
 
 const MAX_SEGMENTS = 1600;
 const BOLT_LIFE = 0.16;
@@ -84,6 +85,7 @@ export class Lightning extends Weapon {
         this.jag(pts, fx, fy, fz, target.x, 0.9, target.z);
         const d = Math.hypot(target.x - fx, target.z - fz) || 1;
         ctx.damage(target, p.dmg * (superc && target.frozen > 0 ? 2 : 1), { source: 'lightning', dirX: (target.x - fx) / d, dirZ: (target.z - fz) / d, knockback: 3, canCrit: true, loud: true });
+        chemStamp(ctx.enemies, SHOCK, target.x, target.z, 0, ctx.owner); // wet or icy ground under it goes live
         ctx.fx.star(target.x, 0.9, target.z, 1.2, '#fff35c', 0.1);
         fx = target.x;
         fy = 0.9;
