@@ -2,6 +2,7 @@ import { loadJson, NEMESIS_HISTORY_KEY, saveJson } from '../core/storage';
 import { ENEMIES, type EnemyDef } from '../data/enemies';
 import { RELIC_BY_ID, type RelicDef } from '../data/relics';
 import { AdaptiveResistance } from './adaptive';
+import { plateReserve, restorePlate } from './armour';
 import { Team } from './bullets';
 import { hazards, telemetryDeath } from './damageLog';
 import type { Enemy } from './enemies';
@@ -137,6 +138,7 @@ export class Nemesis {
   private live?: Enemy;
   private restoreSlot = -1;
   private restored = 0;
+  private readonly restoredPlates = new Map<number, number>();
   private restoredDowns?: Map<number, Down[]>;
   private readonly shotTags = new Uint32Array(8192);
   private readonly shooters = new Uint32Array(8192);
@@ -159,6 +161,8 @@ export class Nemesis {
           this.live = e;
           if (this.story) this.visits.set(e.uid, this.story.id);
         }
+        const left = this.restoredPlates.get(slot);
+        if (left !== undefined) restorePlate(e, left);
         const downs = this.restoredDowns.get(slot);
         if (downs) for (const d of downs) d.uid = e.uid;
       } else if (g.authority) {
@@ -294,10 +298,19 @@ export class Nemesis {
   }
 
   private checkpoint(): string {
-    if (!this.history.stories.length && !this.downs.length) return '';
-    const slots = new Map<number, number>();
-    for (const e of this.g.enemies.list) if (e.active && !e.def.hidden) slots.set(e.uid, slots.size);
+    const slots = this.history.stories.length || this.downs.length ? new Map<number, number>() : null;
+    let slot = 0;
+    // The migration codec rebuilds visible rows in this order, with new UIDs.
+    const plates: number[] = [];
+    for (const e of this.g.enemies.list) if (e.active && !e.def.hidden) {
+      const left = plateReserve(e);
+      if (left >= 0) plates.push(slot, left);
+      slots?.set(e.uid, slot);
+      slot++;
+    }
+    if (!slots && !plates.length) return '';
     return JSON.stringify({
+      plates: plates.length ? plates : undefined,
       history: {
         serial: this.history.serial,
         stories: this.history.stories.filter((s) => !s.ended || s === this.story),
@@ -305,8 +318,8 @@ export class Nemesis {
       stage: this.stage,
       trophy: this.trophy,
       story: this.story?.id,
-      slot: slots.get(this.uid) ?? -1,
-      downs: this.downs.map((d) => ({ ...d, slot: slots.get(d.uid) ?? -1 })),
+      slot: slots?.get(this.uid) ?? -1,
+      downs: this.downs.map((d) => ({ ...d, slot: slots?.get(d.uid) ?? -1 })),
       metrics: this.metrics,
     });
   }
@@ -323,6 +336,11 @@ export class Nemesis {
       this.restoreSlot = data.slot;
       this.restored = this.uid = 0;
       this.restoredDowns = new Map();
+      this.restoredPlates.clear();
+      if (Array.isArray(data.plates)) for (let i = 0; i + 1 < data.plates.length; i += 2) {
+        const slot = data.plates[i], left = data.plates[i + 1];
+        if (integer(slot) && Number.isFinite(left) && left >= 0) this.restoredPlates.set(slot, left);
+      }
       this.downs = [];
       for (const row of Array.isArray(data.downs) ? data.downs : []) {
         if (!known(row.foe) || !integer(row.seat) || !Number.isSafeInteger(row.uid)) continue;

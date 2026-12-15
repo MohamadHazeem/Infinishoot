@@ -17,8 +17,7 @@ if (process.env.NEMESIS_MEASURE) {
 }
 
 const { default: assert } = await import('node:assert/strict');
-const { AdaptiveResistance, damageFamily } = await import('../src/game/adaptive');
-const { TROPHY_CHEST, normalizeHistory } = await import('../src/game/nemesis');
+const { TROPHY_CHEST, normalizeHistory, traitPercent } = await import('../src/game/nemesis');
 const { ENEMIES } = await import('../src/data/enemies');
 const { RELICS, RELIC_BY_ID } = await import('../src/data/relics');
 const { installPlan, planMods } = await import('../src/mods/registry');
@@ -31,26 +30,6 @@ const { buildMig, restoreRun } = await import('../src/game/systems/hostmig');
 const { setLanguage } = await import('../src/i18n');
 const { rivalName } = await import('../src/ui/nemesisUi');
 
-const a = new AdaptiveResistance();
-assert.equal(damageFamily(['projectile', 'fire']), 1);
-function bin(fire: number, other: number, uid: number) {
-  a.record(1, fire);
-  a.record(2, other);
-  return a.step(10, uid);
-}
-for (let i = 0; i < 12; i++) bin(60, 40, 1);
-assert.equal(a.family, -1, 'exactly 60% does not qualify');
-for (let i = 0; i < 11; i++) assert.equal(bin(61, 39, i), false);
-assert.equal(a.levels(999), 0);
-assert.equal(bin(61, 39, 12), true);
-for (let i = 0; i < 20; i++) bin(65, 35, 13 + i);
-assert.equal(a.levels(11), 0);
-assert.equal(a.levels(12), 1, 'an early spawn never inherits a later tier');
-assert.equal(a.levels(100), 5);
-bin(50, 50, 100);
-assert.equal(a.levels(100), 4);
-for (let i = 0; i < 4; i++) bin(0, 0, 100);
-assert.equal(a.family, -1);
 assert.deepEqual(normalizeHistory({ stories: [42, null, { foe: '__proto__', id: 1, mark: 0 }] }).stories, []);
 
 g.startRun({ seed: 99, difficulty: 'normal' });
@@ -84,7 +63,10 @@ const story = g.nemesis.story!;
 assert.equal(story.id, history().stories[0].id);
 assert.equal(g.nemesis.metrics.appearances, 1);
 const hunter = g.enemies.list.find((e) => e.active && e.uid === g.nemesis.uid)!;
-assert.ok(hunter.shield > 0 || hunter.hp > ENEMIES.charger.hp * g.spawnOpts().hpMul!);
+const baseLife = Math.round(ENEMIES.charger.hp * g.spawnOpts().hpMul!);
+const bonus = Math.max(1, Math.round(baseLife * traitPercent(story.mark, hunter.def) / 100));
+assert.equal(hunter.shield, story.mark & 16 ? bonus : 0);
+assert.equal(hunter.hp, story.mark & 16 ? baseLife : baseLife + bonus);
 assert.equal(hunter.dmgMul, g.spawnOpts().dmgMul);
 const packet = g.buildSnapshot(g.hero, []);
 const migration = buildMig(g);
@@ -99,6 +81,8 @@ client.clientStart(g.seed, 0, [{ name: 'Guest', skin: 'blue' }] as Parameters<ty
 client.applySnapshot(packet);
 assert.equal(client.nemesis.uid, hunter.uid);
 assert.equal(client.nemesis.story?.id, story.id);
+assert.equal(client.nemesis.story?.mark, story.mark);
+assert.equal(rivalName(client.nemesis.story!), rivalName(story));
 assert.ok(client.netEnemies.has(hunter.uid));
 await setLanguage('ar');
 assert.match(rivalName(story), /[\u0600-\u06ff]/);
@@ -107,6 +91,8 @@ restoreRun(client, migration);
 client.role = 'solo';
 client.nemesis.step(1 / 60);
 assert.equal(client.nemesis.story?.id, story.id);
+assert.equal(client.nemesis.story?.mark, story.mark);
+assert.equal(rivalName(client.nemesis.story!), rivalName(story));
 assert.ok(
   client.enemies.list.some((e) => e.active && e.uid === client.nemesis.uid && e.def.id === 'charger'),
   'migration follows rebuilt UID',
@@ -133,7 +119,7 @@ g.director.time = 18;
 g.nemesis.step(1);
 assert.equal(g.nemesis.metrics.appearances, 0);
 
-// Real hits from two heroes contribute actual HP loss, capped at overkill.
+// Two heroes committing to Fire for 120 seconds must not penalize later spawns.
 const old = g.enemies.spawn(ENEMIES.charger, 4, 4);
 old.maxHp = old.hp = 100000;
 const tag = { source: 'buster', tags: ['fire'] as import('../src/data/tags').Tag[], noStatus: true };
@@ -145,7 +131,7 @@ for (let i = 0; i < 12; i++) {
 const fresh = g.enemies.spawn(ENEMIES.charger, 4, 5);
 fresh.maxHp = fresh.hp = 1000;
 assert.equal(g.damage(old, 100, tag, g.hero), 100);
-assert.equal(g.damage(fresh, 100, tag, g.hero), 96);
+assert.equal(g.damage(fresh, 100, tag, g.hero), 100);
 assert.equal(g.damage(fresh, 100, { ...tag, tags: ['frost'] }, g.hero), 100);
 assert.equal(g.damage(fresh, 100, { ...tag, fixed: true }, g.hero), 100);
 g.hero.revivesLeft = 0;
@@ -219,5 +205,5 @@ assert.equal(actual.mark, next.mark);
 client.applyGameplayNet(g.gameplayNet(g.hero));
 assert.equal(history().stories.length, 2, 'snapshot polling does not duplicate a story');
 
-console.log('ok  adaptive cohorts, co-op down attribution, snapshot, migration, scar names and exclusive trophy');
+console.log('ok  sustained Fire, co-op down attribution, snapshot, migration, scar names and exclusive trophy');
 process.exit(0);

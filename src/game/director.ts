@@ -21,7 +21,7 @@ export const directorTuning = {
   hpPerStage: 1.1, // enemy HP multiplier growth per stage
   hpPerStage2: 0.3,
   hpPerMinute: 0.1, // and within a stage
-  dmgPerStage: 0.4,
+  dmgPerStage: 0.55,
   dmgPerStage2: 0.03,
   speedPerStage: 0.04,
   eliteEvery: 48, // seconds

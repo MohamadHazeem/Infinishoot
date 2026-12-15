@@ -30,7 +30,8 @@ import { parryWhiff, parryWindowMul } from './heroMechs';
 import type { Hero } from '../hero';
 import type { Enemy } from '../enemies';
 import { BULLET_Y, Team } from '../bullets';
-import { brokenPlates, mirrorBreaks } from '../armour';
+import { brokenPlates, installPlateHistory, mirrorBreaks } from '../armour';
+import { timeState } from './time';
 import { rankHit } from '../weapons/rankHits';
 import { type DamageOpts } from '../weapons';
 import { settings } from '../settings';
@@ -70,6 +71,7 @@ interface SkillWorld {
   ranks: number[];
   heroStop: ImpactBudget[];
   broken: number[];
+  mirroredBreaks: Enemy[];
   plateStep: number;
 }
 
@@ -77,7 +79,7 @@ const worlds = new WeakMap<Game, SkillWorld>();
 function world(g: Game): SkillWorld {
   let w = worlds.get(g);
   if (!w) {
-    w = { seq: 0, events: [], perfectSlowEnd: 0, hud: null, preloaded: false, ranks: [], heroStop: [], broken: [], plateStep: -1 };
+    w = { seq: 0, events: [], perfectSlowEnd: 0, hud: null, preloaded: false, ranks: [], heroStop: [], broken: [], mirroredBreaks: [], plateStep: -1 };
     worlds.set(g, w);
   }
   return w;
@@ -112,6 +114,7 @@ function shooterOf(g: Game, slot: number): Enemy | undefined {
 const lastImpact = new WeakMap<Hero, { at: number; raw: number; enemy?: Enemy; enemyId?: number }>();
 
 export function installHands(g: Game): void {
+  installPlateHistory(timeState(g).tl);
   const owners: ShotOwners = { shotIds: new Uint32Array(8192), enemyIds: new Uint32Array(8192), enemies: [] };
   shotOwners.set(g, owners);
   const mark = (slot: number, e: Enemy) => {
@@ -744,7 +747,7 @@ export function applySkillNet(this: Game, data: unknown): void {
   if (!s) return;
   if (this.role === 'client') {
     const p = this.hero.player;
-    mirrorBreaks(this, s.broken);
+    mirrorBreaks(this, s.broken, world(this).mirroredBreaks);
     p.predictionSlowT = s.slow ?? 0;
     // Keep the predicted spend until the host sees the takeoff. Quiet peers
     // (including reconnects) converge even if a dash was refused.
