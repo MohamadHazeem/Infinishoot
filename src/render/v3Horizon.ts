@@ -6,7 +6,7 @@ import { renderQuality } from './quality';
 
 /** The narrow gameplay lens never intersects the astronomical horizon. Project
  * the distant sky onto the receding floor, like a curved diorama backdrop.
- * Its depth rises from just above the ground to the tips of distant grass.
+ * It follows the grass tips, then turns upright at the distant shore.
  * Actors, props and shots occlude it, and later transparent warnings still
  * see the original depth. Neither the aim ray nor world coordinates bend. */
 export const horizonTuning = {
@@ -22,6 +22,7 @@ export const sunVisibility = { amount: 0 };
 
 const vertex = /* glsl */ `
 uniform vec4 uLens;
+uniform vec3 uShore;
 uniform vec4 uWeather;
 out vec2 vScreen;
 void main() {
@@ -31,6 +32,9 @@ void main() {
   // the full lift so stray blades cannot break the skyline.
   if (uWeather.y == -2.) lift *= 1. - smoothstep(.81,.88,y);
   float z = (uLens.x - lift) / max(0.001, uLens.y - y * uLens.z);
+  // Intersect the ray with a vertical plane as well as the receding floor.
+  // A prop behind the shore stays behind it all the way up to its roof.
+  z = min(z, uShore.x / (uShore.y + y * uShore.z));
   vec4 clip = projectionMatrix * vec4(0.0, 0.0, -z, 1.0);
   vScreen = vec2(position.x, y) * 0.5 + 0.5;
   gl_Position = vec4(position.x, y, clip.z / clip.w, 1.0);
@@ -251,6 +255,7 @@ const palettes: Record<string, readonly [number, number, number]> = {
 export class Horizon {
   private readonly u = {
     uLens: { value: new THREE.Vector4() },
+    uShore: { value: new THREE.Vector3() },
     uDisc: gfxPostUniforms.uDisc,
     uVista: { value: new THREE.Vector4() },
     uWeather: { value: new THREE.Vector4() },
@@ -353,6 +358,18 @@ export class Horizon {
       Math.cos(pitch) / camera.projectionMatrix.elements[5],
       haze,
     );
+    // At full sky coverage, fix world Z to the ground intersection.
+    // A unit of view depth travels cos(pitch) + y * sin(pitch) / focal
+    // horizontally. Recompute for zoom, aspect and the current biome.
+    const shoreY = 1 - 2 * (fraction - .014);
+    const lens = u.uLens.value;
+    const cos = Math.cos(pitch);
+    const slope = lens.y / camera.projectionMatrix.elements[5];
+    const depth = lens.x / Math.max(.001, lens.y - shoreY * lens.z);
+    // The basalt wall has projecting tapered feet and rims. Leave one
+    // wall thickness in the mist so the plane clears the entire profile.
+    const inset = biome === 'magma' ? 1.3 : 0;
+    u.uShore.value.set(depth * (cos + shoreY * slope) - inset, cos, slope);
     u.uVista.value.set(camera.aspect, fraction, camera.position.x, camera.position.z);
     const offset =
       biome === 'peaks' ? 0.37 : biome === 'magma' ? 0.75 : biome === 'sky' ? -0.49 : 0;

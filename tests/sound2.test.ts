@@ -409,11 +409,29 @@ function countingKit() {
   ctx.currentTime += 5;
   const a = capture(() => sfx.named('s2:mechStomp', 1));
   ok(sources(a).length >= 6, `the mech stomp layers a step and a shockwave (${sources(a).length})`);
+  const sine = (nodes: FakeNode[]) => sources(nodes).filter(n => n.type === 'sine');
+  ok(sine(a).length === 2 && sine(a).every(n => n.frequency.events[0].value > 120 && n.stopped - n.started < .26),
+    'step and stomp have short bodies above the sub band');
   endAll(a);
   ctx.currentTime += 5;
   const w = capture(() => sfx.named('w:mechCannon'));
   ok(sources(w).length >= 3, 'the mech cannon has its own report');
+  ok(sine(w).length === 1 && sine(w)[0].frequency.value >= 120 && sine(w)[0].stopped - sine(w)[0].started < .12,
+    'cannon clears before the next pair and stays above 120 Hz');
+  ok(['w:mechCannon', 's2:mechStep', 's2:mechStomp', 's2:mechBoot'].every(id => LD.synthMasterGain(id) <= 1),
+    'isolated mastering never boosts stacked suit layers');
   endAll(w);
+  ctx.currentTime += .1;
+  ok(!sources(capture(() => sfx.named('w:mechCannon'))).length, 'two arms share the cannon rate limit');
+  const impactLevel = () => {
+    const nodes = capture(() => sfx.impact(3));
+    const gain = sx.route.gain.value;
+    endAll(nodes);
+    return gain;
+  };
+  const during = impactLevel();
+  ctx.currentTime += .6;
+  ok(during < .5 * impactLevel(), 'only overlapping mech hits lose their stacked weight');
   ctx.currentTime += 5;
   const tr = capture(() => sfx.named('s2:titanRise'));
   ok(tr.some((n) => n.kind === 'src' && n.loop), 'long rumbles loop the noise buffer');

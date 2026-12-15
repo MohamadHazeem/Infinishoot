@@ -109,12 +109,18 @@ void main() {
   float bv = s.b + edge;
   float burn = smoothstep(0.26, 0.48, bv);
   if (burn > 0.0) {
-    float rimB = 1.0 - smoothstep(0.48, 0.72, bv);
-    vec2 ec = floor(vWorld.xz * 2.5);
-    float ember = step(0.8, hash(ec + floor(uTime * 6.0 + hash(ec) * 4.0)));
-    float hot = max(rimB, ember * 0.85) * s.b;
-    vec3 bc = mix(vec3(0.07, 0.05, 0.045), vec3(1.0, 0.5, 0.13), hot);
-    over(col, a, bc, burn * (0.6 + hot * 0.35));
+    // Keep the whole ribbon smouldering. Scatter soft sparks inside the
+    // noise field, with their falloff reaching zero before each cell edge.
+    vec2 p = vWorld.xz * 2.5 + n * 0.7;
+    float seed = hash(floor(p));
+    vec2 d = fract(p) - 0.5 + (vec2(seed, fract(seed * 17.0)) - 0.5) * 0.52;
+    float pulse = 0.5 + 0.5 * sin(uTime * 8.0 + seed * 43.0);
+    float spark = (1.0 - smoothstep(0.001, 0.036, dot(d,d))) * pulse * pulse;
+    float rim = 1.0 - smoothstep(0.35, 0.86, bv);
+    float heat = smoothstep(0.39, 0.83, n + 0.08 * sin(uTime * 5.0 + p.x + p.y));
+    float hot = max(rim * 0.82, heat) * smoothstep(0.05, 0.55, s.b);
+    vec3 bc = mix(vec3(0.13, 0.055, 0.04), vec3(1.0, 0.34, 0.045), hot);
+    over(col, a, mix(bc, vec3(1.0, 0.88, 0.28), spark), burn * (0.62 + 0.34 * max(spark, hot)));
   }
 
   // Electrified: a faint cyan wash and jagged arcs that re-roll 14 times a second.
@@ -158,7 +164,6 @@ export class ChemistryView {
   private settled = true;
   private any = false;
   private time = 0;
-  private c = new THREE.Color();
   private m4 = new THREE.Matrix4();
   private q = new THREE.Quaternion();
   private v = new THREE.Vector3();
@@ -206,13 +211,52 @@ export class ChemistryView {
     this.plane.visible = false;
     this.group.add(this.plane);
 
-    // Low flame tongues on burning cells: a red-orange tongue and a smaller yellow core per pair.
+    // Camera-facing wisps, rooted at the ground even at steep camera pitches.
+    // One emissive pass for the outer flame, gold mantle and white-hot heart.
     this.flames = new THREE.InstancedMesh(
-      new THREE.ConeGeometry(0.5, 1.1, 5).translate(0, 0.55, 0),
-      // Plain alpha, colour only: additive cones washed out to pale peach over sunny grass.
-      new THREE.MeshBasicMaterial({
+      new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0),
+      new THREE.ShaderMaterial({
+        glslVersion: THREE.GLSL3,
+        uniforms: { uTime: g.uTime, uFogNear: g.uFogNear, uFogFar: g.uFogFar },
+        vertexShader: /* glsl */ `
+          uniform float uTime, uFogNear, uFogFar;
+          out vec2 vP;
+          out vec2 vWave;
+          out float vFade;
+          void main() {
+            vec4 root = instanceMatrix[3];
+            vec4 mv = modelViewMatrix * root;
+            float phase = uTime * 9.0 + dot(root.xz, vec2(13.7, 5.2));
+            vWave = sin(vec2(phase, phase * 1.73));
+            vP = position.xy;
+            vP.x *= fract(root.x * 3.77 + root.z * 5.13) < 0.5 ? -1.0 : 1.0;
+            vFade = 1.0 - smoothstep(uFogNear, uFogFar, -mv.z);
+            mv.xy += position.xy * vec2(instanceMatrix[0].x, instanceMatrix[1].y);
+            gl_Position = projectionMatrix * mv;
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          in vec2 vP;
+          in vec2 vWave;
+          in float vFade;
+          layout(location = 0) out vec4 outColor;
+          void main() {
+            float y = vP.y;
+            float bend = y * (0.16 * vWave.x + (y - 0.5) * vWave.y * 0.42);
+            float x = vP.x - bend;
+            // Round the roots into the coals and split the tips in the updraft.
+            float curl = (y - 0.25) * (y - 0.62) * vWave.y;
+            float foot = 1.8 * max(0.0, 0.25 - y);
+            float body = length(vec2((x + 0.045 - curl) * (2.25 + 3.5*y*y), y - 0.29 - foot)) + 0.38*y;
+            float tip = length(vec2((x - 0.17 + 0.095*vWave.x) * (3.3 + 2.8*y), y - 0.21 - foot)) + 0.61*y;
+            float field = min(body, tip + 0.17 - 0.14*vWave.y);
+            float a = (1.0 - smoothstep(0.58, 0.91, field)) * smoothstep(0.0, 0.2, y);
+            vec3 col = mix(vec3(1.1, .048, .006), vec3(1.65, .42, .012), 1.0 - smoothstep(.48,.63,field));
+            col = mix(col, vec3(2.0, 1.32, .24), 1.0 - smoothstep(.23,.38,field + .16*y));
+            outColor = vec4(col, a * vFade);
+          }
+        `,
         transparent: true,
-        opacity: 0.92,
         depthWrite: false,
         blending: THREE.CustomBlending,
         blendSrc: THREE.SrcAlphaFactor,
@@ -222,7 +266,6 @@ export class ChemistryView {
       }),
       MAX_FLAME_CELLS * FLAMES_PER,
     );
-    for (let i = 0; i < MAX_FLAME_CELLS * FLAMES_PER; i++) this.flames.setColorAt(i, this.c.set('#ff7a2f'));
     this.flames.frustumCulled = false;
     this.flames.count = 0;
     this.flames.renderOrder = 1;
@@ -336,21 +379,14 @@ export class ChemistryView {
         const ox = ((h & 0xff) / 255 - 0.5) * 1.3;
         const oz = (((h >>> 8) & 0xff) / 255 - 0.5) * 1.3;
         const ph = ((h >>> 16) & 0xff) * 0.07;
-        const flick = 0.8 + Math.sin(this.time * 26 + ph * 9) * 0.2;
-        const sc = chemLook.flameSize * k * flick * (0.8 + ((h >>> 24) / 255) * 0.5) * (j === 0 ? 1 : 0.62);
-        this.q.setFromAxisAngle(this.up, this.time * 3 + ph);
-        this.m4.compose(this.v.set(cx + ox, 0.04, cz + oz), this.q, this.s.set(sc, sc * 1.25, sc));
-        mesh.setMatrixAt(n, this.m4);
-        // Authored in display space, decoded to the linear scene.
-        if (j === 0) this.c.setRGB(1, 0.32 + flick * 0.12, 0.08);
-        else this.c.setRGB(1, 0.78 + flick * 0.1, 0.25);
-        mesh.setColorAt(n, this.c.convertSRGBToLinear().multiplyScalar(0.55 + k * 0.45));
-        n++;
+        const flick = 0.92 + Math.sin(this.time * 15 + ph * 9) * 0.16;
+        const sc = chemLook.flameSize * k * (0.8 + ((h >>> 24) / 255) * 0.5) * (j === 0 ? 1 : 0.72);
+        this.m4.makeScale(sc * 1.22, sc * 1.55 * flick, 1).setPosition(cx + ox, 0.04, cz + oz);
+        mesh.setMatrixAt(n++, this.m4);
       }
     }
     mesh.count = n;
     commit(mesh.instanceMatrix, n);
-    if (mesh.instanceColor) commit(mesh.instanceColor, n);
   }
 
   private drawPuffs(): void {

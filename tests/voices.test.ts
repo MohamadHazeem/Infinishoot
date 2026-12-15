@@ -72,6 +72,34 @@ const have = new Set([...manifest.sfx, ...manifest.voice]);
   ok(V.playVoiceCue('v:b:king:intro', 1, 0, 1) && !V.playVoiceCue('v:b:king:bogus', 1, 0, 1) && !V.playVoiceCue('hit', 1, 0, 1), 'voice cues parse safely without audio');
 }
 
+// The King can cross two gates 1.16 s apart. Silent captions take the
+// same delayed channel as the recording, including its queue and reset.
+{
+  const { a11yAudio, setCaptionSink } = await import('../src/audio/captions');
+  V.resetVoices();
+  let now = 9.275;
+  V.setVoiceClock(() => now);
+  const lines: string[] = [];
+  a11yAudio.captions = true;
+  setCaptionSink(c => lines.push(c.text));
+  const phase = () => V.playVoiceCue('v:b:king:phase', 1, 0, 1);
+  phase();
+  now += V.voiceTuning.phaseDelay + .01;
+  V.updateVoices();
+  now = 10.437;
+  phase();
+  ok(lines.length === 1 && V.voiceChannel.queued === 0, 'rapid gates never queue the same spoken taunt behind itself');
+  now += V.voiceTuning.phaseRepeatGap;
+  phase();
+  ok(V.voiceChannel.queued === 1, 'a later phase can speak again');
+  V.resetVoices();
+  phase();
+  ok(V.voiceChannel.queued === 1, 'a new run clears the previous boss cooldown');
+  V.resetVoices();
+  setCaptionSink(null);
+  a11yAudio.captions = false;
+}
+
 // ---- hero barks
 {
   const kinds = Object.keys(V.VOICE_PRIORITY.bark) as (keyof typeof V.VOICE_PRIORITY.bark)[];

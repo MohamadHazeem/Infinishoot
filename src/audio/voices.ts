@@ -35,6 +35,8 @@ export const voiceTuning = {
   /** Delay from the roar to the boss's intro / phase line (s). */
   introDelay: 0.9,
   phaseDelay: 0.55,
+  /** Two fast phase gates share one spoken line, including its queue delay. */
+  phaseRepeatGap: 6,
   /** Hero barks. */
   barkGain: 0.8,
   barkDuck: 0.8,
@@ -230,6 +232,9 @@ export function bossVoiceCue(def: Pick<EnemyDef, 'model' | 'boss' | 'miniboss'>,
   return id ? `v:${def.boss ? 'b' : 'm'}:${id}:${line}` : '';
 }
 
+let lastPhaseBoss = '';
+let lastPhaseAt = -Infinity;
+
 function bossMoment(mini: boolean, boss: string, line: BossLine, pitch: number, pan: number, gain: number): void {
   const p = VOICE_PRIORITY.boss[line];
   if (line !== 'defeat') {
@@ -238,7 +243,14 @@ function bossMoment(mini: boolean, boss: string, line: BossLine, pitch: number, 
     if (!roar) sfx.bossRoar();
   }
   if (mini) return;
-  if (line === 'phase') samples.play('choir_stab', { bus: 'ui', priority: 13, gain: 0.7, variation: 0, limit: 1, cooldown: 1 });
+  if (line === 'phase') {
+    samples.play('choir_stab', { bus: 'ui', priority: 13, gain: 0.7, variation: 0, limit: 1, cooldown: 1 });
+    // Keep both transition cues, but don't queue the same speech behind itself.
+    const now = clock();
+    if (boss === lastPhaseBoss && now - lastPhaseAt < voiceTuning.phaseRepeatGap) return;
+    lastPhaseBoss = boss;
+    lastPhaseAt = now;
+  } else lastPhaseBoss = '';
   // New areas reuse the synth roar; no missing recorded lines should reserve the voice channel.
   if (boss === 'cake' || boss === 'kraken') return;
   const delay = line === 'intro' ? voiceTuning.introDelay : line === 'phase' ? voiceTuning.phaseDelay : 0;
@@ -520,5 +532,6 @@ export function updateVoices(): void {
 
 /** Run start / quit to title: stop anyone talking. */
 export function resetVoices(): void {
+  lastPhaseBoss = '';
   voiceChannel.reset();
 }

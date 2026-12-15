@@ -36,7 +36,7 @@ const crackBurst = (k: SynthKit, n: number, delay: number, vol: number) => {
 /** A servo whirr into a heavy metal foot. */
 function mechStep(k: SynthKit, p: number): void {
   k.tone('sawtooth', 260 * p, 380 * p, 0.12, 0.03);
-  k.tone('sine', 90, 42, 0.2, 0.24, 0.1);
+  k.tone('sine', 195, 112, 0.115, 0.16, 0.1);
   k.noise(0.1, 0.18, 420, 160, 0.9, 0.1);
   k.tone('square', 1900, 1500, 0.03, 0.025, 0.11);
 }
@@ -49,21 +49,21 @@ export const LANE_CUES: Readonly<Record<string, LaneCue>> = {
       k.swell('sawtooth', 90, 420, 0.9, 0.07, 0.5);
       k.swell('square', 180, 840, 0.9, 0.025, 0.6);
       k.noise(0.12, 0.35, 300, 120, 0.8, 0.45);
-      k.tone('sine', 110, 50, 0.25, 0.3, 0.45);
+      k.tone('sine', 190, 98, 0.14, 0.18, 0.45);
       k.noise(0.12, 0.35, 260, 110, 0.8, 0.7);
-      k.tone('sine', 95, 45, 0.25, 0.3, 0.7);
+      k.tone('sine', 165, 86, 0.16, 0.18, 0.7);
       k.noise(0.5, 0.16, 5000, 2500, 1.2, 0.85, 0.05);
       k.tone('square', 1320, 1320, 0.06, 0.05, 1.1);
       k.tone('square', 1760, 1760, 0.1, 0.05, 1.18);
     },
   },
-  mechStep: { gap: 0.12, priority: 3, recipe: mechStep },
+  mechStep: { gap: 0.28, priority: 3, recipe: mechStep },
   mechStomp: {
-    gap: 0.2, priority: 4, recipe: (k, p) => {
+    gap: 0.55, priority: 4, recipe: (k, p) => {
       // A step plus the shockwave thud and a hydraulic hiss.
       mechStep(k, p);
-      k.tone('sine', 70, 26, 0.6, 0.3, 0.1);
-      k.noise(0.4, 0.25, 300, 70, 0.6, 0.1);
+      k.tone('sine', 138, 66, 0.23, 0.18, 0.1);
+      k.noise(0.22, 0.19, 440, 155, 0.6, 0.1);
       k.noise(0.45, 0.12, 5000, 2500, 1.2, 0.25, 0.04);
     },
   },
@@ -323,10 +323,10 @@ export const LANE_CUES: Readonly<Record<string, LaneCue>> = {
 export function playLaneWeapon(k: SynthKit, name: string, p: number): boolean {
   switch (name) {
     case 'mechCannon':
-      // A heavy autocannon: a punchy low boom, a metallic clack and a shell casing.
-      k.tone('square', 420 * p, 90, 0.09, 0.12);
-      k.tone('sine', 120, 45, 0.18, 0.3);
-      k.noise(0.12, 0.3, 1600, 400, 0.9);
+      // Leave the sub octave to the impacts. The short body clears before the next pair.
+      k.tone('square', 455 * p, 170, 0.075, 0.12);
+      k.tone('sine', 215 * p, 125, 0.095, 0.19);
+      k.noise(0.095, 0.26, 1850, 620, 0.9);
       k.tone('triangle', 2400 * p, 2200, 0.04, 0.03, 0.12);
       return true;
     case 'mechMissile':

@@ -104,6 +104,7 @@ class Sfx {
   private lastAccent = -Infinity;
   private lastAccentW = 0;
   private lastBlast = -Infinity;
+  private mechUntil = -Infinity;
   private follow = 1;
   /** Foley: the room the reverb was set for, the surface last walked on and which foot is next. */
   private roomId: string | undefined;
@@ -236,7 +237,7 @@ class Sfx {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running' || audioSettings.muted) return null;
     const now = ctx.currentTime;
-    if (name === 'w:drone' || name === 'w:flame' || name === 'w:laser' || name === 'w:aura') minGap = Math.max(minGap, 0.18);
+    if (name === 'w:mechCannon' || name === 'w:drone' || name === 'w:flame' || name === 'w:laser' || name === 'w:aura') minGap = Math.max(minGap, 0.18);
     if (name === 'die' || name === 'hit' || name === 'hitMetal') minGap = Math.max(minGap, swarmGap(this.crowd));
     if (now - (this.lastPlay.get(name) ?? -Infinity) < minGap) return null;
     this.lastPlay.set(name, now);
@@ -288,7 +289,16 @@ class Sfx {
         node = filter;
       }
     }
-    const trim = impactGain(name, samples.budget.dense) * hushGain(name, wall) * follow;
+    // A close salvo also triggers several heavy hits and small blasts per
+    // second. Trim only their new layers for the flight of the rounds.
+    if (posGain >= 0.7 && (name === 'w:mechCannon' || name === 'w:mechMissile' || name === 's2:mechBoot')) {
+      this.mechUntil = now + 0.45;
+    }
+    let trim = impactGain(name, samples.budget.dense) * hushGain(name, wall) * follow;
+    if (now < this.mechUntil) {
+      if (name === 'impact') trim *= 0.35;
+      else if (name === 'explode' || name === 'w:explode') trim *= 0.54;
+    }
     const sample = name.startsWith('w:') ? weaponSamples[name.slice(2)] : cueSamples[name];
     const layered = sample ? samples.play(sample, { bus: bus === 'ui' ? 'ui' : 'sfx', pan: this.pan,
       gain: soundTuning.sampleGain * trim, distance: posGain, x: this.sourceX, z: this.sourceZ, pitch: samplePitch, priority, cooldown: minGap, limit: priority === 0 ? 2 : 3 }) : null;

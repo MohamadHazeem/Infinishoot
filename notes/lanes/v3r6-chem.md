@@ -49,7 +49,7 @@ One flat 128 m quad at y 0.03 reading a 64 × 64 RGBA texture (R ice, G wet, B b
 0.18 s / out 0.6 s, organic edges from value noise: wet darkening with sky glints, blue ice sheen with slanted
 highlights and a bright rim, charred ground with an ember rim and flickering specks, cyan arcs that re-roll 14×/s.
 No depth write, colour-only blending (it never adds to the glow mask), drawn under every character, bullet and
-telegraph. Two small instanced pools: low flame tongues (a red-orange and a yellow cone per burning cell, ≤ 96) and
+telegraph. Two small instanced pools: low emissive flames (two curled, feathered wisps per burning cell, ≤ 96) and
 steam puffs (≤ 192, opacity 0.17, lit by the sky/sun so a night cloud isn't a lamp). Nothing allocates per frame; the
 texture uploads only while a cell is fading; `commit()` uploads live instances only.
 
@@ -67,6 +67,9 @@ splatFrac, splatToughFrac, splatCooldown, zapDamage, zapPerLevel, zapEvery, brus
 `CUE_GAP` in systems/chemistry.ts. Not wired into the debug panel (src/ui/* belongs to another lane).
 
 ## Test link and screenshots
+
+- Inspect `weapons-fx` at 1080p and 720p around BOMB / REWIND / ULT. Check for a continuous charred ribbon,
+  soft ember points and independently flickering gold cores. Reject square patches, rigid cones or visible card edges.
 
 `?test&chem=ice,wet,fire,shock,steam` (or `chem=demo` for all): patches laid around where the hero stands and kept
 alive (ice left, water right, ice + lightning below, a fire ribbon above, steam upper right).

@@ -64,6 +64,16 @@ for (const level of [4, 1, 0, 2, 3, 4]) {
     assert.ok(disc.y > 1 - horizonTuning.deckFraction && disc.y < 1 && disc.x > .5);
   }
 }
+// At the top of the screen the far boundary must be upright. A prism
+// or a tall wall a metre beyond the shore cannot reappear above it.
+const shore = (scene.children[0] as THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>).material.uniforms.uShore.value;
+for (const y of [.92, 1]) {
+  const ray = new THREE.Vector3(0, y, .5).unproject(camera).sub(camera.position);
+  const depth = shore.x / (shore.y + y * shore.z);
+  const forward = -ray.z / -ray.applyQuaternion(camera.quaternion.clone().invert()).z;
+  assert.ok(Math.abs(depth * forward - shore.x) < .001 && shore.x > camera.position.z,
+    'constant world Z above the shore without covering the hero');
+}
 const midday = disc.y;
 applyTimeOfDay(1);
 sky.update(scene, camera);

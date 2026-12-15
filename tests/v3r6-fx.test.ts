@@ -19,6 +19,9 @@ import type { BurstOptions } from '../src/game/particles';
 import { Screens, type ScreenActions } from '../src/ui/screens';
 import { GroundAim } from '../src/render/groundAim';
 import type { Game } from '../src/game/game';
+import { biomeByKey } from '../src/data/biomes';
+import { applyBiomeLook, applyTimeOfDay } from '../src/render/biomeLook';
+import { retroGlobals } from '../src/render/retroMaterial';
 import { frameTitle } from '../src/game/systems/attract';
 
 setRenderQuality(4, false);
@@ -182,6 +185,12 @@ view.updateProjectionMatrix();
 rig.root.visible = false;
 frameTitle(title);
 assert.ok(rig.root.visible, 'showroom ignores spawn blink');
+applyBiomeLook(biomeByKey('meadow'));
+applyTimeOfDay(.38);
+const face = rig.root.getWorldDirection(new THREE.Vector3());
+assert.ok(face.dot(retroGlobals.uSunDir.value) > .55, 'opening key lights the face from the front quarter');
+const topRay = new THREE.Vector3(0, 1, .5).unproject(view).sub(view.position).normalize();
+assert.ok(topRay.y < -.1, 'top of the opening stays below the distant horizon');
 for (const y of [0, 3]) {
   const p = new THREE.Vector3(0, y, 0).project(view);
   assert.ok(p.x > 0 && Math.abs(p.y) < .9, 'keep the helmet and boots clear of menu and credits');
