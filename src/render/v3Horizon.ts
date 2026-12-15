@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { currentBiome, daylight } from './biomeLook';
 import { retroGlobals } from './retroMaterial';
+import { gfxPostUniforms } from './graphicsPost';
 import { renderQuality } from './quality';
 
 /** The narrow gameplay lens never intersects the astronomical horizon. Project
@@ -9,11 +10,15 @@ import { renderQuality } from './quality';
  * Actors, props and shots occlude it, and later transparent warnings still
  * see the original depth. Neither the aim ray nor world coordinates bend. */
 export const horizonTuning = {
+  shaftPower: .31,
   fraction: 0.098, haze: 0.175, elevation: 0.085,
   // At the default lens 10.1% leaves 90.1% of the reference footprint.
   deckFraction: 0.101, deckHaze: 0.175,
   lowFraction: 0.08, lowHaze: 0.12,
 };
+
+/** Attenuate in rain, suppress for reduced motion and flashes. */
+export const sunVisibility = { amount: 0 };
 
 const vertex = /* glsl */ `
 uniform vec4 uLens;
@@ -37,6 +42,7 @@ uniform vec3 uZenith;
 uniform vec3 uHorizon;
 uniform vec3 uDistant;
 uniform vec4 uVista;
+uniform vec4 uDisc;
 uniform vec4 uWeather; // dusk, skyline (-2 magma, -1 alpine, 1 neon, 2 sky), mist width, coast offset
 uniform sampler2D uCloudMap;
 uniform float uTime;
@@ -51,7 +57,6 @@ float hash(vec2 p) { return fract(sin(dot(p, vec2(37.7,113.1))) * 4753.52); }
 void main() {
   float x = (vScreen.x - 0.5) * uVista.x;
   float y = (vScreen.y - 1.0 + uVista.y) + 0.025 * x * x;
-  float k = uWeather.x;
   bool fortress = uWeather.y > 1.5;
   bool city = uWeather.y == 1.;
   // Make room under the distant shore for the drop into the clouds.
@@ -67,11 +72,23 @@ void main() {
 
   // Art-directed solar disc, with a soft aureole in the haze. The second
   // light is cool and falls on the opposite flank during night stages.
-  float sunX = mix(uWeather.y == -2. ? .454 : .305, -.295, uNight);
-  vec2 ray = vec2(x - sunX, y - mix(0.032 - 0.009 * k, 0.036, uNight));
+  float sunX = (uDisc.x - .5) * uVista.x;
+  vec2 ray = vec2(x - sunX, vScreen.y - uDisc.y);
   float rad = length(ray);
   vec3 sun = mix(vec3(1.0,0.76,0.42), vec3(0.43,0.78,1.0), uNight);
-  col += sun * (exp(-rad * 14.0) * 0.82 + 5.0 * (1.0 - smoothstep(0.018,0.020,rad)));
+  if (uDetail) {
+    // Warm cloud edges and a larger disc with a coloured inner rim.
+    float fiery = float(uWeather.y == -2.);
+    float glow = 1. - smoothstep(.0,.24,rad);
+    float radius = .021 + .007 * fiery + .003 * uWeather.x;
+    vec3 halo = mix(sun,vec3(1.,.28,.045),fiery);
+    float lip = 1. - smoothstep(.0,.10,abs(bank - .61));
+    col += halo * glow * glow * (.78 + .76 * lip);
+    col += halo * 2.5 * (1. - smoothstep(radius - .001,radius + .002,rad));
+    col += sun * 3.6 * (1. - smoothstep(radius - .005,radius,rad));
+  } else {
+    col += sun * (exp(-rad * 14.0) * 0.82 + 5.0 * (1.0 - smoothstep(0.018,0.020,rad)));
+  }
   if (uDetail && uNight > 0.0) {
     vec2 star = vec2(x + drift, y) * 116.0;
     float spark = max(0.0, 1.0 - 7.0 * length(fract(star) - 0.5));
@@ -142,6 +159,11 @@ void main() {
     float lamp = step(0.76, hash(floor(cells))) * step(0.42,fract(cells.x)) * step(0.54,fract(cells.y));
     land += mix(vec3(1.1,0.07,0.44),vec3(0.03,0.88,1.1),hash(vec2(building,2.0))) * lamp;
   }
+  if (uWeather.y == -2.) {
+    // Opposing faces of the cone catch light from the caldera.
+    float lip = smoothstep(coast - .023,coast,y);
+    land = mix(land * .43,vec3(1.6,.18,.018),lip * lip * (.52 + .48 * bank));
+  }
   col = mix(col, land, b);
   float sea = 1.0 - smoothstep(-0.003,0.002,y);
   float ripples = cloud(vec2(u * 1.3, y * 18.0 - t));
@@ -163,6 +185,11 @@ void main() {
     float below = smoothstep(.0,.024,-y);
     float reflectLight = smoothstep(.35,.8,ripples) * (.14 + .48 * glitter);
     water = mix(uDistant + uHorizon * reflectLight, uZenith * .29, below);
+  }
+  if (uWeather.y == -2.) {
+    float stream = smoothstep(.45,.64, ripples + .15 * path);
+    water = mix(vec3(.34,.037,.075),vec3(1.63,.29,.032), stream);
+    water += vec3(1.,.61,.17) * (1.55 * path + .42 * glitter);
   }
   col = mix(col, water, sea);
   if (fortress) {
@@ -224,6 +251,7 @@ const palettes: Record<string, readonly [number, number, number]> = {
 export class Horizon {
   private readonly u = {
     uLens: { value: new THREE.Vector4() },
+    uDisc: gfxPostUniforms.uDisc,
     uVista: { value: new THREE.Vector4() },
     uWeather: { value: new THREE.Vector4() },
     uZenith: { value: new THREE.Color() },
@@ -271,6 +299,8 @@ export class Horizon {
       Math.abs(camera.rotation.y) < 0.001 &&
       camera.fov < 75 &&
       !!retroGlobals.uCloudMap.value;
+    const beam = gfxPostUniforms.uSunbeam.value;
+    beam.w = 0;
     if (!this.mesh.visible) return;
     if (this.mesh.parent !== scene) scene.add(this.mesh);
     const u = this.u;
@@ -283,6 +313,23 @@ export class Horizon {
     const deck = u.uDetail.value && (neon || biome === 'sky');
     const fraction = !u.uDetail.value ? t.lowFraction : deck ? t.deckFraction : t.fraction;
     const haze = !u.uDetail.value ? t.lowHaze : deck ? t.deckHaze : t.haze;
+    // Compute once in the backdrop's curved coordinates. The real sky is
+    // above the narrow lens and projecting its world vector would miss.
+    const sx = THREE.MathUtils.lerp(biome === 'magma' && u.uDetail.value ? .454 : .305, -.295, night);
+    const sy = 1 - fraction + (u.uDetail.value ? biome === 'sky' ? .028 : .019 : 0)
+      + THREE.MathUtils.lerp(.032 - .009 * dusk, .036, night) - .025 * sx * sx;
+    const high = renderQuality.level === 4;
+    const distance = camera.userData.followDistance ?? 0;
+    u.uDisc.value.set(.5 + sx / camera.aspect, sy, high ? distance : 0,
+      1 / (Math.tan(pitch) * camera.projectionMatrix.elements[5]));
+    if (distance > 0 && retroGlobals.uComic.value > 0 && sunVisibility.amount > 0) {
+      const peak = biome === 'peaks' && !currentBiome()?.variant;
+      const strength = t.shaftPower * sunVisibility.amount * (high ? 1 : .42)
+        * (peak ? .74 : 1 - night);
+      if (peak) beam.set(.78, .94, 1., strength);
+      else if (biome === 'magma') beam.set(1., .46, .16, strength);
+      else beam.set(1., .83 - .21 * dusk, .48 - .22 * dusk, strength);
+    }
     const tint = this.tint;
     const n = neon ? night * 0.38 : currentBiome()?.variant ? night * 0.60 : night;
     u.uZenith.value

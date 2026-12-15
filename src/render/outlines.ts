@@ -17,9 +17,9 @@ import { retroGlobals } from './retroMaterial';
  */
 export const outlineTuning = {
   /** Line width in internal pixels at 270p (scaled with the resolution). */
-  px: 0.55,
+  px: 0.42,
   elitePx: 1.12,
-  color: new THREE.Color('#1a1c2c'),
+  color: new THREE.Color('#241942'),
   eliteColor: new THREE.Color('#ffcd75'),
   /** Instance scale from which an enemy counts as an elite (elites are 1.6x). */
   eliteScale: 1.3,
@@ -27,7 +27,7 @@ export const outlineTuning = {
   minPartRadius: 0.12,
   /** Night outline colour and how far plain outlines move toward it at full night (0 = stay dark). */
   nightColor: new THREE.Color('#94b0c2'),
-  night: 0.36,
+  night: 0.19,
 };
 
 const uniforms = {
