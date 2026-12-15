@@ -2,12 +2,23 @@
 // Mirror gp-pace's timing here without making the audio graph depend on Game.
 export const scoreTuning = {
   seconds: 240, cycle: 42, ring: 27, release: 7, finale: 30, lastRing: 9,
-  opening: 0.18, peak: 0.88, rest: 0.08,
+  opening: 0.18, peak: 0.88, rest: 0.04, returnEnergy: 0.94,
 };
 
 export function releaseAt(time: number): boolean {
   const t = scoreTuning;
   return time < t.seconds - t.finale && time % t.cycle >= t.cycle - t.release;
+}
+
+// Quantize both edges to the closest downbeat, including the scheduler
+// lookahead. A negative bar is the two-beat pickup, zero is a bare solo,
+// and positive values are outside the break.
+export function releaseBar(time: number, secondsPerBar: number): -1 | 0 | 1 {
+  // Break exact half-bar ties consistently, even when the same beat is
+  // reached by repeated addition on one frame and multiplication on another.
+  const middle = time + secondsPerBar * 0.5 + 1e-8;
+  if (!releaseAt(middle)) return 1;
+  return releaseAt(middle + secondsPerBar) ? 0 : -1;
 }
 
 export function pressureAt(time: number, crowd: number): number {

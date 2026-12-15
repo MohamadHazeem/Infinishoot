@@ -5,16 +5,16 @@ import { makeKit, drumDuration, type Drum } from './drums';
 const toneColours: Partial<Record<Patch, number[]>> = {
   // A hollow flute, struck electric tine and narrow pulse. Reuse the existing
   // wavetable oscillator and envelope budget for contrasting solo colours.
-  flute: [0, 1, 0.23, 0.09, 0.04, 0.035, 0.013],
-  tine: [0, 1, 0.11, 0.31, 0.04, 0.07, 0, 0.035],
-  pulse: [0, 1, 0.71, 0.34, 0, -0.2, -0.22, -0.12, 0, 0.08, 0.07],
+  flute: [0, 1, 0.23, 0.09, 0.04, 0.035, 0.013, 0.028, 0, 0.024, 0.014, 0.009],
+  tine: [0, 1, 0.11, 0.31, 0.04, 0.09, 0, 0.068, 0.025, -0.07, 0, -0.062, 0.028, 0.048, 0, -0.035, 0, 0.02],
+  pulse: [0, 1, 0.71, 0.34, 0, -0.2, -0.22, -0.12, 0, 0.08, 0.07, 0.05, 0, -0.07, -0.09, -0.05, 0, 0.048, 0.056, 0.036],
   wide: [0, 1, 0.34, 0.29, 0.13, 0.12, 0.08, 0.045, 0.05, 0.03, 0.014],
-  pluck: [0, 1, 0.62, 0.21, 0.4, 0.22, 0.12, 0.06, 0.14, 0.09, 0.04, 0.025],
+  pluck: [0, 1, 0.62, 0.21, 0.4, 0.22, 0.12, 0.06, 0.14, 0.09, 0.04, -0.09, -0.06, -0.045, 0, 0.064, 0.038, 0, -0.032],
   organ: [0, 1, 0.55, 0.34, 0.26, 0, 0.12, 0, 0.09],
   square: [0, 1, 0.06, 0.39, 0.04, 0.18, 0, 0.085, 0, 0.045],
   sawtooth: [0, 1, 0.52, 0.33, 0.25, 0.18, 0.15, 0.12, 0.1, 0.09, 0.075, 0.06],
-  brass: [0, 1, 0.76, 0.59, 0.44, 0.29, 0.17, 0.15, 0.09, 0.04, 0.02],
-  reed: [0, 1, 0.18, 0.53, 0.14, 0.22, 0.22, 0.09, 0.06, 0.035],
+  brass: [0, 1, 0.68, 0.49, 0.38, 0.29, 0.21, 0.15, 0.12, 0.096, 0.075, -0.068, -0.085, -0.075, -0.05, -0.03, 0, 0.032, 0.026, 0.02],
+  reed: [0, 1, 0.18, 0.53, 0.14, 0.22, 0.22, 0.12, 0.06, 0.095, 0.02, -0.09, -0.026, -0.058, 0, 0.052, 0.018, 0.036, 0, -0.022],
   finger: [0, 1, 0.39, 0.22, 0.045, 0.11, 0.06, 0.015],
   growl: [0, 1, 0.55, 0.61, 0.37, 0.21, 0.14, 0.17, 0.12, 0.08, 0.04],
 };
@@ -25,6 +25,10 @@ export const musicTuning = {
   pickup: 0.07,
   maxVoices: 96,
   padDuck: 0.38,
+  menuCut: 2400,
+  menuLevel: 0.58,
+  doubleLevel: 0.32,
+  doubleCents: 5,
 };
 
 const midiHz = (m: number) => 440 * 2 ** ((m - 69) / 12);
@@ -114,7 +118,7 @@ export class MusicSynth {
     osc.setPeriodicWave(wave);
   }
 
-  note(dest: AudioNode, patch: Patch, midi: number, t: number, dur: number, vol: number): void {
+  note(dest: AudioNode, patch: Patch, midi: number, t: number, dur: number, vol: number, solo = false): void {
     const pad = patch === 'wide';
     const bass = patch === 'finger' || patch === 'growl';
     const tine = patch === 'tine';
@@ -127,7 +131,7 @@ export class MusicSynth {
       env = ctx.createGain();
     const hz = midiHz(midi);
     const attack = Math.min(dur / 4, pad ? 0.105 : patch === 'flute' ? 0.032 : struck || bass ? 0.003 : 0.014);
-    const peak = vol * (pad ? 0.56 : 1);
+    const peak = vol * (pad ? 0.48 : solo ? 0.92 : 1);
     this.carrier(osc, patch);
     osc.frequency.value = hz;
     env.gain.setValueAtTime(0, t);
@@ -138,15 +142,35 @@ export class MusicSynth {
     );
     env.gain.exponentialRampToValueAtTime(peak * (tine ? 0.24 : struck ? 0.095 : bass ? 0.36 : 0.61), t + dur);
     env.gain.exponentialRampToValueAtTime(0.00001, end);
+    // A quiet, late second player, through the same envelope and filter.
+    // Keep the centre strong on mono speakers. Pads and bass already have
+    // their own articulation, and the FM bells need no doubling.
+    if (solo && !pad && !bass && patch !== 'bell' && patch !== 'mallet') {
+      const double = ctx.createOscillator(), trim = ctx.createGain(), side = ctx.createStereoPanner();
+      this.carrier(double, patch);
+      double.frequency.value = hz;
+      double.detune.setValueAtTime(-9, t);
+      double.detune.linearRampToValueAtTime(musicTuning.doubleCents, t + Math.min(0.06, dur * 0.45));
+      trim.gain.value = musicTuning.doubleLevel;
+      side.pan.value = 0.94;
+      double.connect(trim).connect(side).connect(env);
+      double.start(t + Math.min(0.009, dur * 0.1));
+      double.stop(end);
+      voice.nodes.push(double, trim, side);
+    }
+    if (solo && (patch === 'brass' || patch === 'reed' || patch === 'flute')) {
+      const flute = patch === 'flute';
+      this.noiseHit(dest, t, Math.min(dur, flute ? 0.15 : 0.076), peak * (flute ? 0.42 : 0.34), flute ? 5200 : 3900);
+    }
     osc.connect(env);
     voice.nodes.push(osc, env);
     if (bass || patch === 'pluck' || patch === 'brass' || patch === 'reed') {
       const filter = ctx.createBiquadFilter();
       filter.type = 'lowpass';
       filter.Q.value = bass ? 2.2 : 1.4;
-      filter.frequency.setValueAtTime(Math.min(10500, hz * (bass ? 15 : 8)), t);
+      filter.frequency.setValueAtTime(Math.min(10500, hz * (bass ? 15 : 16)), t);
       filter.frequency.exponentialRampToValueAtTime(
-        Math.max(200, hz * (patch === 'brass' ? 3.4 : 1.65)),
+        Math.max(200, hz * (bass ? 1.65 : patch === 'brass' ? 4.5 : 3.25)),
         t + dur * 0.86,
       );
       env.connect(filter).connect(dest);
@@ -222,7 +246,8 @@ export class MusicSynth {
     filter.type = highpass ? 'highpass' : 'bandpass';
     filter.frequency.value = hz;
     const env = this.ctx.createGain();
-    env.gain.setValueAtTime(vol, t);
+    env.gain.setValueAtTime(0, t);
+    env.gain.linearRampToValueAtTime(vol, t + Math.min(0.0015, dur / 4));
     env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     src.connect(filter).connect(env).connect(dest);
     src.start(t, (t * 0.137) % 0.5);

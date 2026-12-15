@@ -105,6 +105,7 @@ export function bandNotes(id: InstrumentId, step: number, bar: number, section: 
 export class InstrumentLayers {
   private readonly slots;
   private mask = 0;
+  private audible = false;
   private readonly tmp: BandNote[] = [];
   constructor(ctx: BaseAudioContext, out: AudioNode, nodes: AudioNode[]) {
     this.slots = INSTRUMENT_IDS.map((id) => {
@@ -123,15 +124,19 @@ export class InstrumentLayers {
     });
   }
   /** At a downbeat: which instruments are in the band. */
-  commit(mask: number, t: number): void {
+  commit(mask: number, t: number, mul = 1): void {
     this.mask = mask;
-    this.slots.forEach((s, i) => s.gain.gain.setTargetAtTime(mask & (1 << i) ? s.def.gain * instrumentTuning.gain : 0, t, 0.05));
+    this.audible = !!mask && mul > 0;
+    for (let i = 0; i < this.slots.length; i++) {
+      const s = this.slots[i];
+      s.gain.gain.setTargetAtTime(mask & (1 << i) ? s.def.gain * instrumentTuning.gain * mul : 0, t, 0.05);
+    }
   }
   get active(): number {
     return this.mask;
   }
   play(synth: MusicSynth, style: Style, chord: number, transpose: number, step: number, section: Section, t: number, d: number): void {
-    if (!this.mask) return;
+    if (!this.audible) return;
     const s = step % 16;
     const bar = Math.floor(step / 16);
     for (let i = 0; i < this.slots.length; i++) {
