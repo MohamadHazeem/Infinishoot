@@ -1,4 +1,5 @@
 import { fixture, type FixtureTimers } from './fixture';
+import { feverLink } from '../game/systems/fever';
 import { openRankedSeason } from '../ui/rankedSeasons';
 import { stations, stationIndex } from '../data/asymRoles';
 import { heightLink } from '../world/heightPlay';
@@ -617,6 +618,7 @@ function animLinks(game: Game, q: URLSearchParams, timers: FixtureTimers): void 
       game.enemies.spawn(def, p.x + Math.cos(a) * r, p.z + Math.sin(a) * r, { instant: true });
     }
   }
+  if (q.has('fever')) feverLink(game); // FEVER BREAK right away (lane v3r6-fever, src/game/systems/fever.ts)
   if (q.get('hold')) {
     // hold=180 (swarmers) or hold=150,20:spinner: top each type back up to its count.
     const want = (q.get('hold') ?? '').split(',').filter(Boolean).map((x) => {

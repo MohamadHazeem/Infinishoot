@@ -61,6 +61,7 @@ import { boardId, fetchTop, leaderboardEnabled } from '../../net/leaderboard';
 import { tickOnlineStop } from '../netFeel';
 import { closePingWheel, pingInput, pingKind } from '../teamPlay';
 import { updateGraphics } from './graphics';
+import { feverLook, feverPost } from './fever';
 import { bossCamera } from './bossLane';
 import { declutterTeamTags, eightpFrame, eightpPingOk } from './eightp';
 import { spectateFrame, spectating } from './spectate';
@@ -397,6 +398,7 @@ export function render(this: Game, alpha: number, frameDt: number): void {
   const boss = client ? this.netBoss : this.boss && this.boss.active ? { name: this.boss.def.name, hp01: Math.max(0, this.boss.hp / this.boss.maxHp) } : null;
   this.updateMusic(frameDt, boss);
   this.updateSky(frameDt);
+  feverLook(this, frameDt); // FEVER BREAK: gold grade and sky over the time of day (systems/fever.ts)
   lap('ren.music+sky');
   if (onTitle) titleLook(this, frameDt);
   else this.updateLook(frameDt);
@@ -409,6 +411,7 @@ export function render(this: Game, alpha: number, frameDt: number): void {
   renderWeather2(this);
   lap('ren.worldfx');
   updateGraphics(this, frameDt); // graphics lane: destruction, anime look, water, fog, framing, customisation
+  feverPost(this); // FEVER BREAK edge speed lines (systems/fever.ts)
   renderReadability.call(this);
   if (frameBoss) {
     const f = client ? netA : a, r = subject.radius, camera = this.cam.camera;

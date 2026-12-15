@@ -154,6 +154,13 @@ export class Music {
     this.bossPhase = Number.isFinite(phase) ? Math.max(1, Math.min(3, Math.floor(phase))) : 1;
   }
 
+  /**
+   * FEVER BREAK (lane v3r6-fever, src/game/systems/fever.ts): while on, any in-run song gets
+   * double-time kicks, sixteenth hats and a brass chorus doubling its lead in thirds (playFever).
+   */
+  setFever(on: boolean): void { this.fever = on; }
+  private fever = false;
+
   /** The local hero's style rank (0 = D .. 5 = SS); the style layer follows on the next bar. */
   setStyleRank(rank: number): void {
     this.styleRank = Number.isFinite(rank) ? Math.max(0, Math.min(5, Math.floor(rank))) : 0;
@@ -502,6 +509,7 @@ export class Music {
       }
     }
     if (p.rank >= styleLayerTuning.shakerAt) this.playStyle(p, t, d, s, bar, chord, leadDeg, b);
+    if (this.fever && !this.jukebox && !TRACK_BY_ID[p.id].bars && p.id !== 'title' && p.id !== 'titleRemix') this.playFever(p, st, t, d, s, chord, leadDeg);
     if (p.duel) this.playDuel(p, st, t, d, s, chord, leadDeg);
     // Comeback: a heartbeat under the tense song.
     else if (p.tense && (s === 0 || s === 3)) synth.kick(L.duel, t);
@@ -536,6 +544,20 @@ export class Music {
       synth.note(L, 'bell', degreeMidi(st, chord + TONES[(s / 2) % 4], p.transpose) + 36, t, d * 0.9, Math.min(0.7, 0.25 + a * 0.3));
       this.accent *= duelTuning.accentDecay;
     }
+  }
+
+  /** FEVER BREAK for one step: double-time drums and a brass chorus on layers that are always up. */
+  private playFever(p: Playing, st: Style, t: number, d: number, s: number, chord: number, leadDeg: number | null): void {
+    const synth = this.synth!;
+    const L = p.layers;
+    const oct = st.root + p.transpose > 52 ? 12 : 24; // the lead's octave: brass doubles it with a third under
+    if (s % 4 === 2) synth.drum(L.drums, 'kick', t, 0.62, 1.08);
+    if (s % 2 === 1) synth.drum(L.hat, 'hat', t + 0.004, 0.34, 1.12);
+    if (s === 4 || s === 12) synth.drum(L.drums, 'snare', t + 0.006, 0.42, 1.18);
+    if (leadDeg !== null) {
+      synth.note(L.lead, 'brass', degreeMidi(st, leadDeg, p.transpose) + oct, t + 0.01, d * 1.6, 0.36);
+      synth.note(L.lead, 'brass', degreeMidi(st, leadDeg - 2, p.transpose) + oct, t + 0.016, d * 1.5, 0.26);
+    } else if (s % 4 === 0) synth.note(L.lead, 'brass', degreeMidi(st, chord + TONES[(s / 4) % 4], p.transpose) + oct + 12, t + 0.01, d * 1.4, 0.24);
   }
 
   /** The style-rank layer for one step (see styleLayerTuning). */
