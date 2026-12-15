@@ -47,6 +47,8 @@ export const retroGlobals = {
   uCloudMap: { value: null as THREE.Texture | null },
   uCloud: { value: new THREE.Vector4(0, 0, 0.012, 0) },
   uCloudCut: { value: new THREE.Vector3(0.5, 0.25, 30) },
+  /** Shared beat pulse for scenery that moves with the music: x = pulse 0..1, y = strength (src/render/beatPulse.ts). */
+  uBeat: { value: new THREE.Vector2() },
   ...lightUniforms,
   ...clusterUniforms,
   ...shadowUniforms,

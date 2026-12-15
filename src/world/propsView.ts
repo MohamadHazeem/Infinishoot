@@ -7,10 +7,11 @@ import { createRetroMaterial } from '../render/retroMaterial';
 import { Model, Palette, PI } from './propsModel';
 import { themes, sides } from './propsKits';
 import { renderQuality } from '../render/quality';
-import { forgeSettings, furnaceVault, vault } from './propsLandmarks';
+import { forgeSettings, furnaceVault, landmark, vault } from './propsLandmarks';
 import { dressingOf } from './worldRender';
 import { mergeStatic } from '../render/mergeStatic';
 import { plaza } from './propsPlaza';
+import { beatPulse } from '../render/beatPulse';
 
 export function crateGeometry() {
   const m = new Model();
@@ -120,6 +121,54 @@ interface Dressing {
 const dressed = new WeakMap<Arena, Dressing>();
 const styled = new WeakSet<Game>();
 
+/** The mill and the bed beside it share a draw. Mark only the rotor in
+ * the body's otherwise unused wind stream when the plaza is assembled.
+ * propsPlaza puts the landmark first, and propsLandmarks ends its body
+ * with four sails (spar, cloth, stripe), a drum and a finial. */
+export function rigMill(plants: THREE.Group[], body: THREE.ShaderMaterial): number {
+  const cluster = plants.find((o) => o.position.x > 0 && o.position.z < 0);
+  const mesh = cluster?.children.find((o) => o instanceof THREE.Mesh && o.material === body) as THREE.Mesh | undefined;
+  const mill = cluster?.children[0];
+  if (!mesh || !mill || mill.type !== 'Group') return 0;
+  const template = landmark('meadow').geometry();
+  const rotor = new Model();
+  for (let i = 0; i < 4; i++) {
+    rotor.part('bar', '#fff', 0, 0, 0, 1, 1, 1);
+    rotor.part('box', '#fff', 0, 0, 0, 1, 1, 1);
+    rotor.part('bar', '#fff', 0, 0, 0, 1, 1, 1);
+  }
+  rotor.part('drum', '#fff', 0, 0, 0, 1, 1, 1);
+  rotor.part('leaf', '#fff', 0, 0, 0, 1, 1, 1);
+  const end = template.attributes.position.count;
+  const start = end - rotor.geometry().attributes.position.count;
+  const { position, wind } = mesh.geometry.attributes;
+  if (!wind || start < 0 || end > position.count) return 0;
+  const p = new THREE.Vector3();
+  const q = new THREE.Vector3();
+  for (let i = start; i < end; i++) {
+    p.fromBufferAttribute(template.attributes.position, i);
+    if (p.z < 1.08 || p.applyMatrix4(mill.matrix).distanceToSquared(q.fromBufferAttribute(position, i)) > 1e-6) return 0;
+  }
+  for (let i = start; i < end; i++) wind.setX(i, 1);
+  if (!body.uniforms.uMillHub) {
+    body.uniforms.uMillHub = { value: new THREE.Vector3(0, 2.91, 1.15).applyMatrix4(mill.matrix) };
+    body.uniforms.uMillAxis = { value: new THREE.Vector3(0, 0, 1).transformDirection(mill.matrix) };
+    // Small-angle rotation with a second-order radial correction.
+    body.vertexShader = body.vertexShader
+      .replace('void main() {', 'uniform vec2 uBeat; uniform vec3 uMillHub, uMillAxis;\nvoid main() {')
+      .replace('vec4 wp = m * vec4(position, 1.0);', `
+        vec3 millPos = position;
+        if (wind > .5) {
+          float a = uBeat.x * uBeat.y * 2.4;
+          vec3 tangent = cross(uMillAxis, position - uMillHub);
+          millPos += a * (tangent + .5 * a * cross(uMillAxis, tangent));
+        }
+        vec4 wp = m * vec4(millPos, 1.0);`);
+    body.needsUpdate = true;
+  }
+  return end - start;
+}
+
 function prepare(g: Game, id: string, sites: readonly number[]): Dressing {
   const a = g.arena;
   const palette = new Palette(themes[id][3]);
@@ -175,7 +224,9 @@ function prepare(g: Game, id: string, sites: readonly number[]): Dressing {
     mergeStatic(frames);
     a.group.add(frames);
   }
-  return { square: plaza(a, id, palette, sites), palette, hasSites: sites.length > 0 };
+  const square = plaza(a, id, palette, sites);
+  if (id === 'meadow') rigMill(square.plants, palette.body);
+  return { square, palette, hasSites: sites.length > 0 };
 }
 
 /** The sealed chamber follows the terrain glyphs in IslandField's named batch.
@@ -222,6 +273,7 @@ export function dressProps(g: Game) {
       });
     }
     state.square = plaza(a, id, state.palette, wire.xy);
+    if (id === 'meadow') rigMill(state.square.plants, state.palette.body);
     state.hasSites = true;
   }
   state.square.inlays.visible = !dressingOf(g);
@@ -275,6 +327,8 @@ export function dressProps(g: Game) {
     state.furnace.lid.visible = state.furnace.floor.visible = false;
   }
   if (state.door) state.door.visible = room?.phase === 'sealed';
+  // Plaza plants stretch up a touch on the music beat (src/render/beatPulse.ts, at most 6%).
+  const groove = 1 + beatPulse.kick;
   for (const cluster of state.square.plants) {
     let k = 1;
     for (const h of g.heroes) {
@@ -283,6 +337,6 @@ export function dressProps(g: Game) {
         dz = h.player.z - cluster.position.z + 0.64;
       k = Math.min(k, Math.max(0.04, (dx * dx + dz * dz - 3) / 9));
     }
-    cluster.scale.y = k;
+    cluster.scale.y = k * groove;
   }
 }
