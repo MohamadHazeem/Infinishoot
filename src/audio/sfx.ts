@@ -1,5 +1,5 @@
 /** Recorded layers with immediate synthesized attacks and offline fallback. */
-import { eq, masterChain, mixTuning, RoomSend } from './master';
+import { diveTuning, eq, masterChain, mixTuning, RoomSend } from './master';
 import { synthMasterGain } from './loudness';
 import { playBanter } from './teammateVoice';
 import { FEATURE_CUES } from './featureSamples';
@@ -8,9 +8,10 @@ import { listenerState, spatialRoute, spatialTuning, updateListener } from './sp
 import type { Rarity } from '../data/rarity';
 import { samples } from './samples';
 import { announcer } from './announcer';
-import { cuePriority, cueSamples, distanceCutoff, impactGain, soundTuning, swarmGap, weaponSamples } from './mix';
+import { cuePriority, cueSamples, distanceCutoff, groundAudio, hushGain, impactGain, soundTuning, swarmGap, threatHush, weaponSamples } from './mix';
 import { playEvoLayer } from './evoLayers';
-import { blast, contact, report } from './foley';
+import { bigDeath, blast, casing, contact, heavyHit, report, step, STEP_SAMPLES, surfaceFor, weightTuning, type Surface } from './foley';
+import { chordHz, chordRun, clearRatio, GemHarp, HARP_GLISS, HARP_MERGED, harmonyTuning, harpChime, harpGliss, harpMidi, harpNote, liveHarmony, midiHz, playSweet, tonalTrim, tuneRatio, type SweetKind, under } from './harmony';
 import type { EnemyDef, Material } from '../data/enemies';
 import { callPitch, deathVoice, enemyFamily, playCall, type Family } from './families';
 import { playThreat, threatTuning, type ThreatId } from './threats';
@@ -82,6 +83,32 @@ class Sfx {
   private posGain = 1;
   /** Input node for the sound being built (set by `begin`). */
   private route!: AudioNode;
+  // Slow-motion dive: the muffler sweeps, and a second path through a growing delay drops the pitch.
+  /** The pitch-sag path; null where the context can't make a delay (test fakes): the dive then only filters. */
+  private diveDry: GainNode | null = null;
+  private diveWet: GainNode | null = null;
+  private diveDelay: DelayNode | null = null;
+  private diveUntil = 0;
+  private diveIdle = 0;
+  private diveClear = 0;
+  private diveDepth = 0;
+  /** Combat in tune (src/audio/harmony.ts). */
+  private readonly harp = new GemHarp();
+  private threatUntil = 0;
+  private critN = 0;
+  private lastSweetCrit = -Infinity;
+  private readonly kills = new Float64Array(8).fill(-Infinity);
+  private killHead = 0;
+  private lastMulti = -Infinity;
+  /** Accents: when the last full-weight hit and blast landed, and the level of the follow-up being built. */
+  private lastAccent = -Infinity;
+  private lastAccentW = 0;
+  private lastBlast = -Infinity;
+  private follow = 1;
+  /** Foley: the room the reverb was set for, the surface last walked on and which foot is next. */
+  private roomId: string | undefined;
+  private surface: Surface = 'grass';
+  private foot = 0;
   // Combo hum: two detuned saws through a low-pass, faded with the combo.
   private hum: { gain: GainNode; filter: BiquadFilterNode; a: OscillatorNode; b: OscillatorNode } | null = null;
 
@@ -115,7 +142,18 @@ class Sfx {
     this.healthFilter = ctx.createBiquadFilter();
     this.healthFilter.type = 'lowpass';
     this.healthFilter.frequency.value = 20000;
-    this.muffler.connect(this.healthFilter).connect(this.master);
+    // The dive's pitch drop is a delay that grows while it lasts (src/audio/master.ts diveTuning). At rest the
+    // delayed path is silent and the dry one is the old straight wire.
+    if (typeof ctx.createDelay === 'function') {
+      this.diveDry = ctx.createGain();
+      this.diveWet = ctx.createGain();
+      this.diveWet.gain.value = 0;
+      this.diveDelay = ctx.createDelay(diveTuning.maxDelay + 0.05);
+      this.diveDelay.delayTime.value = 0;
+      this.muffler.connect(this.diveDry).connect(this.healthFilter);
+      this.muffler.connect(this.diveDelay).connect(this.diveWet).connect(this.healthFilter);
+    } else this.muffler.connect(this.healthFilter);
+    this.healthFilter.connect(this.master);
     this.buses = { sfx: ctx.createGain(), music: ctx.createGain(), ui: ctx.createGain(), threat: ctx.createGain(), voice: ctx.createGain() };
     this.duckGain = ctx.createGain();
     this.buses.sfx.connect(this.duckGain).connect(this.muffler);
@@ -159,7 +197,8 @@ class Sfx {
   }
 
   /** A parallel send: the dry signal is preserved, including in dry desert rooms. */
-  setReverb(impulse: AudioBuffer, wet: number): void {
+  setReverb(impulse: AudioBuffer, wet: number, room?: string): void {
+    this.roomId = room;
     if (!this.ctx) return;
     this.room ??= new RoomSend(this.ctx, this.buses.sfx, this.musicKey!, this.duckGain);
     this.room.change(impulse, wet);
@@ -190,6 +229,8 @@ class Sfx {
 
   /** Returns a ready context, or null if muted / locked / rate-limited. */
   private begin(name: string, minGap: number, bus: Bus = 'sfx', samplePitch = 1): AudioContext | null {
+    const follow = this.follow;
+    this.follow = 1;
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running' || audioSettings.muted) return null;
     const now = ctx.currentTime;
@@ -197,6 +238,12 @@ class Sfx {
     if (name === 'die' || name === 'hit' || name === 'hitMetal') minGap = Math.max(minGap, swarmGap(this.crowd));
     if (now - (this.lastPlay.get(name) ?? -Infinity) < minGap) return null;
     this.lastPlay.set(name, now);
+    // Tonal layers step back while a telegraph sounds.
+    const wall = performance.now() / 1000;
+    if (bus === 'threat') {
+      this.threatUntil = now + harmonyTuning.threatHold;
+      threatHush.until = wall + threatHush.hold;
+    }
     const dip = name === 'bwind' ? 0.4 : name === 'bossPhase' ? 0.5 : name === 'bomb' ? 0.35 : 0;
     if (dip) this.silenceBeds(dip);
     const line = ({ boss: 'boss', elite: 'elite', evolve: 'evolution', legendaryPick: 'legendary', lvl: 'level_up' } as Record<string, string>)[name];
@@ -239,7 +286,7 @@ class Sfx {
         node = filter;
       }
     }
-    const trim = impactGain(name, samples.budget.count);
+    const trim = impactGain(name, samples.budget.dense) * hushGain(name, wall) * follow;
     const sample = name.startsWith('w:') ? weaponSamples[name.slice(2)] : cueSamples[name];
     const layered = sample ? samples.play(sample, { bus: bus === 'ui' ? 'ui' : 'sfx', pan: this.pan,
       gain: soundTuning.sampleGain * trim, distance: posGain, x: this.sourceX, z: this.sourceZ, pitch: samplePitch, priority, cooldown: minGap, limit: priority === 0 ? 2 : 3 }) : null;
@@ -260,7 +307,34 @@ class Sfx {
   }
 
   /** The listener follows only this machine's hero, including on clients. */
-  listener(x: number, z: number, fx: number, fz: number): void { updateListener(this.ctx, x, z, fx, fz); }
+  listener(x: number, z: number, fx: number, fz: number): void {
+    updateListener(this.ctx, x, z, fx, fz);
+    // Once per frame: a gem run that just ended resolves on the bar's chord.
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || !this.harp.settle(ctx.currentTime)) return;
+    const vol = harmonyTuning.chimeVol * this.tonal(ctx.currentTime);
+    if (vol > 0 && this.begin('gemChime', 0.3)) harpChime(this.kit, liveHarmony(), vol);
+  }
+
+  /** Level for a tonal layer right now: lower during telegraphs and in a full voice pool. */
+  private tonal(now: number): number {
+    return harmonyTuning.sweet * tonalTrim(samples.budget.count, now < this.threatUntil);
+  }
+
+  /** A short layer tuned to the bar's chord, under whatever impact it rides on (src/audio/harmony.ts). */
+  sweeten(kind: SweetKind): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const now = ctx.currentTime;
+    const gain = this.tonal(now);
+    if (gain <= 0) return;
+    if (kind === 'crit') {
+      if (now - this.lastSweetCrit > harmonyTuning.critReset) this.critN = 0;
+      if (!this.begin('sweet:crit', 0.09)) return;
+      this.lastSweetCrit = now;
+      playSweet(this.kit, kind, liveHarmony(), this.critN++, gain);
+    } else if (this.begin(SWEET_CUE[kind], kind === 'multi' ? harmonyTuning.multiGap : 0.25)) playSweet(this.kit, kind, liveHarmony(), 0, gain);
+  }
 
   setLowHealth(pressure: number): void {
     const ctx = this.ctx;
@@ -485,11 +559,44 @@ class Sfx {
     const f = enemyFamily(def);
     if (f !== 'boss' && this.ctx.currentTime - this.lastDeath < swarmGap(this.crowd)) return;
     this.at((x - listener.x) / 14, 1 - Math.max(0, dist - 6) * 0.7 / 26, x, z);
-    if (this.begin('die:' + f, 0)) {
+    if (this.begin(DIE_CUE[f], 0)) {
       this.lastDeath = this.ctx.currentTime;
-      deathVoice(this.kit, f, callPitch(def.radius * scale, scale > 1.2));
+      deathVoice(this.kit, f, callPitch(def.radius * scale, scale > 1.2), def.radius * scale);
     }
     this.at(0, 1);
+    // A boss falls in slow motion: the mix dives with it and opens again for the last blast.
+    if (f === 'boss') this.dive(def.boss ? diveTuning.bossHold : diveTuning.miniHold, def.boss ? 1 : 0.7);
+  }
+
+  /** End a dive early: the filter opens over `seconds` from wherever it is, and the pitch crosses back now. */
+  resurface(seconds: number): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime;
+    if (t >= this.diveClear) return;
+    const d = diveTuning;
+    const f = this.muffler.frequency;
+    f.cancelScheduledValues(t);
+    f.setValueAtTime(Math.max(d.floor * 0.5, Math.min(20000, f.value)), t);
+    f.exponentialRampToValueAtTime(20000, t + seconds);
+    const q = this.muffler.Q;
+    anchor(q, t);
+    q.linearRampToValueAtTime(1, t + seconds * 0.6);
+    if (t < this.diveIdle && this.diveDry && this.diveWet && this.diveDelay) {
+      const dry = this.diveDry.gain;
+      const wet = this.diveWet.gain;
+      const delay = this.diveDelay.delayTime;
+      anchor(dry, t);
+      anchor(wet, t);
+      anchor(delay, t);
+      dry.linearRampToValueAtTime(1, t + d.snap);
+      wet.linearRampToValueAtTime(0, t + d.snap);
+      delay.setValueAtTime(0, t + d.snap + 0.01);
+      this.diveIdle = t + d.snap + 0.03;
+    }
+    this.room?.settle(seconds);
+    this.diveUntil = t;
+    this.diveClear = t + seconds;
   }
 
   material(material: Material, pitch: number, level: number): void {
@@ -526,16 +633,93 @@ class Sfx {
     this.play('menu:' + cue, cue === 'tick' ? 0.03 : cue === 'move' || cue === 'hover' ? 0.035 : 0.07, 'ui', (k) => playUi(k, cue, value));
   }
 
-  /** Hit-stop: close the low-pass on effects and music, then open it again. */
+  /** Hit-stop: close the low-pass on effects and music, then open it again. Long ones dive. */
   muffle(seconds: number): void {
     const ctx = this.ctx;
-    if (!ctx || ctx.state !== 'running') return;
-    const f = this.muffler.frequency;
+    if (!ctx || ctx.state !== 'running' || !(seconds > 0)) return;
+    const d = diveTuning;
+    if (seconds >= d.from) {
+      this.dive(seconds, 1);
+      return;
+    }
     const t = ctx.currentTime;
+    if (t < this.diveClear) return; // A dive owns the filter until it has opened again.
+    const f = this.muffler.frequency;
     f.cancelScheduledValues(t);
-    f.setValueAtTime(650, t);
-    f.setValueAtTime(650, t + seconds);
+    f.setValueAtTime(Math.max(d.dip, Math.min(20000, f.value)), t);
+    f.exponentialRampToValueAtTime(d.dip, t + d.dipIn);
+    f.setValueAtTime(d.dip, t + seconds);
     f.exponentialRampToValueAtTime(20000, t + seconds + 0.25);
+  }
+
+  /**
+   * Slow-motion dive (bullet time, long hit-stops, boss kills): effects and music sweep down
+   * through a resonant low-pass, sag in pitch and swell into the room for `hold` seconds, then
+   * open again. Telegraphs and menus stay outside it. `depth` 0..1 scales how far it goes;
+   * a longer dive extends a running one.
+   */
+  dive(hold: number, depth = 1): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || !(hold > 0) || !(depth > 0)) return;
+    const d = diveTuning;
+    const t = ctx.currentTime;
+    const end = t + d.sweep + Math.min(d.maxHold, hold);
+    if (end <= this.diveUntil) return;
+    const running = t < this.diveUntil;
+    const fresh = t >= this.diveIdle;
+    depth = Math.min(1, running ? Math.max(depth, this.diveDepth) : depth);
+    this.diveDepth = depth;
+    this.diveUntil = end;
+    this.diveClear = end + d.restore;
+    const floor = d.top * Math.pow(d.floor / d.top, depth);
+    const peak = 1 + (d.q - 1) * depth;
+    const f = this.muffler.frequency;
+    f.cancelScheduledValues(t);
+    f.setValueAtTime(Math.max(floor, Math.min(f.value, d.top)), t);
+    f.exponentialRampToValueAtTime(floor, t + d.sweep);
+    f.setValueAtTime(floor, end);
+    f.exponentialRampToValueAtTime(20000, end + d.restore);
+    const q = this.muffler.Q;
+    anchor(q, t);
+    q.linearRampToValueAtTime(peak, t + d.sweep);
+    q.setValueAtTime(peak, end);
+    q.linearRampToValueAtTime(1, end + d.restore * 0.6);
+    // Pitch: play through a delay that keeps growing (a tape slowing down), then cross back to the
+    // straight path and rewind the idle delay. A dive that starts while the last one is still
+    // crossing back only sweeps the filter.
+    if (d.drop > 0 && (fresh || running) && this.diveDry && this.diveWet && this.diveDelay) {
+      const delay = this.diveDelay.delayTime;
+      const dry = this.diveDry.gain;
+      const wet = this.diveWet.gain;
+      let from = 0;
+      if (fresh) {
+        delay.cancelScheduledValues(t);
+        delay.setValueAtTime(0, t);
+        dry.cancelScheduledValues(t);
+        dry.setValueAtTime(1, t);
+        wet.cancelScheduledValues(t);
+        wet.setValueAtTime(0, t);
+      } else {
+        from = delay.value;
+        anchor(delay, t);
+        anchor(dry, t);
+        anchor(wet, t);
+      }
+      dry.linearRampToValueAtTime(0, t + 0.02);
+      wet.linearRampToValueAtTime(1, t + 0.02);
+      delay.linearRampToValueAtTime(Math.min(d.maxDelay, from + d.drop * depth * (end - t)), end);
+      dry.setValueAtTime(0, end);
+      dry.linearRampToValueAtTime(1, end + d.snap);
+      wet.setValueAtTime(1, end);
+      wet.linearRampToValueAtTime(0, end + d.snap);
+      delay.setValueAtTime(0, end + d.snap + 0.01);
+      this.diveIdle = end + d.snap + 0.03;
+    }
+    this.room?.swell(d.swell * depth, end - t, d.restore);
+    if (!running && depth >= 0.6 && this.begin('dive', 0.4)) {
+      this.tone(ctx, 'sine', 84, 33, 0.44, d.thump * depth);
+      this.noise(ctx, 0.3, d.thump * 0.5 * depth, 240, 60, 0.8, 0, 0.02);
+    }
   }
 
   /** Combo hum: 0 = silent, 1 = a loud, bright buzz. Call every frame. */
@@ -574,11 +758,36 @@ class Sfx {
 
   /** Low thump layered under big hits; `weight` 1..3 deepens and lengthens it. */
   impact(weight = 1): void {
+    const accent = this.accent(weight);
     const ctx = this.begin('impact', 0.05);
     if (!ctx) return;
-    const w = Math.max(1, Math.min(3, weight));
-    this.tone(ctx, 'sine', 120 / Math.sqrt(w), 32, 0.12 + 0.06 * w, 0.18 + 0.08 * w);
-    this.noise(ctx, 0.08 + 0.03 * w, 0.18 * w, 300, 80, 0.8);
+    heavyHit(this.kit, weight, this.posGain, accent);
+    // A close accent clears a 60 ms pocket in the score for its body; the biggest push it back further.
+    if (accent && this.posGain > 0.7) this.keyMusic(weight >= weightTuning.subFrom ? 0.11 : 0.06, weight >= weightTuning.subFrom ? 0.74 : 0.84);
+  }
+
+  /** Is this hard hit the accent, or a follow-up to one that just landed? Sets the follow-up's level for `begin`. */
+  private accent(weight: number): boolean {
+    const now = this.ctx?.currentTime ?? 0;
+    const w = weightTuning;
+    if (now - this.lastAccent >= w.accentGap || weight > this.lastAccentW + 0.75) {
+      this.lastAccent = now;
+      this.lastAccentW = weight;
+      return true;
+    }
+    this.follow = w.follow;
+    return false;
+  }
+
+  /** The same for blasts next to the listener; distant ones are already tails. */
+  private blastAccent(): boolean {
+    const now = this.ctx?.currentTime ?? 0;
+    if (this.posGain < 0.55 || now - this.lastBlast >= weightTuning.blastGap) {
+      if (this.posGain >= 0.55) this.lastBlast = now;
+      return true;
+    }
+    this.follow = weightTuning.follow;
+    return false;
   }
 
   /** Rising whine while a charger lines up its charge. */
@@ -588,7 +797,7 @@ class Sfx {
     this.tone(ctx, 'sawtooth', 180, 900, 0.5, 0.07);
     // Keep the immediate growl. Let its upper partial crest after the
     // impact transient instead of fading away below the gun's attack.
-    this.swell(ctx, 'triangle', 760, 2350, 0.46, 0.078, 0.075);
+    this.swell(ctx, 'triangle', 760, 2350, 0.46, 0.093, 0.075);
   }
 
   /** Fuse tick; `pitch` climbs as the fuse burns down. */
@@ -601,9 +810,13 @@ class Sfx {
   evolve(): void {
     const ctx = this.begin('evolve', 0.6);
     if (!ctx) return;
-    [262, 330, 392, 523, 659, 784, 1047].forEach((f, i) => this.tone(ctx, 'square', f, f, 0.1, 0.09, i * 0.055));
-    this.tone(ctx, 'triangle', 1047, 1047, 0.6, 0.12, 0.4);
-    this.tone(ctx, 'triangle', 1319, 1319, 0.6, 0.08, 0.4);
+    // Two octaves up the bar's chord, then its root and third held over the sparkle.
+    const h = liveHarmony();
+    chordRun(this.kit, h, 'square', EVOLVE_RUN, 55, 0.1, 0.09, 0.055);
+    const top = under(chordHz(h, 6, 55));
+    const third = under(chordHz(h, 7, 55));
+    this.tone(ctx, 'triangle', top, top, 0.6, 0.12, 0.4);
+    this.tone(ctx, 'triangle', third, third, 0.6, 0.08, 0.4);
     this.noise(ctx, 0.5, 0.15, 3000, 8000, 2, 0.35);
   }
 
@@ -621,7 +834,11 @@ class Sfx {
 
   /** A short pickup chime at 12 / 25 kills, below the voiced milestones. */
   streakStep(pitch = 1): void {
-    samples.play('round_bell', { gain: 0.55, pan: this.pan, x: this.sourceX, z: this.sourceZ, distance: this.posGain, pitch, priority: 1, cooldown: 0.12, limit: 1 });
+    // The bell rings on C7, inside the telegraphs' band: lift it onto the bar's chord above the band,
+    // one chord tone higher for the second tier.
+    const tuned = clearRatio(liveHarmony(), 96, pitch > 1 ? 1 : 0);
+    samples.play('round_bell', { gain: 0.55, pan: this.pan, x: this.sourceX, z: this.sourceZ, distance: this.posGain, pitch: tuned, priority: 1, cooldown: 0.12, limit: 1 });
+    this.sweeten(pitch > 1 ? 'streak2' : 'streak');
     if (pitch > 1) announcer.say('combo');
   }
 
@@ -629,7 +846,7 @@ class Sfx {
   comboUp(): void {
     const ctx = this.begin('combo', 0.3);
     if (!ctx) return;
-    [784, 988, 1175, 1568].forEach((f, i) => this.tone(ctx, 'square', f, f, 0.07, 0.08, i * 0.045));
+    chordRun(this.kit, liveHarmony(), 'square', COMBO_RUN, 67, 0.07, 0.08, 0.045);
   }
 
   /** Low-life heartbeat (local player only). */
@@ -647,7 +864,7 @@ class Sfx {
   jingle(): void {
     const ctx = this.begin('jingle', 0.4);
     if (!ctx) return;
-    [659, 784, 1047, 784, 1319].forEach((f, i) => this.tone(ctx, 'triangle', f, f, 0.1, 0.1, i * 0.07));
+    chordRun(this.kit, liveHarmony(), 'triangle', JINGLE_RUN, 60, 0.1, 0.1, 0.07);
   }
 
   /** Something bad starts (curse, event). */
@@ -663,7 +880,15 @@ class Sfx {
     const ctx = this.begin('shoot', 0.03);
     if (!ctx) return;
     const p = 1 + (Math.random() - 0.5) * 0.12;
-    report(this.kit, 'shoot', p);
+    report(this.kit, 'shoot', p, this.posGain);
+    this.shell(p, false);
+  }
+
+  /** A spent casing from the hero's own gun, on the surface underfoot. Sparse by design. */
+  private shell(p: number, heavy: boolean): void {
+    const w = weightTuning;
+    if (w.casing <= 0 || this.posGain < 0.9 || samples.budget.count > w.casingBusy) return;
+    if (this.begin('casing', w.casingGap)) casing(this.kit, this.surface, p, heavy);
   }
 
   /** `pitch` rises with the combo so long chains sound increasingly frantic. */
@@ -682,10 +907,26 @@ class Sfx {
   }
 
   enemyDie(pitch = 1): void {
+    this.killed();
     const ctx = this.begin('die', 0.03, 'sfx', Math.min(1.5, pitch));
     if (!ctx) return;
     this.tone(ctx, 'sine', 222 * pitch, 79, 0.145, 0.191);
     this.noise(ctx, 0.19, 0.34, 1180, 194, 0.83);
+  }
+
+  /** Every kill in earshot: a burst of them strums the bar's chord, on the next sixteenth when one is close. */
+  private killed(): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = harmonyTuning;
+    const now = ctx.currentTime;
+    const n = Math.max(2, Math.min(this.kills.length, t.multiKills));
+    this.kills[this.killHead] = now;
+    this.killHead = (this.killHead + 1) % this.kills.length;
+    if (now - this.lastMulti < t.multiGap) return;
+    if (now - this.kills[(this.killHead - n + this.kills.length) % this.kills.length] > t.multiWindow) return;
+    this.lastMulti = now;
+    this.sweeten('multi');
   }
 
   /** An elite's shield shatters: glassy crack plus a falling chime. */
@@ -756,15 +997,16 @@ class Sfx {
   }
 
   explode(): void {
+    const accent = this.blastAccent();
     const ctx = this.begin('explode', 0.05);
     if (!ctx) return;
-    blast(this.kit, false, 0.94 + 0.12 * Math.random());
+    blast(this.kit, false, 0.94 + 0.12 * Math.random(), this.posGain, accent);
   }
 
   bomb(): void {
     const ctx = this.begin('bomb', 0.3);
     if (!ctx) return;
-    blast(this.kit, true, 0.98);
+    blast(this.kit, true, 0.98, this.posGain);
   }
 
   heal(): void {
@@ -891,11 +1133,15 @@ class Sfx {
   weapon(full: string): void {
     const bar = full.indexOf('|');
     const name = bar < 0 ? full : full.slice(0, bar);
+    const accent = name !== 'explode' || this.blastAccent();
     const ctx = this.begin('w:' + name, name === 'shoot' ? 0.03 : 0.06);
     if (!ctx) return;
     if (bar >= 0) playEvoLayer(this.kit, full.slice(bar + 1), 0.8);
     const p = 1 + (Math.random() - 0.5) * 0.1;
-    report(this.kit, name, p);
+    if (name === 'explode') blast(this.kit, false, p, this.posGain, accent);
+    else report(this.kit, name, p, this.posGain);
+    if (name === 'shoot' || name === 'buster') this.shell(p, false);
+    else if (name === 'scatter' || name === 'pellets' || name === 'rail') this.shell(p * 0.92, true);
   }
 
   enemyShoot(): void {
@@ -904,36 +1150,49 @@ class Sfx {
     this.tone(ctx, 'sine', 700, 350, 0.1, 0.07);
   }
 
-  private gemStreak = 0;
-  private lastGem = 0;
-  /** Gem pickup chime that climbs in pitch while you hoover up a trail. */
+  /**
+   * Gem harp: every pickup plays the next rising note of the score's scale, starting on the bar's
+   * chord. Pickups that come too fast merge (the run climbs further instead), a vacuum becomes one
+   * glissando, and a run that ends resolves on a chime (see `listener`). At most four notes ring at once.
+   */
   gem(): void {
-    const ctx = this.begin('gem', 0.025);
-    if (!ctx) return;
-    this.gemStreak = ctx.currentTime - this.lastGem < 0.4 ? Math.min(this.gemStreak + 1, 24) : 0;
-    this.lastGem = ctx.currentTime;
-    const f = 880 * Math.pow(2, this.gemStreak / 24);
-    this.tone(ctx, 'triangle', f, f * 1.5, 0.06, 0.06);
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const verdict = this.harp.pick(ctx.currentTime);
+    if (verdict === HARP_MERGED || audioSettings.muted) return;
+    const trim = this.tonal(ctx.currentTime);
+    if (verdict === HARP_GLISS) {
+      if (this.begin('gemGliss', 0)) harpGliss(this.kit, liveHarmony(), harmonyTuning.glissVol * trim, this.harp.glisses - 1);
+    } else if (this.begin('gem', 0)) harpNote(this.kit, midiHz(harpMidi(liveHarmony(), this.harp.index)), harmonyTuning.harpVol * trim);
   }
 
+  /** The coin's two notes are the bar's fifth and the root above it. */
   coin(): void {
     const ctx = this.begin('coin', 0.05);
     if (!ctx) return;
-    this.tone(ctx, 'square', 988, 988, 0.05, 0.07);
-    this.tone(ctx, 'square', 1319, 1319, 0.12, 0.07, 0.05);
+    const h = liveHarmony();
+    const a = chordHz(h, 2, 67);
+    const b = chordHz(h, 3, 67);
+    this.tone(ctx, 'square', a, a, 0.05, 0.07);
+    this.tone(ctx, 'square', b, b, 0.12, 0.07, 0.05);
   }
 
   chest(): void {
-    const ctx = this.begin('chest', 0.3);
+    const h = liveHarmony();
+    // The recording opens on C and G: move it onto the chord's root or fifth.
+    const ctx = this.begin('chest', 0.3, 'sfx', tuneRatio(0, h, true));
     if (!ctx) return;
-    [523, 659, 784, 1047, 1319].forEach((f, i) => this.tone(ctx, 'triangle', f, f, 0.12, 0.1, i * 0.05));
+    chordRun(this.kit, h, 'triangle', CHEST_RUN, 60, 0.12, 0.1, 0.05);
   }
 
   levelUp(): void {
-    const ctx = this.begin('lvl', 0.2);
+    const h = liveHarmony();
+    // The recorded fanfare sits on F with its second and fifth: tune it to the bar, then run up the chord.
+    const ctx = this.begin('lvl', 0.2, 'sfx', tuneRatio(5, h, true));
     if (!ctx) return;
-    [392, 523, 659, 784].forEach((f, i) => this.tone(ctx, 'square', f, f * 1.01, 0.08, 0.09, i * 0.05));
-    this.tone(ctx, 'triangle', 1047, 1047, 0.3, 0.1, 0.2);
+    chordRun(this.kit, h, 'square', LEVEL_RUN, 60, 0.08, 0.09, 0.05);
+    const top = chordHz(h, 3, 60);
+    this.tone(ctx, 'triangle', top, top, 0.3, 0.1, 0.2);
   }
 
   elite(): void {
@@ -1006,11 +1265,13 @@ class Sfx {
   parry(): void {
     const ctx = this.begin('parry', 0.2);
     if (ctx) { this.tone(ctx, 'triangle', 2300, 900, 0.18, 0.17); this.noise(ctx, 0.1, 0.2, 5000, 1600); }
+    this.sweeten('parry');
   }
 
   perfectDash(): void {
     const ctx = this.begin('perfectDash', 0.3);
     if (ctx) { this.noise(ctx, 0.22, 0.2, 700, 3200); this.tone(ctx, 'sine', 1200, 2400, 0.2, 0.09); }
+    this.sweeten('dash');
   }
 
   jumpPad(): void {
@@ -1050,11 +1311,15 @@ class Sfx {
 
   eliteDie(): void {
     const ctx = this.begin('eliteDie', 0.18);
-    if (ctx) { this.noise(ctx, 0.4, 0.4, 800, 90); this.tone(ctx, 'sine', 150, 35, 0.35, 0.3); }
+    if (ctx) bigDeath(this.kit, this.posGain);
   }
 
   /** The final three boss explosions lead into its finishing blast. */
-  bossFinisher(): void { this.silenceBeds(0.51); }
+  bossFinisher(): void {
+    this.silenceBeds(0.51);
+    // The boss's dive opens through its last explosions and is clear when the big one lands.
+    this.resurface(diveTuning.finisher);
+  }
 
   bossSlam(): void {
     const ctx = this.begin('bossSlam', 0.3);
@@ -1080,10 +1345,16 @@ class Sfx {
     if (ctx) this.tone(ctx, 'sawtooth', 110, 660, 0.6, 0.14);
   }
 
+  /** One footfall on what is really underfoot (grass, stone, metal, wood, sand, snow), feet alternating. */
   footstep(ground: string): void {
-    if (samples.play('step_' + ground, { gain: 0.1, priority: 0, cooldown: 0.22, limit: 2, variation: 0.12 })) return;
-    const ctx = this.begin('step', 0.22);
-    if (ctx) this.noise(ctx, 0.045, 0.045, ground === 'metal' ? 1900 : 650, 300);
+    const surface = surfaceFor(this.roomId, ground, this.roomId ? groundAudio(this.roomId) : undefined);
+    this.surface = surface;
+    const id = STEP_SAMPLES[surface];
+    const foot = (this.foot ^= 1);
+    const recorded = id ? samples.play(id, { gain: weightTuning.stepSample, pan: foot ? 0.1 : -0.1, priority: 0, cooldown: 0.2, limit: 2, variation: 0.12 }) : null;
+    this.at(foot ? 0.1 : -0.1, 1);
+    if (this.begin('step', 0.2)) step(this.kit, surface, foot, recorded ? weightTuning.stepUnder : 1);
+    this.at(0, 1);
   }
 
   whoosh(pan: number): void {
@@ -1099,5 +1370,15 @@ class Sfx {
     [523, 392, 330, 262].forEach((f, i) => this.tone(ctx, 'square', f, f * 0.97, 0.18, 0.15, i * 0.16));
   }
 }
+
+/** Prebuilt names so hot cues never build strings. */
+const SWEET_CUE: Readonly<Record<SweetKind, string>> = { crit: 'sweet:crit', streak: 'sweet:streak', streak2: 'sweet:streak2', multi: 'sweet:multi', parry: 'sweet:parry', dash: 'sweet:dash' };
+const DIE_CUE: Readonly<Record<Family, string>> = { robot: 'die:robot', slime: 'die:slime', frog: 'die:frog', bug: 'die:bug', boss: 'die:boss', ghost: 'die:ghost' };
+/** Chord tones (0 root, 1 third, 2 fifth, 3 the root above, -1 the fifth below) of the tuned fanfares. */
+const EVOLVE_RUN = [0, 1, 2, 3, 4, 5, 6];
+const COMBO_RUN = [0, 1, 2, 3];
+const JINGLE_RUN = [1, 2, 3, 2, 4];
+const CHEST_RUN = [0, 1, 2, 3, 4];
+const LEVEL_RUN = [-1, 0, 1, 2];
 
 export const sfx = new Sfx();

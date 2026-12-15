@@ -174,6 +174,32 @@ export class Music {
     return this.cur?.rank ?? 0;
   }
 
+  /**
+   * Read-only live harmony for tuned effects (v3r6-audio, src/audio/harmony.ts): what the listener
+   * hears now, not what is scheduled ahead. `key` is the MIDI root (bass octave, transposition in),
+   * `scale` its seven semitone offsets, `chord` the bar's chord root as a scale degree, `untilStep`
+   * the seconds to the next 16th. Null with no song, a stinger or a stopped clock. Writes nothing to
+   * the music; the result object is reused, so copy what you keep.
+   */
+  harmony(): { readonly key: number; readonly scale: readonly number[]; readonly chord: number; readonly bpm: number; readonly untilStep: number } | null {
+    const p = this.cur;
+    const ctx = this.synth?.ctx;
+    if (!p || !ctx || ctx.state !== 'running' || TRACK_BY_ID[p.id].bars) return null;
+    const bpm = this.tempo(p);
+    const dur = 60 / bpm / 4;
+    const ahead = Math.max(0, p.nextTime - ctx.currentTime);
+    const steps = Math.ceil(ahead / dur);
+    const st = p.tense && p.tenseStyle ? p.tenseStyle : p.song.style;
+    const h = this.harmonyOut;
+    h.key = degreeMidi(st, 0, p.transpose);
+    h.scale = st.scale;
+    h.chord = chordAt(p.song, p.section, Math.floor(Math.max(0, p.step - steps) / 16));
+    h.bpm = bpm;
+    h.untilStep = ahead - (steps - 1) * dur;
+    return h;
+  }
+  private readonly harmonyOut = { key: 36, scale: [0, 2, 4, 5, 7, 9, 11] as readonly number[], chord: 0, bpm: 120, untilStep: 0 };
+
   beatPhase(): number {
     const now = this.synth?.ctx.currentTime ?? 0;
     if (!this.clockActive(now)) return 0;
