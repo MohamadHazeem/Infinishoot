@@ -2,7 +2,7 @@
 import type { Game } from '../game';
 import type { Enemy } from '../enemies';
 import type { Player } from '../player';
-import { ELITE_MODS, elites2Tuning as T, berserkBonus, pickEliteMod, CHAMPION_DESC, type EliteModId } from '../../data/eliteMods';
+import { ACTIVE_ELITE_MODS, ELITE_MODS, elites2Tuning as T, berserkBonus, pickEliteMod, CHAMPION_DESC, type EliteModId } from '../../data/eliteMods';
 import { ENEMIES } from '../../data/enemies';
 import { markCodex, saveLock } from '../save';
 import { localize, t } from '../../i18n';
@@ -26,7 +26,7 @@ export function discoverElite(e: Enemy): void {
   if (e.mod2) { markCodex(`elite:${e.mod2.id}`); markCodex('elite:champion'); }
 }
 export function makeChampion(g: Game, e: Enemy, forced?: EliteModId): void {
-  if (!e.elite || !e.mod || e.mod2) return;
+  if (!e.elite || !e.mod || e.mod2 || (!forced && g.stage < T.championStage)) return;
   const id = forced && forced !== e.mod.id ? forced : pickEliteMod(g.rng.next(), !!e.def.split || e.def.behavior === 'spawner' || e.def.behavior === 'exploder', e.def.behavior === 'spawner', e.mod.id);
   e.mod2 = ELITE_MODS[id];
   e.hp = e.maxHp = Math.round(e.maxHp * T.championHp * (e.mod2.hpMul ?? 1));
@@ -175,7 +175,7 @@ export function installEliteStyle(): void {
   document.head.append(css);
 }
 export function eliteGuide(): string {
-  return `<div class="bst"><b>${t('elites2.champions')}</b><small>${localize(CHAMPION_DESC)}</small></div>` + Object.values(ELITE_MODS).slice(6).map(m => `<div class="bst" style="--c:${m.color}"><i class="sw" style="background:${m.color}"></i><b>${localize(m.name)}</b><small>${localize(m.desc)}</small></div>`).join('');
+  return `<div class="bst"><b>${t('elites2.champions')}</b><small>${localize(CHAMPION_DESC)}</small></div>` + ACTIVE_ELITE_MODS.map(id => ELITE_MODS[id]).map(m => `<div class="bst" style="--c:${m.color}"><i class="sw" style="background:${m.color}"></i><b>${localize(m.name)}</b><small>${localize(m.desc)}</small></div>`).join('');
 }
 
 /** Fixed-size rewind storage: no arrays allocated while recording a frame. */

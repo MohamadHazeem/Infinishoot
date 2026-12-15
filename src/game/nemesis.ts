@@ -1,7 +1,7 @@
 import { loadJson, NEMESIS_HISTORY_KEY, saveJson } from '../core/storage';
 import { ENEMIES, type EnemyDef } from '../data/enemies';
 import { RELIC_BY_ID, type RelicDef } from '../data/relics';
-import { AdaptiveResistance, damageFamily, resistanceTuning, resists } from './adaptive';
+import { AdaptiveResistance } from './adaptive';
 import { Team } from './bullets';
 import { hazards, telemetryDeath } from './damageLog';
 import type { Enemy } from './enemies';
@@ -104,8 +104,6 @@ interface HuntNet {
   promoted?: Story;
   revision?: number;
   trophy?: boolean;
-  family: number;
-  thresholds: number[];
 }
 const scripted = (d: EnemyDef) =>
   d.boss || d.miniboss || d.titanPart || d.special || d.minMinute < 0 || d.id === 'reaper';
@@ -118,7 +116,7 @@ const allowsHunts = (g: Game) =>
   !saveLock.on;
 
 export class Nemesis {
-  adaptive = new AdaptiveResistance();
+  readonly adaptive = new AdaptiveResistance();
   history = normalizeHistory(null);
   metrics = { appearances: 0, defeated: 0, wins: 0 };
   uid = 0;
@@ -126,7 +124,6 @@ export class Nemesis {
   story?: Story;
   private promoted?: Story;
   private revision = 0;
-  private nextUid = 1;
   private downs: Down[] = [];
   private standBlows = new WeakMap<Hero, Down>();
   private visits = new Map<number, number>();
@@ -165,7 +162,6 @@ export class Nemesis {
         const downs = this.restoredDowns.get(slot);
         if (downs) for (const d of downs) d.uid = e.uid;
       } else if (g.authority) {
-        this.nextUid = Math.max(this.nextUid, e.uid + 1);
         // Scripted foes keep their authored encounters, phase gates and entrances.
         if (
           this.history.stories.length &&
@@ -179,25 +175,6 @@ export class Nemesis {
         }
       }
       return e;
-    };
-    const guard = g.guardMul.bind(g);
-    g.guardMul = (e, o, by) => {
-      let mul = guard(e, o, by);
-      if (
-        this.adaptive.thresholds.length &&
-        resists(e.def) &&
-        this.adaptive.family === damageFamily(o.tags ?? by.tagsOf(o.source))
-      ) {
-        mul *= 1 - resistanceTuning.step * this.adaptive.levels(e.uid);
-      }
-      return mul;
-    };
-    const hit = g.skillHit.bind(g);
-    g.skillHit = (e, o, dealt, crit, by) => {
-      if (g.authority && g.mode === 'fight' && allowsHunts(g) && !o.fixed && e.pvpOwner < 0) {
-        this.adaptive.record(damageFamily(o.tags ?? by.tagsOf(o.source)), dealt);
-      }
-      hit(e, o, dealt, crit, by);
     };
     // Keep the shooter's immutable ID even when the original pool object is reused.
     const fire = g.enemyCtx.fireBullet;
@@ -263,7 +240,7 @@ export class Nemesis {
     const pack = g.gameplayNet.bind(g);
     g.gameplayNet = (h) => {
       const net = pack(h);
-      if (this.stage || this.promoted || this.adaptive.thresholds.length) net.hunt = this.snapshot();
+      if (this.stage || this.promoted) net.hunt = this.snapshot();
       return net;
     };
     const apply = g.applyGameplayNet.bind(g);
@@ -274,7 +251,6 @@ export class Nemesis {
   }
 
   reset(): void {
-    this.adaptive = new AdaptiveResistance();
     this.history = normalizeHistory(this.g.authority && !saveLock.on ? loadJson(NEMESIS_HISTORY_KEY, null) : null);
     this.uid = this.stage = this.lastTime = this.clock = this.retryAt = 0;
     this.promoted = this.story = this.live = this.restoredDowns = undefined;
@@ -318,7 +294,7 @@ export class Nemesis {
   }
 
   private checkpoint(): string {
-    if (!this.history.stories.length && !this.downs.length && !this.adaptive.thresholds.length) return '';
+    if (!this.history.stories.length && !this.downs.length) return '';
     const slots = new Map<number, number>();
     for (const e of this.g.enemies.list) if (e.active && !e.def.hidden) slots.set(e.uid, slots.size);
     return JSON.stringify({
@@ -336,10 +312,7 @@ export class Nemesis {
   }
 
   private restore(value: string): void {
-    if (!value || value.length > 64000) {
-      this.adaptive = new AdaptiveResistance();
-      return;
-    }
+    if (!value || value.length > 64000) return;
     try {
       const data = JSON.parse(value);
       this.history = normalizeHistory(data.history);
@@ -501,17 +474,16 @@ export class Nemesis {
   step(dt: number): void {
     const g = this.g;
     if (!allowsHunts(g)) return;
-    if (this.restoredDowns) {
-      this.restoredDowns = undefined;
-      this.adaptive = new AdaptiveResistance();
-      for (const e of g.enemies.list) if (e.active) this.nextUid = Math.max(this.nextUid, e.uid + 1);
-    }
+    this.restoredDowns = undefined;
     if (this.uid && (!this.live?.active || this.live.uid !== this.uid)) this.uid = 0;
     if (this.ordinary?.ended) this.ordinary = this.history.stories.find((s) => !s.ended && !scripted(ENEMIES[s.foe]));
     if (g.runTime < this.lastTime) this.downs = this.downs.filter((d) => d.time <= g.runTime);
     this.lastTime = g.runTime;
-    if (this.adaptive.step(dt, this.nextUid)) g.vfx.cine('hunt-resist', this.adaptive.family, 0, 0);
-    if (this.stage !== g.stage) this.uid = 0;
+    if (this.stage !== g.stage) {
+      this.uid = 0;
+      const shot = this.ordinary && ENEMIES[this.ordinary.foe].shoot?.pattern;
+      if (shot === 'burst' || shot === 'spiral') g.director.sustained = shot;
+    }
     if (
       this.stage === g.stage ||
       !this.ordinary ||
@@ -546,8 +518,6 @@ export class Nemesis {
       story: this.demo && !this.uid ? undefined : this.story,
       promoted: this.promoted,
       revision: this.revision,
-      family: this.adaptive.family,
-      thresholds: this.adaptive.thresholds,
     };
   }
 
@@ -567,26 +537,14 @@ export class Nemesis {
       for (const s of changes.stories) this.storeStory(s);
       this.revision = net.revision;
     }
-    this.adaptive.family = net?.family ?? -1;
-    const thresholds = this.adaptive.thresholds,
-      incoming = net?.thresholds;
-    thresholds.length = incoming?.length ?? 0;
-    if (incoming) for (let i = 0; i < incoming.length; i++) thresholds[i] = incoming[i];
   }
 
   /** Isolated visual fixture. Neither the seeded story nor its reward is saved. */
   preview(mode = ''): void {
     this.demo = true;
     this.history = normalizeHistory(null);
-    this.adaptive.family = 1;
-    this.adaptive.thresholds.push(this.nextUid);
     const g = this.g,
       p = g.player;
-    if (mode === 'resist') {
-      g.enemies.spawn(ENEMIES.bopper, p.x + 4, p.z + 2, g.spawnOpts());
-      g.vfx.cine('hunt-resist', this.adaptive.family, 0, 0);
-      return;
-    }
     const story = { id: 1, foe: 'charger', mark: 21, visits: 0, wins: 0, ended: false };
     this.history.stories.push(story);
     const e = g.enemies.spawn(ENEMIES.charger, p.x + 3.5, p.z - 1, g.spawnOpts());

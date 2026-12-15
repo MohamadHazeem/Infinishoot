@@ -10,6 +10,12 @@ import { Team } from './bullets';
 import type { Enemy } from './enemies';
 import type { Game } from './game';
 import { PickupType } from './pickups';
+import { hazardAt, installLavaEdge } from './hazards';
+import { hoverReach } from './skillHands';
+import { playerTuning } from './player';
+import { lavaPuddles } from './biomeFoes';
+import { worldRun } from './systems/worldEvents';
+import { worldEventTuning } from './worldEvents';
 import { save, persist, saveLock } from './save';
 import { settings } from './settings';
 import { customArenaActive } from './systems/editor';
@@ -198,6 +204,74 @@ function drawField(
   return mesh;
 }
 
+/** Draw the actual contact boundary inside the irregular lava art. Teal
+ * follows protected feet, while a second ring shows the projected touchdown.
+ * The local player sees their own predicted movement, as in Player.render. */
+class GroundMarkers {
+  private arena?: Game['arena'];
+  private mesh?: THREE.InstancedMesh;
+  private matrix = new THREE.Matrix4();
+  private color = new THREE.Color();
+  private count = 0;
+
+  private ring(x: number, z: number, y: number, radius: number, color: string): void {
+    const m = this.mesh!;
+    if (this.count >= m.instanceMatrix.count) return;
+    m.setMatrixAt(this.count, this.matrix.makeScale(radius, 1, radius).setPosition(x, y, z));
+    m.setColorAt(this.count++, this.color.set(color));
+  }
+
+  draw(g: Game): void {
+    const zones = g.arena.hazards;
+    if (this.arena !== g.arena) {
+      this.arena = g.arena;
+      this.mesh = undefined;
+    }
+    const puddles = worldRun(g).ev?.puddles;
+    const hovering = g.player.hoverT > 0 || g.localCoop;
+    if (!this.mesh) {
+      if (!hovering && !puddles?.length && !zones.some(isLava)) return;
+      const m = new THREE.InstancedMesh(
+        new THREE.RingGeometry(0.94, 1, 32).rotateX(-Math.PI / 2),
+        createRetroMaterial({ unlit: 1 }), zones.length + 64);
+      m.name = 'Lava edges and hover landing';
+      m.frustumCulled = false;
+      m.geometry.addEventListener('dispose', () => m.dispose());
+      g.arena.group.add(m);
+      this.mesh = m;
+    }
+    this.count = 0;
+    for (const zone of zones) if (isLava(zone)) this.ring(zone.x, zone.z, 0.065, zone.r, '#ffcd75');
+    const radius = worldEventTuning.puddleR + playerTuning.radius / 2;
+    if (puddles) for (const q of puddles) this.ring(q.x, q.z, 0.08, radius, '#ffcd75');
+    if (hovering) for (const h of g.heroes) {
+      const p = h.player;
+      if ((h !== g.hero && !g.localCoop) || h.left || p.dead || p.hoverT <= 0) continue;
+      this.ring(p.x, p.z, h.floorY + 0.105, 0.86, '#73eff7');
+      const speed = p.speed;
+      const run = playerTuning.maxSpeed * p.stats.moveSpeedMul * p.ultSpeed;
+      const reach = hoverReach(p.hoverT, p.dashT, p.slideT, speed, p.dashing || p.slideT ? run : speed);
+      const dx = p.vel.x / (speed || 1), dz = p.vel.z / (speed || 1);
+      let x = p.x, z = p.z;
+      for (let d = 0; d < reach; d += p.radius) {
+        const r = Math.min(reach, d + p.radius);
+        const nx = p.x + dx * r, nz = p.z + dz * r;
+        if (g.walls.hitCircle(nx, nz, p.radius)) break;
+        x = nx;
+        z = nz;
+      }
+      let hot = hazardAt(zones, x, z, 'lava') >= 0 || !!lavaPuddles.at(x, z, p.radius * 0.5);
+      if (puddles) for (const q of puddles) if (inside(q, x, z, radius)) hot = true;
+      this.ring(x, z, h.floorY + 0.11, 0.64, hot ? '#ff5e7a' : '#f4f4f4');
+      if (hot) this.ring(x, z, h.floorY + 0.11, 0.48, '#ffcd75');
+    }
+    this.mesh.count = this.count;
+    commit(this.mesh.instanceMatrix, this.count);
+    if (this.mesh.instanceColor) commit(this.mesh.instanceColor, this.count);
+  }
+}
+const isLava = (zone: { kind: string }) => zone.kind === 'lava';
+
 /** Authority owns rolls, contacts, kills and rewards. Clients only build the mirrored model and local tips. */
 export class IslandField {
   private arena: Game['arena'] | null = null;
@@ -223,6 +297,12 @@ export class IslandField {
   }
 
   installView(g: Game): void {
+    installLavaEdge(g, (x, z) => {
+      const puddles = worldRun(g).ev?.puddles;
+      if (puddles) for (const q of puddles) if (q.x === x && q.z === z) return true;
+      return false;
+    });
+    const markers = new GroundMarkers();
     const render = g.render.bind(g);
     g.render = (alpha, dt) => {
       // Three creates UUIDs using Math.random. Keep that work on the presentation RNG in replays.
@@ -235,6 +315,7 @@ export class IslandField {
         this.mesh = drawField(g, this.patches, this.room, this.def, this.mesh);
         this.drawn = this.wire.phase;
       }
+      markers.draw(g);
       render(alpha, dt);
     };
   }

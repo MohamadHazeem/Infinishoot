@@ -369,3 +369,22 @@ export const PASSIVES: Record<string, PassiveDef> = {
     add: { specialCooldownMul: -0.12 },
   },
 };
+
+/** Reward the first few commitments every two choices, then every four.
+ * Later stages already supply ranks from treasure and shops. */
+export function passiveMilestones(level: number, xp: number, next: number): number {
+  const reached = level - (xp < next * 0.5 ? 1 : 0);
+  return Math.floor(Math.min(reached, 10) / 2) + Math.floor(Math.max(0, reached - 10) / 4);
+}
+
+/** Raise the lowest rank first. Acquisition order breaks ties, without a loot roll.
+ * Heart Container also heals immediately, so keep its timing a player decision. */
+export function nextPassiveRank(owned: Readonly<Record<string, number>>): PassiveDef | undefined {
+  let pick: PassiveDef | undefined;
+  for (const id in owned) {
+    const d = PASSIVES[id];
+    if (d && !d.healOnPick && owned[id] > 0 && owned[id] < d.maxLevel &&
+        (!pick || owned[id] < owned[pick.id])) pick = d;
+  }
+  return pick;
+}
