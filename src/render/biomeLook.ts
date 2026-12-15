@@ -65,6 +65,14 @@ export const BIOME_GRADES: Record<string, Grade> = {
   neon: { lift: [0.012, 0.019, 0.041], gamma: [1.0, 1.015, 1.01], gain: [1.035, 1.018, 1.025], saturation: 1.09 },
   sky: { lift: [0.009, 0.022, 0.048], gamma: [1.025, 1.01, 1.005], gain: [1.015, 1.01, 1.008], saturation: 1.075 },
 };
+// Linear skylight pigment for the unlit planes, distinct from the final grade.
+// Values are relative RGB weights, not sRGB paint swatches.
+export const shadowPigment: Record<string, readonly [number, number, number]> = {
+  meadow: [.35, .58, 1.12], dunes: [.51, .40, 1.15], peaks: [.25, .62, 1.10],
+  magma: [.70, .32, .99], neon: [.44, .38, 1.05], factory: [.28, .61, 1.06],
+  sky: [.24, .52, 1.11], candy: [.35, .52, 1.14], ruins: [.26, .69, .94],
+};
+
 const DEFAULT_EYES = new THREE.Color('#fff2a8');
 export const NIGHT_GRADE: Grade = { lift: [0.0, 0.012, 0.045], gamma: [1, 1, 1.03], gain: [1.0, 1.0, 1.06], saturation: 1.08 };
 const graded: Grade = { lift: [0, 0, 0], gamma: [1, 1, 1], gain: [1, 1, 1], saturation: 1 };
@@ -73,6 +81,7 @@ const sunsetGraded: Grade = { lift: [0, 0, 0], gamma: [1, 1, 1], gain: [1, 1, 1]
 /** Set the shared light and fog uniforms for a biome (every retro material follows). */
 export function applyBiomeLook(b: BiomeDef): void {
   current = b;
+  retroGlobals.uShadowTint.value.setRGB(...(shadowPigment[b.id] ?? shadowPigment.meadow));
   retroGlobals.uMagma.value = b.id === 'magma' ? 1 : 0;
   if (b.eyeColor) retroGlobals.uEyeColor.value.set(b.eyeColor);
   else retroGlobals.uEyeColor.value.copy(DEFAULT_EYES);

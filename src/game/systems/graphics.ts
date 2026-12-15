@@ -22,6 +22,8 @@ import { outlineStyle } from '../../render/outlines';
 import { retroGlobals } from '../../render/retroMaterial';
 import { renderQuality } from '../../render/quality';
 import { postfx } from '../../render/postfx';
+import { sunVisibility } from '../../render/v3Horizon';
+import { reduceMotion } from '../../ui/hud';
 import { SKY_PALETTES } from '../../render/sky';
 import { animateAccessories } from '../../render/accessories';
 import { biomeForStage } from '../../data/biomes';
@@ -101,10 +103,25 @@ const PILLAR_STONE = new THREE.Color('#f4ecff');
 const PILLAR_BAND = new THREE.Color('#ff9ecf');
 const texAvg = new WeakMap<THREE.Texture, THREE.Color>();
 
+// The opaque six-UI-pixel rail above the skyline belongs to the XP track.
+// Keep its layout, level plaque and progress animation intact. Only the
+// filled part needs a contrast edge against the sky.
+export function clearHorizonTrack(): void {
+  if (typeof document === 'undefined' || document.getElementById('horizon-track')) return;
+  const style = document.createElement('style');
+  style.id = 'horizon-track';
+  style.textContent = `
+    body #hud #ingame > #xpbar { background: transparent; box-shadow: none; }
+    body #hud #ingame > #xpbar > .fill { box-shadow: 0 var(--p) 0 var(--ink); }
+  `;
+  document.head.appendChild(style);
+}
+
 /** Graphics state for a game (created on first use). Exported for tests and test links. */
 export function gfxState(g: Game): GfxState {
   let st = states.get(g);
   if (st) return st;
+  clearHorizonTrack();
   st = {
     shatter: new Shatter(g.scene, true),
     mirror: new WaterMirror(g.scene),
@@ -320,7 +337,9 @@ function updateAnime(g: Game, st: GfxState, frameDt: number, frozen: boolean): v
   }
   outlineStyle.scale = on ? A.outlineScale : 1;
   const ink = gfxPostUniforms.uInk.value;
-  ink.set(on ? 1 : 0, A.inkPx * Math.max(1, retroGlobals.uSnapRes.value.y / 270), A.inkThreshold, 1 / A.inkFade);
+  const h = retroGlobals.uSnapRes.value.y;
+  if (on) ink.set(1, A.inkPx * Math.max(1, h / 270), A.inkThreshold, 1 / A.inkFade);
+  else ink.set(retroGlobals.uComic.value > 1 ? .76 : 0, Math.max(1, h / 900), .012, 1 / 42);
   if (st.dmg !== g.dmg) hookDamageNumbers(g, st);
   // No impact frames behind the title (the attract demo hits things too).
   st.impactCd = g.mode === 'title' ? 1 : Math.max(0, st.impactCd - frameDt);
@@ -405,7 +424,9 @@ function updateWaterAndFog(g: Game, st: GfxState, dt: number): void {
   st.fog.update(dt, want, layers, g.playerPos.x, g.playerPos.z, Math.max(1, g.cam.camera.far / 120), retroGlobals.uFogColor.value, wind.x * wind.s * 0.3, wind.z * wind.s * 0.3);
   // Light shafts: the two strongest lights near the screen, while the fog is thick enough (MEDIUM+).
   let n = 0;
-  if (lvl >= 2 && st.fog.amount > 0.25) {
+  const shafts = lvl >= 2 && g.mode !== 'title' && !settings.reduceScreenEffects && !reduceMotion();
+  sunVisibility.amount = shafts ? 1 - .75 * g.ambience.rain : 0;
+  if (shafts && st.fog.amount > 0.25) {
     const pos = retroGlobals.uLightPos.value;
     const col = retroGlobals.uLightCol.value;
     const count = retroGlobals.uLightCount.value;
@@ -427,7 +448,8 @@ function updateWaterAndFog(g: Game, st: GfxState, dt: number): void {
         s1 = s;
       }
     }
-    for (const i of [best0, best1]) {
+    for (let slot = 0; slot < 2; slot++) {
+      const i = slot === 0 ? best0 : best1;
       if (i < 0 || n >= MAX_SHAFTS) continue;
       const lp = lightAt(pos, i);
       const v = st.v.set(lp.x, lp.y, lp.z).project(g.cam.camera);
