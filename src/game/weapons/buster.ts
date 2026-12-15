@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { BulletShape } from '../bulletShapes';
+import type { Enemy } from '../enemies';
 import { BULLET_Y, Team } from '../bullets';
 import { Weapon, type WeaponCtx } from './base';
 
@@ -8,6 +10,9 @@ import { Weapon, type WeaponCtx } from './base';
  * crackling cyan bolts that Shock and pierce.
  */
 export class Buster extends Weapon {
+  private volley = 0;
+  private opening = true;
+  private targets: Enemy[] = [];
   private shotCd = 0;
   private mz = { x: 0, z: 0 };
 
@@ -22,7 +27,9 @@ export class Buster extends Weapon {
     this.muzzleT = Math.max(0, this.muzzleT - dt);
     this.shotCd -= dt;
     const p = this.p;
+    if (p.bank) this.bankShot(ctx);
     if (!ctx.firing || ctx.player.dead || ctx.flags.busterDisabled || ctx.player.dashing) {
+      this.opening = true;
       this.shotCd = Math.max(this.shotCd, 0);
       return;
     }
@@ -33,6 +40,28 @@ export class Buster extends Weapon {
       this.shotCd += 1 / (p.rate / ctx.stats.cooldownMul);
     }
     for (let s = 0; s < shots; s++) this.fire(ctx);
+  }
+
+  // A wing round stores its initial pierce count in its unused bounce slot.
+  // Once the collision loop spends one, redirect only that round, once.
+  private bankShot(ctx: WeaponCtx): void {
+    const b = ctx.bullets;
+    for (let i = 0; i < b.count; i++) {
+      if (!b.bounce[i] || b.team[i] !== Team.Player || b.owner[i] !== ctx.owner ||
+          (b.kind[i] !== 0 && b.kind[i] !== 6 && b.kind[i] !== 7) || b.pierce[i] >= b.bounce[i]) continue;
+      b.bounce[i] = 0;
+      const x = b.x[i], z = b.z[i];
+      let best = 25, target: Enemy | undefined;
+      for (const e of ctx.inRadius(x, z, 5, this.targets)) {
+        const d = (e.x - x) ** 2 + (e.z - z) ** 2;
+        if (d < best && e.targetable && !b.hasHit(i, e.uid)) { best = d; target = e; }
+      }
+      if (!target || best < 1e-6) continue;
+      const speed = Math.hypot(b.vx[i], b.vz[i]) / Math.sqrt(best);
+      b.vx[i] = (target.x - x) * speed;
+      b.vz[i] = (target.z - z) * speed;
+      ctx.fx.star(x, BULLET_Y, z, 1, '#ffcd75', 0.12);
+    }
   }
 
   private fire(ctx: WeaponCtx): void {
@@ -47,24 +76,32 @@ export class Buster extends Weapon {
     const evo = this.evoId;
     const color = mega ? '#ff7a2f' : evo === 'flare' ? '#ff7a2f' : evo === 'volt' ? '#7df9ff' : '#fff36b';
     const kind = evo === 'flare' ? 6 : evo === 'volt' ? 7 : 0;
+    const tracer = p.tracer && ++this.volley % 6 === 0;
+    const snap = p.snap && this.opening;
+    this.opening = false;
+    const pierce = p.pierce + (tracer ? 2 : 0) + (mega ? 5 : 0) + (ctx.combos.has('ricochet') ? 1 : 0);
     for (let i = 0; i < p.shots; i++) {
       const fan = p.shots > 1 ? (i / (p.shots - 1) - 0.5) * arc : 0;
-      const a = base + fan + (Math.random() - 0.5) * 0.05;
+      const lead = i === Math.floor(p.shots / 2);
+      const a = base + (snap && lead ? 0 : fan + (ctx.rng.next() - 0.5) * 0.05);
+      const offset = p.crossfire ? -fan * 1.8 : 0;
       ctx.bullets.spawn({
-        x: this.mz.x,
-        z: this.mz.z,
+        x: this.mz.x - pl.aim.z * offset,
+        z: this.mz.z + pl.aim.x * offset,
         dirX: Math.cos(a),
         dirZ: Math.sin(a),
-        speed: p.speed,
+        speed: p.speed * (snap ? 1.45 : 1),
         life: 0.75,
         radius: 0.2 * size,
         damage: p.dmg * (mega ? 4 : 1),
-        knockback: mega ? 12 : 4,
+        knockback: mega ? 12 : p.slug && lead ? 7 : 4,
         team: Team.Player,
-        color,
+        color: tracer ? '#ffe9a8' : color,
+        shape: tracer ? BulletShape.Lance : snap && lead ? BulletShape.Star : undefined,
         width: (evo === 'volt' ? 0.24 : 0.32) * size,
-        length: (evo === 'volt' ? 1.3 : 0.8) * size,
-        pierce: p.pierce + (mega ? 5 : 0) + (ctx.combos.has('ricochet') ? 1 : 0),
+        length: tracer ? 1.5 : (evo === 'volt' ? 1.3 : 0.8) * size,
+        pierce,
+        bounce: p.bank && i === 0 ? pierce : 0,
         owner: ctx.owner,
         kind,
       });

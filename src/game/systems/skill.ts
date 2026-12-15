@@ -16,6 +16,8 @@ import { hostileBullet } from './followups';
 import { dropTuning } from '../game';
 import { lootMul } from '../eightp';
 import { PickupType } from '../pickups';
+import { combatJuiceTuning } from '../../data/juice';
+import { ImpactBudget, juiceTuning } from '../juice';
 import { playerTuning } from '../player';
 import { handsTuning, hoverClears } from '../skillHands';
 import { save } from '../save';
@@ -28,6 +30,8 @@ import { parryWhiff, parryWindowMul } from './heroMechs';
 import type { Hero } from '../hero';
 import type { Enemy } from '../enemies';
 import { BULLET_Y, Team } from '../bullets';
+import { brokenPlates, mirrorBreaks } from '../armour';
+import { rankHit } from '../weapons/rankHits';
 import { type DamageOpts } from '../weapons';
 import { settings } from '../settings';
 import { onBeat } from '../modes/rhythm';
@@ -57,22 +61,23 @@ interface SkillWorld {
   seq: number;
   /** Recent events with the time they happened (host keeps ~1 s for snapshots). */
   events: { ev: SkillEvent; at: number }[];
-  /** No new hit-stop before this sim step (keeps rapid hits from stuttering). */
-  stopStep: number;
   perfectSlowEnd: number;
   hud: SkillHud | null;
+  dashCells?: HTMLElement | null;
+  refill?: number;
   preloaded: boolean;
   /** Last rank each hero announced (index -> rank). */
   ranks: number[];
-  /** Online: no new hit-stop for hero i before this sim step. */
-  heroStop: number[];
+  heroStop: ImpactBudget[];
+  broken: number[];
+  plateStep: number;
 }
 
 const worlds = new WeakMap<Game, SkillWorld>();
 function world(g: Game): SkillWorld {
   let w = worlds.get(g);
   if (!w) {
-    w = { seq: 0, events: [], stopStep: 0, perfectSlowEnd: 0, hud: null, preloaded: false, ranks: [], heroStop: [] };
+    w = { seq: 0, events: [], perfectSlowEnd: 0, hud: null, preloaded: false, ranks: [], heroStop: [], broken: [], plateStep: -1 };
     worlds.set(g, w);
   }
   return w;
@@ -574,58 +579,49 @@ export function muzzleScale(this: Game, h: Hero): number {
 /** Every damage hit (Game.damage): ultimate charge and weapon crit / hit-stop feel. */
 export function skillHit(this: Game, e: Enemy, o: DamageOpts, dealt: number, crit: boolean, by: Hero): void {
   if (o.source !== 'ult' && dealt > 0) chargeUlt(this, by, ultHitGain(dealt, e.maxHp, !!e.def.boss, this.director.targetAlive));
-  if (!o.loud) return;
+  if (dealt <= 0) return;
+  rankHit(by, e, o.source, o.dirX ?? 0, o.dirZ ?? 0);
   const f = feelOf(o.source);
-  // Hit-stop only freezes a solo world (online it would stop everyone).
-  const canStop = by === this.hero && !this.online;
-  let stop = 0;
-  if (crit) {
-    const hx = o.hx ?? e.x;
-    const hz = o.hz ?? e.z;
-    if (f.critFlash > 1.05) this.vfx.star(hx, BULLET_Y, hz, 1.5 * f.critFlash, '#fff35c', 0.12 + 0.04 * (f.critFlash - 1));
-    this.vfx.sound('hit', e.x, e.z, f.critPitch);
-    stop = f.critStop;
-  } else stop = f.hitStop;
-  if (canStop && stop > 0) {
-    const w = world(this);
-    if (this.stepN >= w.stopStep) {
-      this.juice.freeze(stop);
-      w.stopStep = this.stepN + 10;
-    }
-  } else if (this.online && stop > 0 && !by.left) {
-    // Online: hold the picture on the hitter's own screen only (render-side, src/game/netFeel.ts).
-    const w = world(this);
-    if (this.stepN >= (w.heroStop[by.index] ?? 0)) {
-      w.heroStop[by.index] = this.stepN + 10;
-      if (by === this.hero) onlineStop(this, stop);
-      else if (by.remote) emit(this, 'hs', by, Math.round(stop * 1000) / 1000);
-    }
+  const hx = o.hx ?? e.x;
+  const hz = o.hz ?? e.z;
+  // Loud hits and crits already have a material tick and spark in combat.
+  if (!o.loud && !crit) {
+    this.vfx.star(hx, BULLET_Y, hz, 0.48, WEAPONS[o.source]?.color ?? '#ffffff', 0.065);
+    this.vfx.sound('hit', hx, hz, f.critPitch * 0.8);
+  } else if (crit && o.loud && f.critFlash > 1.05) {
+    this.vfx.star(hx, BULLET_Y, hz, 1.5 * f.critFlash, '#fff35c', 0.12);
   }
+  if (e.hp > 0 && e.maxHp > combatJuiceTuning.stopLife && f.hitStop > 0) heroHitStop(this, by, f.hitStop);
 }
 
-/**
- * A hit-stop for hero `by`'s big hit (heroes3 lane: the Ronin's cleave, cut and
- * counter-slash): freezes a solo world, online only the hitter's own picture
- * (like weapon feel above), with the same 10-step spacing.
- */
+/** Solo spends the real step cost. Online the authority budgets the visual
+ * hold independently for each hitter and never stalls other players. */
 export function heroHitStop(g: Game, by: Hero, seconds: number): void {
   if (seconds <= 0 || by.left) return;
-  const w = world(g);
   if (!g.online) {
-    if (by === g.hero && g.stepN >= w.stopStep) {
-      g.juice.freeze(seconds);
-      w.stopStep = g.stepN + 10;
-    }
-  } else if (g.stepN >= (w.heroStop[by.index] ?? 0)) {
-    w.heroStop[by.index] = g.stepN + 10;
-    if (by === g.hero) onlineStop(g, seconds);
-    else if (by.remote) emit(g, 'hs', by, Math.round(seconds * 1000) / 1000);
+    if (by !== g.hero) return;
+    const stop = g.juice.impacts.take(g.stepN, seconds * juiceTuning.hitStopScale);
+    if (stop) g.juice.hitStop = Math.max(g.juice.hitStop, stop);
+    return;
   }
+  const budgets = world(g).heroStop;
+  const stop = (budgets[by.index] ??= new ImpactBudget()).take(g.stepN, seconds);
+  if (!stop) return;
+  if (by === g.hero) onlineStop(g, stop);
+  else if (by.remote) emit(g, 'hs', by, stop);
+}
+
+export function killSeconds(e: Enemy, source: string): number {
+  const stop = feelOf(source).killStop;
+  if (e.elite || e.def.miniboss || e.def.behavior === 'reaper') return 2 * (stop || 0.03);
+  if (e.def.boss || e.def.model === 'swarmer') return 0;
+  return stop * Math.min(1, e.def.knockbackResist / 0.75);
 }
 
 /** Every kill (Game.killEnemy): style and ultimate charge for the killer. */
 export function skillKill(this: Game, e: Enemy, source: string, by: Hero | null): void {
   if (!by) return;
+  heroHitStop(this, by, killSeconds(e, source));
   if (source !== 'ult') chargeUlt(this, by, ultKillGain(e.elite, !!e.def.boss, this.director.targetAlive));
   const bonus = handsTuning.styleGold[by.skill.style.rank];
   if (bonus > 0 && !e.elite && !bossLike(e) && e.def.behavior !== 'reaper' && this.runMode !== 'gauntlet') {
@@ -721,6 +717,10 @@ export function skillNet(this: Game, forHero: Hero): Record<string, unknown> {
   const ev: SkillEvent[] = [];
   for (const e of w.events) if (e.ev[0] > forHero.skill.sentEv) ev.push(e.ev);
   forHero.skill.sentEv = w.seq;
+  if (w.plateStep !== this.stepN) {
+    brokenPlates(this, w.broken);
+    w.plateStep = this.stepN;
+  }
   const st = forHero.skill.style;
   const notes = st.seq !== forHero.skill.netSeq ? [st.seq, ...st.notes.map((n) => [n.text, n.pts])] : null;
   forHero.skill.netSeq = st.seq;
@@ -731,6 +731,7 @@ export function skillNet(this: Game, forHero: Hero): Record<string, unknown> {
       return [Math.round(sk.style.points), sk.style.best, r2(sk.ult), r2(sk.ultT / dur), sk.buffT > 0 ? 1 : 0, r2(h.player.hoverT)];
     }),
     slow: r2(Math.max(0, Math.min(this.slowMoT, (w.perfectSlowEnd - this.stepN) / 60))),
+    broken: w.broken,
     stamina: [forHero.player.dashStock, r2(forHero.player.dashCd), forHero.player.dashSerial],
     n: notes,
     e: ev,
@@ -739,10 +740,11 @@ export function skillNet(this: Game, forHero: Hero): Record<string, unknown> {
 
 /** Client: mirror skill state and play the new events. */
 export function applySkillNet(this: Game, data: unknown): void {
-  const s = data as { h?: number[][]; slow?: number; stamina?: number[]; n?: [number, ...[string, number][]] | null; e?: SkillEvent[] } | undefined;
+  const s = data as { h?: number[][]; broken?: number[]; slow?: number; stamina?: number[]; n?: [number, ...[string, number][]] | null; e?: SkillEvent[] } | undefined;
   if (!s) return;
   if (this.role === 'client') {
     const p = this.hero.player;
+    mirrorBreaks(this, s.broken);
     p.predictionSlowT = s.slow ?? 0;
     // Keep the predicted spend until the host sees the takeoff. Quiet peers
     // (including reconnects) converge even if a dash was refused.
@@ -781,12 +783,30 @@ export function applySkillNet(this: Game, data: unknown): void {
 
 // ---------------------------------------------------------------- render (every machine)
 
+const DASH_FILL = Array.from({ length: 11 }, (_, i) => i * 10 + '%');
+
 export function renderSkill(this: Game, frameDt: number, frozen: boolean): void {
   const w = world(this);
   if (!w.hud) {
     const root = document.getElementById('ingame')?.parentElement;
     if (!root) return;
     w.hud = new SkillHud(root);
+    w.dashCells = root.querySelector('#dashpip .dash-cells');
+    if (w.dashCells) {
+      const style = document.createElement('style');
+      style.textContent = `
+        #hud #ingame #meters #dashpip.stamina .dash-cells {
+          top: auto; bottom: calc(var(--footer, 8 * var(--p)) + 2 * var(--p));
+          height: calc(4 * var(--p)); gap: var(--p);
+        }
+        #dashpip.stamina .dash-cells i { background: var(--night); }
+        #dashpip.stamina .dash-cells i.full { background: var(--sky); }
+        #dashpip.stamina .dash-cells i:not(.full):first-child::before,
+        #dashpip.stamina .dash-cells i.full + i:not(.full)::before {
+          content: ""; display: block; height: 100%; width: var(--refill); background: var(--yellow);
+        }`;
+      document.head.append(style);
+    }
   }
   // Load the recorded cues once audio is unlocked and a run is on.
   if (!w.preloaded && this.mode !== 'title' && sfx.output('sfx')) {
@@ -794,6 +814,13 @@ export function renderSkill(this: Game, frameDt: number, frozen: boolean): void 
     preloadSkillAudio();
   }
   const h = this.hero;
+  if (w.dashCells && !h.player.noDash) {
+    const step = Math.floor(h.player.dashRefill01 * 10);
+    if (w.refill !== step) {
+      w.refill = step;
+      w.dashCells.style.setProperty('--refill', DASH_FILL[step]);
+    }
+  }
   // Buffed and ultimate-running heroes shimmer on every machine.
   for (const o of this.heroes) if (!o.left && (o.skill.buffT > 0 || o.skill.ultT > 0)) o.player.skillGlow = Math.max(o.player.skillGlow, 0.1);
   // Clients don't simulate weapons: kick the camera when our own shots arrive.

@@ -16,6 +16,7 @@ export class Sentry extends Weapon {
     angle: 0,
     shot: 0,
     serial: 0,
+    volley: 0,
     flash: 0,
   }));
   private serial = 0;
@@ -45,9 +46,12 @@ export class Sentry extends Weapon {
           if (this.units[i].serial < this.units[index].serial) index = i;
         const u = this.units[index],
           a = angle + (k - (n - 1) / 2) * 0.35;
+        if (p.farewell && u.life > 0) ctx.blast(u.x, u.z, 2, p.dmg * ctx.stats.chargeDmg, this.color, 'sentry');
+        u.life = p.life;
+        u.volley = 0;
         u.x = pl.x + Math.cos(a) * dist;
         u.z = pl.z + Math.sin(a) * dist;
-        u.life = p.life;
+        if (p.landing) ctx.blast(u.x, u.z, 1.8, p.dmg * ctx.stats.chargeDmg * 0.7, this.color, 'sentry');
         u.shot = 0;
         u.serial = ++this.serial;
         u.angle = angle;
@@ -62,6 +66,10 @@ export class Sentry extends Weapon {
       u.flash = Math.max(0, u.flash - dt);
       if (u.life <= 0) continue;
       u.life -= dt;
+      if (u.life <= 0) {
+        if (p.farewell && !pl.dead && !ctx.flags.busterDisabled) ctx.blast(u.x, u.z, 2, p.dmg * ctx.stats.chargeDmg, this.color, 'sentry');
+        continue;
+      }
       u.shot -= dt;
       if (pl.dead || ctx.flags.busterDisabled || u.shot > 0) continue;
       const e = ctx.nearest(u.x, u.z, p.range);
@@ -70,7 +78,10 @@ export class Sentry extends Weapon {
         continue;
       }
       u.angle = Math.atan2(e.z - u.z, e.x - u.x);
-      u.shot += ctx.stats.cooldownMul / p.rate;
+      u.volley++;
+      const pair = p.salvo || (p.opener && u.volley <= 2);
+      u.shot += ctx.stats.cooldownMul / p.rate * (pair ? (u.volley % 2 ? 0.35 : 1.65) : 1);
+      const cannon = p.cannon && u.volley % 4 === 0;
       u.flash = 0.07;
       const over = ctx.flags.overcharge,
         n = p.twin ? 2 : 1;
@@ -87,11 +98,11 @@ export class Sentry extends Weapon {
           life: p.range / 27,
           radius: over ? 0.28 : 0.19,
           damage: p.dmg * ctx.stats.chargeDmg * (over ? 1.5 : 1),
-          knockback: 3,
+          knockback: cannon ? 11 : 3,
           team: Team.Player,
           color: this.color,
-          width: over ? 0.5 : 0.3,
-          length: this.evoId === 'cryo' ? 0.9 : 0.6,
+          width: cannon ? 0.55 : over ? 0.5 : 0.3,
+          length: cannon ? 1.3 : this.evoId === 'cryo' ? 0.9 : 0.6,
           pierce: p.pierce,
           owner: ctx.owner,
           kind: SENTRY_BULLET_KIND,

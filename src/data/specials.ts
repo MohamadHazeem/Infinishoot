@@ -55,9 +55,9 @@ export const SPECIALS: Record<string, SpecialDef> = {
         name: 'Payload',
         ranks: [
           { text: '+40 damage.', p: { dmg: 40 } },
-          { text: '+40 damage.', p: { dmg: 40 } },
+          { text: '+40 damage. Drop a bomblet after the wave.', fx: 'fragment', p: { dmg: 40, bomblets: 1 } },
           { text: '+45 damage.', p: { dmg: 45 } },
-          { text: '+55 damage.', p: { dmg: 55 } },
+          { text: '+55 damage. Scatter two more bomblets.', fx: 'scatter', p: { dmg: 55, bomblets: 2 } },
         ],
       },
       {
@@ -65,9 +65,9 @@ export const SPECIALS: Record<string, SpecialDef> = {
         name: 'Shockwave',
         ranks: [
           { text: 'Wider wave.', p: { radius: 1.25 } },
+          { text: 'Wider wave. Fling nearby foes further.', fx: 'ram', p: { radius: 1.25 } },
           { text: 'Wider wave.', p: { radius: 1.25 } },
-          { text: 'Wider wave.', p: { radius: 1.25 } },
-          { text: 'Huge wave.', p: { radius: 1.5 } },
+          { text: 'Wider wave. Slow survivors at the rim.', fx: 'snare', p: { radius: 1.5 } },
         ],
       },
       {
@@ -75,9 +75,9 @@ export const SPECIALS: Record<string, SpecialDef> = {
         name: 'Recharge',
         ranks: [
           { text: 'Recharges 10% faster.', p: { charge: 0.1 } },
-          { text: 'Recharges 10% faster.', p: { charge: 0.1 } },
+          { text: 'Recharge faster. Stagger survivors.', fx: 'stagger', p: { charge: 0.1 } },
           { text: 'Recharges 12% faster.', p: { charge: 0.12 } },
-          { text: 'Recharges 15% faster.', p: { charge: 0.15 } },
+          { text: 'Recharge faster. Expose survivors.', fx: 'mark', p: { charge: 0.15 } },
         ],
       },
     ],
@@ -103,9 +103,9 @@ export const SPECIALS: Record<string, SpecialDef> = {
         name: 'Voltage',
         ranks: [
           { text: '+12 bolt damage.', p: { dmg: 12 } },
-          { text: '+14 bolt damage.', p: { dmg: 14 } },
+          { text: '+14 damage. Bolts push enemies away.', fx: 'kick', p: { dmg: 14 } },
           { text: '+16 bolt damage.', p: { dmg: 16 } },
-          { text: '+20 bolt damage.', p: { dmg: 20 } },
+          { text: '+20 damage. Pin nearby enemies in place.', fx: 'pin', p: { dmg: 20 } },
         ],
       },
       {
@@ -113,9 +113,9 @@ export const SPECIALS: Record<string, SpecialDef> = {
         name: 'Downpour',
         ranks: [
           { text: 'More strikes, longer storm.', p: { rate: 1, dur: 0.5 } },
-          { text: 'More strikes, longer storm.', p: { rate: 1, dur: 0.5 } },
+          { text: 'More strikes. Slow distant targets.', fx: 'snare', p: { rate: 1, dur: 0.5 } },
           { text: 'Many more strikes, longer storm.', p: { rate: 1.5, dur: 0.5 } },
-          { text: 'Many more strikes, longer storm.', p: { rate: 1.5, dur: 0.8 } },
+          { text: 'More strikes. Expose struck enemies.', fx: 'mark', p: { rate: 1.5, dur: 0.8 } },
         ],
       },
       {
@@ -123,9 +123,9 @@ export const SPECIALS: Record<string, SpecialDef> = {
         name: 'Storm Front',
         ranks: [
           { text: 'Wider storm, recharges faster.', p: { radius: 1, charge: 0.1 } },
-          { text: 'Bolts chain to 1 more, recharges faster.', p: { chains: 1, charge: 0.1 } },
+          { text: 'Recharge faster. Chain to another enemy.', fx: 'fork', p: { chains: 1, charge: 0.1 } },
           { text: 'Wider storm, recharges faster.', p: { radius: 1.5, charge: 0.12 } },
-          { text: 'Wider storm, recharges faster.', p: { radius: 1.5, charge: 0.15 } },
+          { text: 'Wider storm. Bolts fork one more time.', fx: 'branch', p: { radius: 1.5, charge: 0.15, chains: 1 } },
         ],
       },
     ],
@@ -151,9 +151,9 @@ export const SPECIALS: Record<string, SpecialDef> = {
         name: 'Frostbite',
         ranks: [
           { text: '+18 damage.', p: { dmg: 18 } },
-          { text: '+22 damage.', p: { dmg: 22 } },
+          { text: '+22 damage. Throw frozen foes back.', fx: 'kick', p: { dmg: 22 } },
           { text: '+26 damage.', p: { dmg: 26 } },
-          { text: '+30 damage.', p: { dmg: 30 } },
+          { text: '+30 damage. Expose frozen foes.', fx: 'mark', p: { dmg: 30 } },
         ],
       },
       {
@@ -161,9 +161,9 @@ export const SPECIALS: Record<string, SpecialDef> = {
         name: 'Deep Freeze',
         ranks: [
           { text: 'Longer freeze, frozen enemies take more.', p: { freeze: 0.25, shatter: 0.1 } },
+          { text: 'Longer freeze. Icicles fall during the freeze.', fx: 'icicle', p: { freeze: 0.25, shatter: 0.15, icicles: 1 } },
           { text: 'Longer freeze, frozen enemies take more.', p: { freeze: 0.25, shatter: 0.15 } },
-          { text: 'Longer freeze, frozen enemies take more.', p: { freeze: 0.25, shatter: 0.15 } },
-          { text: 'Much longer freeze, frozen enemies take more.', p: { freeze: 0.35, shatter: 0.2 } },
+          { text: 'Deeper freeze. Icicles fall in quick succession.', fx: 'hail', p: { freeze: 0.35, shatter: 0.2, icicles: 2 } },
         ],
       },
       {
@@ -171,9 +171,9 @@ export const SPECIALS: Record<string, SpecialDef> = {
         name: 'Whiteout',
         ranks: [
           { text: 'Bigger wave, recharges faster.', p: { radius: 2, charge: 0.08 } },
-          { text: 'Bigger wave, recharges faster.', p: { radius: 2, charge: 0.08 } },
+          { text: 'Wider storm. Slow enemies as they thaw.', fx: 'snare', p: { radius: 2, charge: 0.08 } },
           { text: 'Bigger wave, recharges faster.', p: { radius: 2.5, charge: 0.1 } },
-          { text: 'Huge wave, recharges faster.', p: { radius: 3, charge: 0.12 } },
+          { text: 'Wider storm. Frozen survivors release ice blasts.', fx: 'shards', p: { radius: 3, charge: 0.12, burst: 0.18 } },
         ],
       },
     ],
@@ -199,9 +199,9 @@ export const SPECIALS: Record<string, SpecialDef> = {
         name: 'Impact',
         ranks: [
           { text: '+25 meteor damage.', p: { dmg: 25 } },
-          { text: '+30 meteor damage.', p: { dmg: 30 } },
+          { text: '+30 damage. Hurl foes out of impact zones.', fx: 'kick', p: { dmg: 30 } },
           { text: '+35 meteor damage.', p: { dmg: 35 } },
-          { text: '+40 meteor damage.', p: { dmg: 40 } },
+          { text: '+40 damage. Expose survivors.', fx: 'mark', p: { dmg: 40 } },
         ],
       },
       {
@@ -209,9 +209,9 @@ export const SPECIALS: Record<string, SpecialDef> = {
         name: 'Barrage',
         ranks: [
           { text: '+2 meteors.', p: { count: 2, dur: 0.1 } },
+          { text: '+3 meteors. Leave burning craters.', fx: 'embers', p: { count: 3, dur: 0.1, crater: 0.5 } },
           { text: '+3 meteors.', p: { count: 3, dur: 0.1 } },
-          { text: '+3 meteors.', p: { count: 3, dur: 0.1 } },
-          { text: '+4 meteors.', p: { count: 4, dur: 0.1 } },
+          { text: '+4 meteors. Freeze foes on impact.', fx: 'icyImpact', p: { count: 4, dur: 0.1, ice: 0.25 } },
         ],
       },
       {
@@ -219,9 +219,9 @@ export const SPECIALS: Record<string, SpecialDef> = {
         name: 'Wide Sky',
         ranks: [
           { text: 'Bigger impacts, recharges faster.', p: { blast: 0.2, area: 1, charge: 0.08 } },
-          { text: 'Bigger impacts, recharges faster.', p: { blast: 0.2, area: 1, charge: 0.08 } },
+          { text: 'Wider blasts. Slow distant survivors.', fx: 'snare', p: { blast: 0.2, area: 1, charge: 0.08 } },
           { text: 'Bigger impacts, recharges faster.', p: { blast: 0.3, area: 1, charge: 0.1 } },
-          { text: 'Huge impacts, recharges faster.', p: { blast: 0.3, area: 1.5, charge: 0.12 } },
+          { text: 'Wider blasts. Stagger nearby foes.', fx: 'pin', p: { blast: 0.3, area: 1.5, charge: 0.12 } },
         ],
       },
     ],
@@ -247,9 +247,9 @@ export const SPECIALS: Record<string, SpecialDef> = {
         name: 'Mass',
         ranks: [
           { text: 'Grinds harder, bigger collapse.', p: { dps: 20, implode: 60 } },
-          { text: 'Grinds harder, bigger collapse.', p: { dps: 25, implode: 70 } },
+          { text: 'More damage. Slow trapped enemies.', fx: 'snare', p: { dps: 25, implode: 70 } },
           { text: 'Grinds harder, bigger collapse.', p: { dps: 30, implode: 80 } },
-          { text: 'Crushing mass.', p: { dps: 35, implode: 100 } },
+          { text: 'More damage. Expose trapped enemies.', fx: 'mark', p: { dps: 35, implode: 100 } },
         ],
       },
       {
@@ -257,9 +257,9 @@ export const SPECIALS: Record<string, SpecialDef> = {
         name: 'Event Horizon',
         ranks: [
           { text: 'Wider pull.', p: { radius: 0.8, pull: 1.5 } },
+          { text: 'Wider pull. Sweep foes around the hero.', fx: 'spin', p: { radius: 0.8, pull: 1.5 } },
           { text: 'Wider pull.', p: { radius: 0.8, pull: 1.5 } },
-          { text: 'Wider pull.', p: { radius: 0.8, pull: 1.5 } },
-          { text: 'Huge, inescapable pull.', p: { radius: 1.2, pull: 2 } },
+          { text: 'Wider pull. The collapse flings survivors further.', fx: 'kick', p: { radius: 1.2, pull: 2 } },
         ],
       },
       {
@@ -267,9 +267,9 @@ export const SPECIALS: Record<string, SpecialDef> = {
         name: 'Recharge',
         ranks: [
           { text: 'Recharges 10% faster.', p: { charge: 0.1 } },
-          { text: 'Lasts longer, recharges faster.', p: { charge: 0.1, dur: 0.4 } },
+          { text: 'Recharge faster. Pin nearby survivors on collapse.', fx: 'pin', p: { charge: 0.1, dur: 0.4 } },
           { text: 'Recharges 12% faster.', p: { charge: 0.12 } },
-          { text: 'Lasts longer, recharges faster.', p: { charge: 0.15, dur: 0.5 } },
+          { text: 'Recharge faster. Freeze survivors on collapse.', fx: 'ice', p: { charge: 0.15, dur: 0.5 } },
         ],
       },
     ],

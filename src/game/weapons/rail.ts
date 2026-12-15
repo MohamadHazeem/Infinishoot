@@ -18,7 +18,7 @@ interface Trace {
   dz: number;
   len: number;
   t: number;
-  mega: boolean;
+  widthMul: number;
 }
 
 /**
@@ -29,6 +29,7 @@ interface Trace {
  * lightning onward.
  */
 export class Rail extends Weapon {
+  private volley = 0;
   private shotCd = 0;
   private mz = { x: 0, z: 0 };
   private hits: Enemy[] = [];
@@ -71,13 +72,13 @@ export class Rail extends Weapon {
 
   net(): number[] {
     const out = [this.muzzleT];
-    for (const t of this.traces) out.push(Math.round(t.x * 10) / 10, Math.round(t.z * 10) / 10, Math.round(Math.atan2(t.dz, t.dx) * 100) / 100, Math.round(t.len), Math.round(t.t * 100) / 100, t.mega ? 1 : 0);
+    for (const t of this.traces) out.push(Math.round(t.x * 10) / 10, Math.round(t.z * 10) / 10, Math.round(Math.atan2(t.dz, t.dx) * 100) / 100, Math.round(t.len), Math.round(t.t * 100) / 100, t.widthMul - 1);
     return out;
   }
   setNet(a: number[]): void {
     this.muzzleT = a[0] ?? 0;
     this.traces.length = 0;
-    for (let i = 1; i + 5 < a.length; i += 6) this.traces.push({ x: a[i], z: a[i + 1], dx: Math.cos(a[i + 2]), dz: Math.sin(a[i + 2]), len: a[i + 3], t: a[i + 4], mega: a[i + 5] === 1 });
+    for (let i = 1; i + 5 < a.length; i += 6) this.traces.push({ x: a[i], z: a[i + 1], dx: Math.cos(a[i + 2]), dz: Math.sin(a[i + 2]), len: a[i + 3], t: a[i + 4], widthMul: 1 + a[i + 5] });
   }
 
   update(dt: number, ctx: WeaponCtx): void {
@@ -113,7 +114,9 @@ export class Rail extends Weapon {
     const dx = Math.cos(angle);
     const dz = Math.sin(angle);
     const len = p.range;
-    const half = (p.width * Math.sqrt(ctx.stats.areaMul) * (mega ? 2 : 1)) / 2;
+    this.volley++;
+    const widthMul = (mega ? 2 : 1) * (p.pulse && this.volley % 3 === 0 ? 2.2 : p.alternate && this.volley % 2 === 0 ? 1.5 : 1);
+    const half = p.width * Math.sqrt(ctx.stats.areaMul) * widthMul / 2;
     const ox = this.mz.x;
     const oz = this.mz.z;
     const dmg = p.dmg * (mega ? 4 : 1);
@@ -124,19 +127,24 @@ export class Rail extends Weapon {
       return t >= -e.radius && t <= len + e.radius && Math.abs((e.x - ox) * dz - (e.z - oz) * dx) <= e.radius + half;
     });
     hit.sort((a, b) => (a.x - ox) * dx + (a.z - oz) * dz - ((b.x - ox) * dx + (b.z - oz) * dz));
+    let last: Enemy | undefined;
     for (const e of hit) {
       const t = (e.x - ox) * dx + (e.z - oz) * dz;
-      ctx.damage(e, dmg, { source: 'rail', dirX: dx, dirZ: dz, knockback: 6, hx: ox + dx * t, hz: oz + dz * t, canCrit: true, loud: true });
+      ctx.damage(e, dmg, { source: 'rail', dirX: dx, dirZ: dz, beamRadius: half, knockback: p.punch && e === hit[0] ? 15 : 6, hx: ox + dx * t, hz: oz + dz * t, canCrit: true, loud: true });
+      if (e.hp > 0) last = e;
       if (arcs > 0 && e.hp > 0) {
         arcs--;
         ctx.zap(e, 2, dmg * 0.35);
       }
     }
+    if (p.arcTip && last) ctx.zap(last, 1, dmg * 0.15);
+    if (p.muzzle) ctx.blast(ox, oz, 1.6, dmg * 0.15, this.color, 'rail');
+    if (p.tip) ctx.blast(ox + dx * len, oz + dz * len, 2.4, dmg * 0.3, this.color, 'rail');
     ctx.hitBarrels(dmg, (bx, bz) => {
       const t = (bx - ox) * dx + (bz - oz) * dz;
       return t > 0 && t < len && Math.abs((bx - ox) * dz - (bz - oz) * dx) < half + BARREL_RADIUS;
     });
-    this.traces.push({ x: ox, z: oz, dx, dz, len, t: 0, mega });
+    this.traces.push({ x: ox, z: oz, dx, dz, len, t: 0, widthMul });
     if (this.traces.length > TRACES) this.traces.shift();
     // Sparks along the line.
     for (let d = 1; d < len; d += 2.2) {
@@ -180,13 +188,13 @@ export class Rail extends Weapon {
   render(_alpha: number, ctx: WeaponCtx): void {
     const p = this.p;
     this.glowMat.color.set(this.color);
-    for (const t of this.traces) if (t.t < 0.1) this.spiral(t, p.width * Math.sqrt(ctx.stats.areaMul) * (t.mega ? 2 : 1));
+    for (const t of this.traces) if (t.t < 0.1) this.spiral(t, p.width * Math.sqrt(ctx.stats.areaMul) * t.widthMul);
     this.beams.forEach((b, i) => {
       const t = this.traces[i];
       b.core.visible = b.glow.visible = !!t;
       if (!t) return;
       const k = 1 - t.t / FADE;
-      const w = p.width * Math.sqrt(ctx.stats.areaMul) * (t.mega ? 2 : 1);
+      const w = p.width * Math.sqrt(ctx.stats.areaMul) * t.widthMul;
       const yaw = Math.atan2(t.dx, t.dz);
       for (const m of [b.core, b.glow]) {
         m.position.set(t.x, BULLET_Y, t.z);

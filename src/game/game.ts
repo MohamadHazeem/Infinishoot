@@ -531,6 +531,7 @@ export class Game implements HeroWorld {
   recycleFarEnemies = SpawningSys.recycleFarEnemies;
   nearestEnemy = CombatSys.nearestEnemy;
   enemiesInRadius = CombatSys.enemiesInRadius;
+  incomingBase = 0; // scoped to the current hit for front-plate wear
   damage = withRuleDamage(damageWithFeedback);
   updatePets = CompanionSys.updatePets;
   updateEliteMods = CombatSys.updateEliteMods;
@@ -551,12 +552,14 @@ export class Game implements HeroWorld {
   private readonly killScoped = withDifficulty(StatusesSys.killEnemy);
   killEnemy(e: Enemy, source: string, by: Hero | null): void {
     this.killDepth++;
+    this.juice.killing = true;
     try {
       const alive = e.active, wasBoss = e === this.boss;
       this.killScoped(e, source, by);
       if (alive && !e.active) this.mastery.kill(e, source, by, wasBoss);
     } finally {
       this.killDepth--;
+      this.juice.killing = this.killDepth > 0;
     }
   }
   blast = StatusesSys.blast;
@@ -1808,6 +1811,7 @@ export class Game implements HeroWorld {
     if (this.bossMaker.active) this.bossMaker.step(this, dt);
     if (this.director.enrageStep && this.boss?.active) BossFightSys.enragedEnemyStep(this, dt);
     else this.enemies.update(dt, this.enemyCtx);
+    this.juice.enemyStep = this.stepN;
     this.enemyCtx.lure = previousLure;
     HalloweenSys.halloweenStep.call(this, dt);
     lap('sim.enemies');
