@@ -122,7 +122,7 @@ import * as AnimSys from './systems/anim';
 import * as LookSys from './systems/look';
 import * as BossFightSys from './systems/bossFight';
 import { BossField } from './bossField';
-import { BossActs } from './bossesActs';
+import { BossActs, actTuning, counterOpen } from './bossesActs';
 import { enemyPhotoSubjects } from '../ui/photoSubjects';
 import { SceneBossIntro as BossIntro } from './cutscene';
 import type { BossApi } from './bosses';
@@ -402,7 +402,10 @@ export class Game implements HeroWorld {
   applyWorldEventNet = WorldEventsSys.applyWorldEventNet;
   worldEventLocal = WorldEventsSys.worldEventLocal;
   renderWorldEvent = WorldEventsSys.renderWorldEvent;
-  clearWorld = RunFlowSys.clearWorld;
+  clearWorld(): void {
+    BossFightSys.resetSkyDrop(this);
+    RunFlowSys.clearWorld.call(this);
+  }
   readonly mastery: Mastery;
   readonly echoes: EchoRuns;
   readonly biomeRules = new IslandField();
@@ -808,7 +811,10 @@ export class Game implements HeroWorld {
   mods2Crit = Mods2Sys.mods2Crit;
   mods2Heal = Mods2Sys.mods2Heal;
   setsStep = SetsSys.setsStep;
-  setsDamageMul = SetsSys.setsDamageMul;
+  // Compose at the non-fixed, post-Mod multiplier so flat bonuses double too.
+  setsDamageMul(e: Enemy, by: Hero): number {
+    return SetsSys.setsDamageMul.call(this, e, by) * (counterOpen(e) ? actTuning.damageMul : 1);
+  }
   setsHit = SetsSys.setsHit;
   setsKill = SetsSys.setsKill;
   setsBlastMul = SetsSys.setsBlastMul;
@@ -1026,6 +1032,8 @@ export class Game implements HeroWorld {
   readonly ambience: Ambience;
   /** Boss death: simulation runs slowed while a chain of explosions plays. */
   slowMoT = 0;
+  /** World speed while slowMoT runs (the boss kill-cam drops it to 0.15, src/game/bossSkyDrop.ts). */
+  slowMoScale = 0.35;
   bossBoom: { x: number; z: number; r: number; n: number; t: number; color: string } | null = null;
   trailT = 0;
   /** Co-op: index of the teammate the camera follows while you're downed (-1 = auto). */
@@ -1684,7 +1692,7 @@ export class Game implements HeroWorld {
       this.biomeRules.tips(this, dt);
       if (this.mode === 'fight') this.beatCombat.clientTick(dt);
       if (this.asym.word) this.asym.clientInput(this.hero);
-      this.clientUpdate(dt);
+      this.clientUpdate(dt * BossFightSys.clientKillScale(this));
       return;
     }
     const input = this.input;
@@ -1732,11 +1740,11 @@ export class Game implements HeroWorld {
       this.hostTick(false);
       return;
     }
-    this.updateBossBoom(dt);
-    // Boss death slow motion: the world runs at a third of the speed for a moment.
+    if (!BossFightSys.bossKillCamStep(this, dt)) this.updateBossBoom(dt); // the kill-cam takes the death explosions over
+    // Boss death slow motion: the host sets the speed for the whole team.
     if (this.slowMoT > 0) {
       this.slowMoT -= dt;
-      dt *= 0.35;
+      dt *= this.slowMoScale;
     }
 
     this.modeT += dt;
@@ -1810,6 +1818,8 @@ export class Game implements HeroWorld {
     updateElites2.call(this, dt);
     const previousLure = EnemyAiSys.preparePatrols(this, dt);
     if (this.bossMaker.active) this.bossMaker.step(this, dt);
+    // Frozen brains skip their timer tick. The counter still runs on combat time.
+    if (this.boss && this.boss.frozen > 0 && counterOpen(this.boss)) this.boss.t -= dt;
     if (this.director.enrageStep && this.boss?.active) BossFightSys.enragedEnemyStep(this, dt);
     else this.enemies.update(dt, this.enemyCtx);
     this.juice.enemyStep = this.stepN;

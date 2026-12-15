@@ -61,6 +61,7 @@ import { boardId, fetchTop, leaderboardEnabled } from '../../net/leaderboard';
 import { tickOnlineStop } from '../netFeel';
 import { closePingWheel, pingInput, pingKind } from '../teamPlay';
 import { updateGraphics } from './graphics';
+import { lateSkyDropFx, preRenderSkyDrop } from '../bossSkyDrop';
 import { bossCamera } from './bossLane';
 import { declutterTeamTags, eightpFrame, eightpPingOk } from './eightp';
 import { spectateFrame, spectating } from './spectate';
@@ -220,14 +221,14 @@ export function render(this: Game, alpha: number, frameDt: number): void {
   const netA = client ? netInterpAlpha(this) : a; // adaptive playout buffer (systems/netcode.ts)
   // Online hit-stop: hold the picture (not the simulation) for the local hero's heavy hits.
   const held = tickOnlineStop(this, frameDt);
-  const rdt = frozen || held ? 0 : frameDt * (this.slowMoT > 0 ? 0.35 : 1);
+  const rdt = frozen || held ? 0 : frameDt * (this.slowMoT > 0 ? this.slowMoScale : 1);
   this.localAudio(frameDt, frozen);
   soundscape.areaMusic = biomeForStage(this.arenaStage).music;
   updateSound.call(this, frameDt, frozen);
   updateVoiceLines.call(this, frozen); // voice channel + local hero barks
   this.input.rumbleOn = settings.rumble;
-  // Boss-kill slow motion (host/solo sim runs at 35%): cosmetic animation slows with it.
-  const slow = this.slowMoT > 0 ? 0.35 : 1;
+  // Boss-kill slow motion (clients follow the host clock): cosmetic animation slows with it.
+  const slow = this.slowMoT > 0 ? this.slowMoScale : 1;
   if (!frozen) {
     this.juice.tick(frameDt);
     if (!held) this.animTime += frameDt * slow;
@@ -267,6 +268,7 @@ export function render(this: Game, alpha: number, frameDt: number): void {
   this.enemies.familyReduceFlash = access.reduceFlash || !!this.juice.noise?.calm;
   this.enemies.familyColorblind = access.colorblind;
   prepareWeather2(this);
+  preRenderSkyDrop(this, frameDt, frozen); // clients: a falling boss's height (src/game/bossSkyDrop.ts)
   if (!held) this.enemies.render(client ? netA : a, this.animTime);
   presentCrowd(this.scene, renderQuality.level, this.enemies.activeCount);
   lap('ren.enemies');
@@ -423,6 +425,7 @@ export function render(this: Game, alpha: number, frameDt: number): void {
   lap('ren.worldfx');
   updateGraphics(this, frameDt); // graphics lane: destruction, anime look, water, fog, framing, customisation
   this.fx.impact.presentComic(this.isCombatMode && !access.reduceFlash && !settings.reduceScreenEffects);
+  lateSkyDropFx(this); // the boss kill-cam's impact frame (src/game/bossSkyDrop.ts)
   renderReadability.call(this);
   if (frameBoss) {
     const f = client ? netA : a, r = subject.radius, camera = this.cam.camera;

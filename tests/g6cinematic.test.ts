@@ -36,6 +36,9 @@ ok(cam.position.equals(origin) && cam.fov === fov, 'reduced screen effects retai
 shot.stop(); settings.reduceScreenEffects = false;
 
 g.spawnBoss(ENEMIES.king);
+// v3r6-boss: a boss that drops from the sky plays a splash card instead of a frozen close-up.
+ok(!g.bossIntro.active && !g.bossIntro.hold(0.1), 'a sky-drop entrance never freezes the solo world');
+g.bossIntro.start(g.boss!.uid, g.boss!.def.name, '', '#ffffff'); // the close-up itself (the Titan still uses it)
 ok(g.bossIntro.active && g.bossIntro.hold(0.1), 'a solo entrance protects the player while the camera is away');
 g.bossIntro.skip();
 ok(!g.bossIntro.active && !g.bossIntro.hold(0.1), 'skipping releases the solo hold');
