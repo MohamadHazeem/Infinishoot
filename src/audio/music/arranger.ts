@@ -1,3 +1,4 @@
+import { playsRefrain } from './refrains';
 import { degreeMidi, type Patch, type Style, type Section } from './composition';
 
 export function bassLength(pattern: (number | null)[], s: number): number {
@@ -29,26 +30,40 @@ export function feel(step: number, seed: number): number {
 
 const colours: Record<string, Patch> = {
   title: 'brass',
-  titleRemix: 'reed',
+  titleRemix: 'brass',
   meadow: 'reed',
   dunes: 'pluck',
-  frost: 'bell',
+  frost: 'tine',
   magma: 'brass',
-  neon: 'square',
+  neon: 'pulse',
   factory: 'mallet',
   sky: 'brass',
-  ruins: 'reed',
-  candy: 'mallet',
+  ruins: 'flute',
+  candy: 'tine',
   boss: 'brass',
   rex: 'growl',
   queen: 'reed',
   omega: 'brass',
   architect: 'organ',
   glitch: 'square',
+  halloween: 'organ',
+  kraken: 'reed',
+  raid: 'brass',
+  gauntlet: 'pulse',
 };
+const answers: Record<string, Patch> = {
+  titleRemix: 'flute', meadow: 'flute', dunes: 'reed', frost: 'flute',
+  magma: 'pulse', neon: 'tine', factory: 'organ', sky: 'reed', candy: 'mallet',
+  ruins: 'tine', halloween: 'pluck',
+};
+
 export function soloist(st: Style, section: Section, bar: number): Patch {
-  if (section === 'bridge') return 'mallet';
-  if (section === 'verse' && bar % 8 >= 4) return st.arp;
+  if (section === 'bridge') return st.arp;
+  if (playsRefrain(section, bar) && answers[st.name]) return answers[st.name];
+  if ((section === 'intro' || section === 'verse') && bar % 4 >= 2) {
+    // A second player completes the phrase. Rotate the answer on returns.
+    return bar < 4 ? st.arp : bar % 12 < 4 ? st.lead : bar % 12 < 8 ? colours[st.name] ?? st.lead : st.arp;
+  }
   return colours[st.name] ?? st.lead;
 }
 
