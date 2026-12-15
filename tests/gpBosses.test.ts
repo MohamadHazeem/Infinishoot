@@ -86,6 +86,7 @@ if (!process.env.GP_PROBE) {
   const { counterOpen, actTuning } = await import('../src/game/bossesActs');
   const { bossTuning, pace, startPhase, updateBoss } = await import('../src/game/bosses');
   const { enrageTarget } = await import('../src/game/bossRules');
+  const { skyDropStep, skyDropTuning } = await import('../src/game/bossSkyDrop');
   const { packEnemies, unpackEnemies } = await import('../src/net/codec');
   const { Enemy } = await import('../src/game/enemies');
   const { statusTuning } = await import('../src/game/game');
@@ -115,9 +116,11 @@ if (!process.env.GP_PROBE) {
   assert.equal(enrageTarget(2, 'assist'), 160);
   for (const id of ['king', 'rex', 'queen', 'omega']) {
     const e = setup(id);
+    g.boss = e;
     g.startBossIntro(e);
-    assert.equal(e.roarT, 0.25);
-    for (let frame = 0; frame < 60 && e.state !== 'windup'; frame++) tick(e);
+    // v3r6-boss: every core boss drops from the sky (short shadow without the stage timer), then acts at once.
+    assert.equal(e.roarT, skyDropTuning.shortLead + skyDropTuning.fall + skyDropTuning.landIdle);
+    for (let frame = 0; frame < 200 && e.state !== 'windup'; frame++) { skyDropStep(g, 1 / 60); tick(e); }
     assert.equal(e.state, 'windup');
     const m = mate.player;
     if (id === 'king') m.teleport(e.targetX, e.targetZ);

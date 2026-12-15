@@ -400,7 +400,10 @@ export class Game implements HeroWorld {
   applyWorldEventNet = WorldEventsSys.applyWorldEventNet;
   worldEventLocal = WorldEventsSys.worldEventLocal;
   renderWorldEvent = WorldEventsSys.renderWorldEvent;
-  clearWorld = RunFlowSys.clearWorld;
+  clearWorld(): void {
+    BossFightSys.resetSkyDrop(this);
+    RunFlowSys.clearWorld.call(this);
+  }
   readonly mastery: Mastery;
   readonly echoes: EchoRuns;
   readonly biomeRules = new IslandField();
@@ -1024,6 +1027,8 @@ export class Game implements HeroWorld {
   readonly ambience: Ambience;
   /** Boss death: simulation runs slowed while a chain of explosions plays. */
   slowMoT = 0;
+  /** World speed while slowMoT runs (the boss kill-cam drops it to 0.15, src/game/bossSkyDrop.ts). */
+  slowMoScale = 0.35;
   bossBoom: { x: number; z: number; r: number; n: number; t: number; color: string } | null = null;
   trailT = 0;
   /** Co-op: index of the teammate the camera follows while you're downed (-1 = auto). */
@@ -1681,7 +1686,7 @@ export class Game implements HeroWorld {
       this.biomeRules.tips(this, dt);
       if (this.mode === 'fight') this.beatCombat.clientTick(dt);
       if (this.asym.word) this.asym.clientInput(this.hero);
-      this.clientUpdate(dt);
+      this.clientUpdate(dt * BossFightSys.clientKillScale(this));
       return;
     }
     const input = this.input;
@@ -1729,11 +1734,11 @@ export class Game implements HeroWorld {
       this.hostTick(false);
       return;
     }
-    this.updateBossBoom(dt);
-    // Boss death slow motion: the world runs at a third of the speed for a moment.
+    if (!BossFightSys.bossKillCamStep(this, dt)) this.updateBossBoom(dt); // the kill-cam takes the death explosions over
+    // Boss death slow motion: the host sets the speed for the whole team.
     if (this.slowMoT > 0) {
       this.slowMoT -= dt;
-      dt *= 0.35;
+      dt *= this.slowMoScale;
     }
 
     this.modeT += dt;

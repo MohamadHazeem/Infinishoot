@@ -23,8 +23,10 @@ import { introTuning } from '../bossIntro';
 import type { Enemy, EnemyCtx } from '../enemies';
 import { smashCover } from '../coverBreak';
 import { bossVoiceCue } from '../../audio/voices';
-import { applyBossLaneNet, bossLaneHud, bossLaneNet, remixArrival, renderBossLane, titanDebug, titanStep, updateBossLane } from './bossLane';
+import { applyBossLaneNet, bossLaneHud, bossLaneNet, remixArrival, renderBossLane, stageBossDef, titanDebug, titanStep, updateBossLane } from './bossLane';
 import { applyBosses3Net, bosses3Net, makeBosses3Api, renderBosses3, updateBosses3 } from './bosses3';
+export { clientKillScale, resetSkyDrop } from '../bossSkyDrop';
+import { applySkyDropNet, beginSkyDrop, killCamStep, renderSkyDrop, skyDropNet, skyDrops, skyDropStep, skyDropTuning, type SkyDropNet } from '../bossSkyDrop';
 
 /** Mid-stage mini-bosses. */
 export const miniTuning = {
@@ -166,17 +168,33 @@ export function startBossIntro(this: Game, e: Enemy): void {
   const on = settings.bossIntros !== false;
   const core = coreBoss(e);
   const cinematic = on && settings.cinematics !== 'off';
-  startIntro(e, core ? (cinematic ? bossTuning.coreIntro : bossTuning.quickIntro) : on ? bossTuning.intro : 0.6);
   this.introUid = e.uid;
-  this.introLeft = introTuning.length;
   const voice = bossVoiceCue(e.def, 'intro'); // own roar, then the intro line (src/audio/voices.ts)
   this.vfx.sound(voice || cue('bossRoar', 'boss'), voice ? NaN : e.x, voice ? NaN : e.z);
+  // Sky drop (src/game/bossSkyDrop.ts): the boss falls onto its shadow and a short splash card
+  // plays at touchdown on every machine. No close-up, so no frozen world and no long idle.
+  const drop = beginSkyDrop(this, e);
+  if (drop >= 0) {
+    startIntro(e, drop);
+    e.hopY = skyDropTuning.height; // idle() grounds it: put it back up in the sky
+    this.introLeft = 0;
+    if (!on) this.hud.showBanner('WARNING!', `${e.def.name.toUpperCase()} APPROACHES`, 2.2);
+    remixArrival.call(this, e);
+    return;
+  }
+  startIntro(e, core ? (cinematic ? bossTuning.coreIntro : bossTuning.quickIntro) : on ? bossTuning.intro : 0.6);
+  this.introLeft = introTuning.length;
   this.vfx.shake(NaN, NaN, 0.6);
   if (on) {
     if (!core || cinematic) this.slowMoT = Math.max(this.slowMoT, core ? bossTuning.quickIntro : 0.9);
     this.bossIntro.start(e.uid, e.def.name, e.def.title ?? '', e.def.bodyColor);
   } else this.hud.showBanner('WARNING!', `${e.def.name.toUpperCase()} APPROACHES`, 2.2);
   remixArrival.call(this, e); // rematches say so (systems/bossLane.ts)
+}
+
+/** Host step (Game.update, before the old death explosions): the boss kill-cam. True while it plays. */
+export function bossKillCamStep(g: Game, dt: number): boolean {
+  return killCamStep(g, dt);
 }
 
 /** Local skip (any machine): the host also cuts the slow motion and the boss's idle short. */
@@ -312,6 +330,7 @@ export function updateEnrage(g: Game, dt: number): void {
 
 /** Host step: boss moves' gameplay, mini-bosses. */
 export function updateBossFight(this: Game, dt: number): void {
+  skyDropStep(this, dt, stageBossDef); // the landing shadow, the fall and the touchdown (src/game/bossSkyDrop.ts)
   updateEnrage(this, dt);
   const f = this.bossField;
   const T = bossMoveTuning;
@@ -456,10 +475,10 @@ export function updateMiniBoss(this: Game, dt: number): void {
 }
 
 /** Host: boss extras for the snapshot. */
-type TimedBossNet = BossNet & { rage?: [step: number, remaining: number] };
+type TimedBossNet = BossNet & SkyDropNet & { rage?: [step: number, remaining: number] };
 
 export function bossNet(this: Game): TimedBossNet {
-  return { rage: this.boss?.active ? [this.director.enrageStep, this.director.enrageIn] : undefined, ...this.bossField.pack(this.bossField.bossesIn(this.enemies.list), (e) => (e.uid === this.introUid ? Math.max(0, this.introLeft) : 0)), ...bossLaneNet.call(this), g: bosses3Net.call(this), bi3: biome3Net.call(this) };
+  return { rage: this.boss?.active ? [this.director.enrageStep, this.director.enrageIn] : undefined, ...skyDropNet(this), ...this.bossField.pack(this.bossField.bossesIn(this.enemies.list), (e) => (e.uid === this.introUid ? Math.max(0, this.introLeft) : 0)), ...bossLaneNet.call(this), g: bosses3Net.call(this), bi3: biome3Net.call(this) };
 }
 
 /** Client: mirror the host's boss state, and start the entrance when the host does. */
@@ -468,6 +487,7 @@ export function applyBossNet(this: Game, n: TimedBossNet | undefined): void {
   const valid = Array.isArray(rage) && rage.length === 2 && Number.isSafeInteger(rage[0]) && rage[0] >= 0 && Number.isSafeInteger(rage[1]) && rage[1] >= 0;
   this.director.enrageStep = valid ? rage[0] : 0;
   this.director.enrageIn = valid ? rage[1] : 0;
+  applySkyDropNet(this, n);
   if (!n) return;
   this.bossField.unpack(n, (uid) => this.netEnemies.get(uid));
   applyBossLaneNet.call(this, n); // the Titan and the boss duel
@@ -476,7 +496,7 @@ export function applyBossNet(this: Game, n: TimedBossNet | undefined): void {
   for (const [uid, , , , intro] of n.b) {
     if (intro < 0.3 || this.bossIntro.uid === uid) continue;
     const e = this.netEnemies.get(uid);
-    if (!e || !e.def.boss) continue;
+    if (!e || !e.def.boss || skyDrops(e.def)) continue; // droppers play their splash from the drop state
     this.bossIntro.uid = uid;
     if (settings.bossIntros !== false) this.bossIntro.start(uid, e.def.name, e.def.title ?? '', e.def.bodyColor, Math.max(0, introTuning.length - intro));
     else this.hud.showBanner('WARNING!', `${e.def.name.toUpperCase()} APPROACHES`, 2.2);
@@ -496,6 +516,7 @@ export function renderBossFight(this: Game, frameDt: number, paused: boolean): v
   const boss = this.role === 'client' ? f.bossesIn(this.enemies.list).find((e) => e.def.boss) : this.boss;
   if (this.bossIntro.active && (this.mode !== 'fight' || !boss?.active)) this.bossIntro.stop(this.cam.camera);
   if (this.bossIntro.active && boss) this.bossIntro.update(paused ? 0 : frameDt, this.playerPos, boss, this.lead, this.cam.camera);
+  renderSkyDrop(this, frameDt, paused, boss); // shadow, splash card, boss-fight weather (src/game/bossSkyDrop.ts)
   // Music: boss phase changes (0 when no boss).
   const ph = boss && boss.active && boss.def.boss ? Math.min(3, boss.phase) : 0; // the Titan's core phase (4) plays as the last
   if (ph !== f.musicPhase) {

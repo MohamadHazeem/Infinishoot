@@ -155,6 +155,11 @@ export class Ambience {
   strikes = 0;
   /** How far the last strike was, 0 = overhead .. 1 = far (thunder delay and volume). */
   strikeDist = 0;
+  /** Boss-fight storm 0..1 (lane v3r6-boss, src/game/bossSkyDrop.ts): motes blow harder and thicker, tufts sway wider. */
+  storm = 0;
+  /** A storm lightning flash (any weather), seconds into it (-1 = none). */
+  private stormT = -1;
+  private stormF = 0;
   /** Sky Fortress wind (direction and acceleration), set every frame by the look system. */
   readonly wind = { x: 1, z: 0, s: 0 };
   /** REDUCE FLASHING: lightning becomes a faint, smooth glow (set from settings each frame). */
@@ -361,7 +366,7 @@ export class Ambience {
    */
   tintSky(): void {
     const k = this.rain * rainTuning.dark;
-    const f = Math.min(this.flash, this.noise.flashCap);
+    const f = Math.min(Math.max(this.flash, this.stormF), this.noise.flashCap);
     if (k <= 0 && f <= 0) return;
     const g = retroGlobals;
     // Keep the neon glow and sunlit deck visible through a shower.
@@ -383,10 +388,20 @@ export class Ambience {
     }
   }
 
+  /** A lightning flash for a boss phase break or storm (cosmetic, local; REDUCE FLASHING keeps it faint). */
+  stormFlash(): void {
+    if (weatherSettings.enabled && !reducedMotion()) this.stormT = 0;
+  }
+
   /** `cx, cz`: camera target. `walkers`: positions that push grass aside. */
   render(dt: number, cx: number, cz: number, walkers: { x: number; z: number; speed?: number; rig?: { materials: THREE.ShaderMaterial[] } }[]): void {
     this.t += dt;
     this.updateRain(dt, cx, cz);
+    if (this.stormT >= 0 && dt > 0) {
+      this.stormT += dt;
+      this.stormF = flashCurve(this.stormT, this.reduceFlash) * (this.reduceFlash ? rainTuning.flashReduced : rainTuning.flash * 0.75);
+      if (this.stormT > 0.5) this.stormT = -1;
+    } else if (this.stormT < 0) this.stormF = 0;
     this.light.x = cx;
     this.light.z = cz;
     this.light.rain = weatherSettings.enabled ? this.rain : 0;
@@ -394,7 +409,8 @@ export class Ambience {
     for (const walker of walkers) if (walker.rig) this.light.watchRig(walker.rig);
     const st = this.style;
     const rainK = this.weather === 'rain' ? this.rain : 1;
-    const n = st && weatherSettings.enabled ? Math.floor(st.count * this.density * fxQuality.ambience * rainK) : 0;
+    const storm = this.storm;
+    const n = st && weatherSettings.enabled ? Math.min(MAX_MOTES, Math.floor(st.count * this.density * fxQuality.ambience * rainK * (1 + storm * 0.6))) : 0;
     if (st && this.weather === 'rain') this.renderRain(dt, cx, cz, n, st);
     else if (st) {
       // Sand blows in gusts; wind streaks follow the Sky Fortress wind; everything else drifts steadily.
@@ -403,8 +419,9 @@ export class Ambience {
       const tumble = TUMBLE.has(this.weather!);
       const glow = this.weather === 'fireflies' || this.weather === 'aurora';
       const gust = gusty ? 0.35 + 0.65 * Math.max(0, Math.sin(this.t * 0.6) * Math.sin(this.t * 0.23 + 1)) : windy ? Math.min(1, 0.25 + this.wind.s / 6) : 1;
-      const vx = windy ? this.wind.x * (4 + this.wind.s * 3) : st.vel[0] * gust;
-      const vz = windy ? this.wind.z * (4 + this.wind.s * 3) : st.vel[2];
+      const blow = 1 + storm * 1.6;
+      const vx = (windy ? this.wind.x * (4 + this.wind.s * 3) : st.vel[0] * gust) * blow;
+      const vz = (windy ? this.wind.z * (4 + this.wind.s * 3) : st.vel[2]) * blow;
       for (let i = 0; i < n; i++) {
         const w = Math.sin(this.t * 1.3 + this.ph[i]) * st.wobble;
         this.x[i] += (vx + w * 0.5) * dt;
@@ -466,7 +483,7 @@ export class Ambience {
       const ease = this.v.x || this.v.z ? attack : release;
       this.bendX[i] += (this.v.x - this.bendX[i]) * ease;
       this.bendZ[i] += (this.v.z - this.bendZ[i]) * ease;
-      const sway = Math.sin(this.t * 2.1 + x * 0.35 + z * 0.22) * 0.18 + Math.sin(this.t * 3.7 + x) * 0.05;
+      const sway = (Math.sin(this.t * 2.1 + x * 0.35 + z * 0.22) * 0.18 + Math.sin(this.t * 3.7 + x) * 0.05) * (1 + storm * 1.5);
       // Yaw the blades first. The contact and its recovery stay in world space.
       this.e.set(this.bendZ[i], this.tr[i], sway - this.bendX[i], 'ZXY');
       this.q.setFromEuler(this.e);
