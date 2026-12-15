@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Game } from '../game/game';
+import { noiseFor } from './noiseGovernor';
 import { alignSafetyRing } from './rigOverlay';
 
 /**
@@ -195,7 +196,8 @@ export class AlertMarkers {
   private markers?: THREE.InstancedMesh[];
   private point = new THREE.Vector3();
   private heroPoints: THREE.Vector3[] = [];
-  private occupied = new Set<number>();
+  private points = new Float32Array(96 * 16);
+  private cells = new Int32Array(4);
 
   /** WorldEventView submits the three camera-facing, depth-disabled marker
    * pools immediately before the HUD. Keep the chest/head area clear and
@@ -224,27 +226,36 @@ export class AlertMarkers {
       hero.y += 1;
       hero.applyMatrix4(cam.matrixWorldInverse);
     }
-    this.occupied.clear();
+    const noise = noiseFor(g.scene);
+    noise.raid = true;
+    let used = 0;
     for (const mesh of this.markers) {
       const a = mesh.instanceMatrix.array;
       let count = 0;
-      for (let i = 0; i < mesh.count; i++) {
-        const offset = i * 16;
-        point.fromArray(a, offset + 12).applyMatrix4(cam.matrixWorldInverse);
-        let hidden = false;
-        for (let j = 0; j < heroes; j++) {
-          const hero = this.heroPoints[j];
-          const k = point.z / hero.z;
-          if (Math.abs(point.x - hero.x * k) < 1.35 && Math.abs(point.y - hero.y * k) < 1.8) {
-            hidden = true;
-            break;
+      this.points.set(a);
+      while (used < this.cells.length) {
+        let best = -1, dist = used ? 49 : 196, key = 0;
+        for (let i = 0; i < mesh.count; i++) {
+          const offset = i * 16;
+          point.fromArray(this.points, offset + 12);
+          const d = (point.x-noise.x)**2 + (point.z-noise.z)**2;
+          if (d >= dist) continue;
+          point.applyMatrix4(cam.matrixWorldInverse);
+          const cell = Math.round(point.x / 1.4) + 1024 * Math.round(point.y / 1.4);
+          let hidden = false;
+          for (let j = 0; j < used; j++) if (this.cells[j] === cell) hidden = true;
+          for (let j = 0; j < heroes; j++) {
+            const hero = this.heroPoints[j];
+            const k = point.z / hero.z;
+            if (Math.abs(point.x - hero.x*k) < 1.35 && Math.abs(point.y - hero.y*k) < 1.8) hidden = true;
           }
+          if (hidden) continue;
+          best = offset; dist = d; key = cell;
         }
-        if (hidden) continue;
-        const cell = Math.round(point.x / 0.85) + 1024 * Math.round(point.y);
-        if (this.occupied.has(cell)) continue;
-        this.occupied.add(cell);
-        if (count !== i) a.copyWithin(count * 16, offset, offset + 16);
+        if (best < 0) break;
+        this.cells[used++] = key;
+        for (let j = 0; j < 16; j++) a[count*16+j] = this.points[best+j] * (j < 12 ? .65 : 1);
+        a[count*16+13] -= .25;
         count++;
       }
       // The marker pool has already queued the live range for upload.

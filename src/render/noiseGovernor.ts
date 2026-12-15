@@ -6,7 +6,7 @@ export const noiseTuning = {
   crowdStart: 70, crowdFull: 260, bulletWeight: 0.28, heroWeight: 18,
   particles: 900, crowdedParticles: 180,
   smoke: 90, crowdedSmoke: 18,
-  debris: 100, crowdedDebris: 24,
+  debris: 12, crowdedDebris: 4,
   impacts: 100, crowdedImpacts: 24,
   lights: 30, crowdedLights: 6,
   numbers: 70, crowdedNumbers: 14,
@@ -41,6 +41,9 @@ export function nearbyShots(b: { count: number; team: Uint8Array; x: Float32Arra
 
 export class NoiseGovernor {
   active = false;
+  /** A live arena has a local hero. Ambient previews keep distant cues. */
+  arena = false;
+  raid = false;
   pressure = 0;
   x = 0;
   z = 0;
@@ -49,7 +52,7 @@ export class NoiseGovernor {
   readonly opacityUniform = { value: 1 };
   private shotPressure = 0;
 
-  detailCopies(quality: number): number { return this.calm ? 1 : detail[quality]; }
+  detailCopies(quality: number): number { return this.arena || this.calm ? 1 : detail[quality]; }
   particleLimit(quality: number): number {
     return Math.floor(simultaneous[quality] * (1-0.85*this.shotPressure) * (this.calm ? 0.35 : 1));
   }
@@ -66,6 +69,7 @@ export class NoiseGovernor {
   begin(dt: number, enemies: number, bullets: number, heroes: number, x: number, z: number, calm = false, shots = 0): void {
     const first = !this.active;
     this.active = true;
+    this.raid = false;
     this.x = x;
     this.z = z;
     this.calm = calm;

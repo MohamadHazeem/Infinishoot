@@ -52,7 +52,7 @@ import { bossTuning, omegaTuning } from '../enemies';
 import { streaks } from '../streaks';
 import { lap, lapStart } from '../../core/prof';
 import { closeHero, presentCrowd } from '../../render/lod';
-import { showBlinkingHero } from '../../render/rigOverlay';
+import { shadowRigs, showBlinkingHero } from '../../render/rigOverlay';
 import { renderQuality } from '../../render/quality';
 import { setHeroDetail } from '../heroModel';
 import { viewCull } from '../../render/viewCull';
@@ -243,6 +243,8 @@ export function render(this: Game, alpha: number, frameDt: number): void {
     h.player.cheer = this.mode === 'cleared';
     h.player.focus = h === local && h.ctx.charging;
     const rig = h.player.rig;
+    rig.root.userData.localMarker = h === local;
+    rig.root.userData.calmPose = !!this.juice.noise?.calm;
     if (rig.detailSeed !== this.seed) {
       rig.detailSeed = this.seed;
       setHeroDetail(rig, closeHero(renderQuality.level, this.heroes.length, h === local));
@@ -328,7 +330,9 @@ export function render(this: Game, alpha: number, frameDt: number): void {
   this.renderTime(frameDt); // time lane: cinematic camera beats and its HUD (systems/time.ts)
   if (frameBoss && timeState(this).view?.kind === 'bt') this.cam.frameCloseCall(subject.x, subject.z, subject.radius);
 
-  if (inMenu || p.dead) this.reticle.style.display = 'none';
+  const wantAim = !inMenu && !p.dead && (input.device === 'pad' || input.mouse.inside);
+  const groundAim = wantAim && renderQuality.worldEffects && this.isCombatMode;
+  if (!wantAim || groundAim) this.reticle.style.display = 'none';
   else if (input.device === 'pad') {
     this.tmp.set(this.playerPos.x + p.aim.x * 5, AIM_HEIGHT, this.playerPos.z + p.aim.z * 5).project(this.cam.camera);
     this.reticle.style.transform = `translate(${((this.tmp.x + 1) / 2) * innerWidth}px, ${((1 - this.tmp.y) / 2) * innerHeight}px)`;
@@ -359,6 +363,11 @@ export function render(this: Game, alpha: number, frameDt: number): void {
     this.shownCharge = meter;
     this.reticle.style.setProperty('--charge', String(Math.min(1, meter)));
     this.reticle.dataset.charge = state;
+  }
+
+  if (!this.fx.aim.draw(this, groundAim, meter) && groundAim) {
+    this.reticle.style.transform = `translate(${input.mouse.x}px, ${input.mouse.y}px)`;
+    this.reticle.style.display = '';
   }
 
   // Client-side stage fade (the host fades itself in updateTransition).
@@ -392,7 +401,7 @@ export function render(this: Game, alpha: number, frameDt: number): void {
   this.hud.setDowned(this.heroes.length > 1 && this.isCombatMode && this.hero.player.dead ? { revive01: Math.min(1, this.hero.reviveT / REVIVE_TIME) } : null);
   this.renderChestPointer();
   lap('ren.hudbits');
-  this.dmg.render(rdt, this.cam.camera);
+  this.dmg.render(rdt, this.cam.camera, frameBoss ? subject : null);
   lap('ren.dmgnums');
   const boss = client ? this.netBoss : this.boss && this.boss.active ? { name: this.boss.def.name, hp01: Math.max(0, this.boss.hp / this.boss.maxHp) } : null;
   this.updateMusic(frameDt, boss);
@@ -400,6 +409,10 @@ export function render(this: Game, alpha: number, frameDt: number): void {
   lap('ren.music+sky');
   if (onTitle) titleLook(this, frameDt);
   else this.updateLook(frameDt);
+  const marker = shadowRigs.get(p.rig.root);
+  const gauge = !!marker?.ring.visible && p.rig.root.visible && renderQuality.worldEffects && !p.noDash;
+  if (gauge) marker.telemetry(p.dashStock || p.dashReady01, p.dashMax, meter);
+  this.hud.setCompact(!settings.classicHud && this.isCombatMode, gauge);
   renderField(this, a, held);
   lap('ren.look');
   this.updateSkyFx(frameDt);
@@ -409,6 +422,7 @@ export function render(this: Game, alpha: number, frameDt: number): void {
   renderWeather2(this);
   lap('ren.worldfx');
   updateGraphics(this, frameDt); // graphics lane: destruction, anime look, water, fog, framing, customisation
+  this.fx.impact.presentComic(this.isCombatMode && !access.reduceFlash && !settings.reduceScreenEffects);
   renderReadability.call(this);
   if (frameBoss) {
     const f = client ? netA : a, r = subject.radius, camera = this.cam.camera;

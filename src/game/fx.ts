@@ -1,4 +1,5 @@
 import type { Game } from './game';
+import { GroundAim } from '../render/groundAim';
 import { friendlyTint, ImpactView } from '../render/vfxImpacts';
 import { dangerLayer, fadeFriendlyMaterial, noiseFor, type NoiseGovernor } from '../render/noiseGovernor';
 import * as THREE from 'three';
@@ -74,7 +75,9 @@ function makePool(scene: THREE.Scene, geo: THREE.BufferGeometry, warning = false
 }
 
 export type RingStyle = 'friendly' | 'countdown' | 'danger';
-function ringStyle(grow: number, color: THREE.ColorRepresentation): RingStyle {
+// Compatibility for older six-field ring records. New callers supply the
+// style via ringCue, so a skin colour can never override an explicit cue.
+function legacyRingStyle(grow: number, color: THREE.ColorRepresentation): RingStyle {
   if (color === '#ff3df0' || color === '#ff2d4a') return 'danger';
   return grow < 1 ? 'countdown' : 'friendly';
 }
@@ -83,6 +86,7 @@ const sceneFx = new WeakMap<THREE.Scene, Fx>();
 export const fxFor = (scene: THREE.Scene): Fx | undefined => sceneFx.get(scene);
 
 export class Fx {
+  readonly aim = new GroundAim();
   readonly impact: ImpactView;
   private stars: FxPool;
   private rings: FxPool;
@@ -138,11 +142,12 @@ export class Fx {
   /** The legacy wire has no style byte. Preserve countdown and hazard
    * semantics, then resolve shockwave identity from the mirrored field. */
   ring(x: number, z: number, size: number, grow: number, color: THREE.ColorRepresentation, life = 0.3,
-    style: RingStyle = ringStyle(grow, color)) {
+    explicit?: RingStyle) {
+    const style = explicit ?? legacyRingStyle(grow, color);
     const warning = style !== 'friendly';
     // Keep the authored warning colour for standalone previews. Apply
     // the live combat palette only when drawing a game on either peer.
-    if (warning && this.warnings.count < MAX) this.danger[this.warnings.count] = Number(style === 'danger');
+    if (warning && this.warnings.count < MAX) this.danger[this.warnings.count] = style === 'danger' ? 1 : explicit ? 2 : 0;
     this.add(warning ? this.warnings : this.rings, x, 0.06, z, size, life, color, grow);
   }
 
@@ -157,6 +162,7 @@ export class Fx {
   }
 
   clear(): void {
+    this.aim.clear();
     this.impact.clear();
     this.beams.count = 0;
     this.stars.count = this.rings.count = this.warnings.count = 0;
@@ -215,8 +221,8 @@ export class Fx {
         rg.mesh.setMatrixAt(i, this.m4);
         this.c.copy(rg.colors[i]);
         if (rg !== this.warnings) this.c.multiplyScalar(1 - k);
-        else if (game && this.danger[i]) this.c.setHex(0xff2d4a);
-        else if (game?.bossField) {
+        else if (game && this.danger[i] === 1) this.c.setHex(0xff2d4a);
+        else if (game?.bossField && !this.danger[i]) {
           // Both snapshots and the effects bus round positions. Match the
           // delayed front at the same point, irrespective of palette or size.
           for (const wave of game.bossField.waves) {
@@ -225,7 +231,7 @@ export class Fx {
               break;
             }
           }
-        } else if (this.c.getHex() === 0xffcd75) {
+        } else if (!this.danger[i] && !game?.bossField && this.c.getHex() === 0xffcd75) {
           // Standalone legacy ring previews have no BossField.
           this.c.setHex(0xff2d4a);
         }
@@ -554,7 +560,21 @@ export function muzzleGeometry(family: MuzzleFamily): THREE.BufferGeometry {
   else if (family === 'arc') g = starGeometry(4, 0.26).rotateZ(0.36);
   else if (family === 'spread') g = starGeometry(7, 0.34).scale(1.35, 0.8, 1);
   else if (family === 'explosive') g = new THREE.OctahedronGeometry(0.48).translate(0, 0, 0.29);
-  else g = new THREE.ConeGeometry(0.51, 1.38, 5).rotateX(Math.PI / 2).translate(0, 0, 0.58);
+  else {
+    // A jagged star at the barrel, long spear along local +Z.
+    const points: number[] = [];
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4 + .26;
+      const r = i % 2 ? .22 : i === 2 ? .72 : .59;
+      const b = a + Math.PI / 4;
+      const s = i % 2 ? i === 1 ? .72 : .59 : .22;
+      const x = Math.cos(a)*r, y = Math.sin(a)*r, u = Math.cos(b)*s, v = Math.sin(b)*s;
+      points.push(x,y,.37, u,v,.37, 0,0,1.56, u,v,.37, x,y,.37, 0,0,-.17);
+    }
+    g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+    g.computeVertexNormals();
+  }
   muzzleGeometries.set(family, g);
   return g;
 }

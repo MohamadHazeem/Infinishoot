@@ -553,6 +553,17 @@ export class HudDock {
   readonly boss: DockBox = { x: 0, y: 0, w: 0, h: 0, dir: 0, off: 0 };
   private items: DockEl[] = [];
   private boxes: DockBox[] = [];
+  private measured = 0;
+
+  /** Reuse the last post-paint pass. No layout reads from floating text. */
+  obscures(x: number, y: number, w: number, h: number): boolean {
+    for (let i = 0; i < this.measured; i++) {
+      const b = this.boxes[i];
+      if (x + w >= b.x && x - w <= b.x + b.w && y + h >= b.y + b.off && y - h <= b.y + b.off + b.h) return true;
+    }
+    return false;
+  }
+
   private live: HTMLElement[] = [];
   // Keep local CSS lengths. UI SCALE and HudFit can change zoom between measurements.
   private applied = new Map<HTMLElement, number>();
@@ -631,6 +642,7 @@ export class HudDock {
       this.zooms[n] = zoom;
       this.live[n++] = el;
     }
+    this.measured = n;
     resolveDock(this.boxes, n, dockTuning.gap, viewH, centreBox(window.innerWidth, viewH, this.centre));
     // All reads are done: the fit pass may now write its attributes, then the nudges.
     const ui = Number(document.documentElement.style.getPropertyValue('--ui')) || 1;

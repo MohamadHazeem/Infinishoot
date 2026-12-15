@@ -919,7 +919,7 @@ function warningPaint(scene: THREE.Scene, kind: Warning, phase: THREE.IUniform<n
   m.forceSinglePass = true;
   m.uniforms.uTravel = phase;
   m.uniforms.uInk = { value: new THREE.Color(kind === 'copy' ? 0xbb45ff : kind === 'spawn' ? 0xff972f : 0xf50410) };
-  m.uniforms.uEdge = { value: new THREE.Color(kind === 'copy' ? 0xeaabff : kind === 'spawn' ? 0xffbd5d : 0xff3435) };
+  m.uniforms.uEdge = { value: new THREE.Color(kind === 'copy' ? 0xeaabff : kind === 'spawn' ? 0xffbd5d : 0xffb878) };
   m.uniforms.uWeight = { value: kind === 'spawn' ? 0.62 : 1 };
   m.uniforms.uHighContrast = contrast;
   // Compare in the view plane at the decal depth. This protects the head
@@ -929,12 +929,24 @@ function warningPaint(scene: THREE.Scene, kind: Warning, phase: THREE.IUniform<n
     uniform vec4 uHero;
     uniform float uTravel;
     out vec2 vUvP;
+    out vec2 vEnd;
     out vec2 vChest;
     flat out float vNarrow;
     void main() {
       vec3 local = position;
       // Leave enough ink to sample on a 288-line LOW target.
       ${ring ? 'if (uTravel < 0.0 && uv.y < 0.5) local.xz *= 0.93;' : ''}
+      vEnd = vec2(5.0);
+      ${kind === 'lane' ? `
+        // Pack the final height band's flag in the unused Y scale. Expand
+        // only in the shader so the original end point stays exact.
+        if (uTravel >= 0.0 && instanceMatrix[1].y > 1.5) {
+          float w = length(instanceMatrix[0].xz), len = max(0.01,length(instanceMatrix[2].xz));
+          local.x *= max(1.0, 1.1 / w);
+          local.z += (1.0 - uv.y) * 0.55 / len;
+          vEnd = vec2(local.x*w, (local.z-1.0)*len);
+        }
+      ` : ''}
       vec4 world = instanceMatrix * vec4(local, 1.0);
       vec4 mv = viewMatrix * world;
       vec4 hero = viewMatrix * vec4(uHero.x, world.y + ${ring ? '1.94' : '1.52'}, uHero.y, 1.0);
@@ -942,6 +954,7 @@ function warningPaint(scene: THREE.Scene, kind: Warning, phase: THREE.IUniform<n
       vec2 width = instanceMatrix[0].xz;
       vNarrow = ${ring ? '0.0' : '1.0 - step(0.301 * 0.301, dot(width, width))'};
       vUvP = uv;
+      ${kind === 'lane' ? 'vUvP = vec2(local.x+0.5,1.0-local.z);' : ''}
       gl_Position = projectionMatrix * mv;
     }`;
   m.fragmentShader = /* glsl */ `
@@ -952,11 +965,16 @@ function warningPaint(scene: THREE.Scene, kind: Warning, phase: THREE.IUniform<n
     uniform float uTravel;
     uniform float uHighContrast;
     in vec2 vUvP;
+    in vec2 vEnd;
     layout(location=0) out vec4 outColor;
     void main() {
       if (uTravel < 0.0) {
-        float line = ${ring ? '1.0' : 'step(0.41, abs(vUvP.x - 0.5))'};
-        float a = mix(mix(0.10, 0.85, line), 0.55 + uHighContrast * 0.35, vNarrow);
+        ${ring ? `
+          float a = mix(.18 + uHighContrast*.23, .85, step(.98,dot(vChest,vChest)));
+        ` : `
+          float line = step(.41,abs(vUvP.x-.5));
+          float a = mix(mix(.10,.85,line), .88, vNarrow);
+        `}
         outColor = vec4(mix(uInk, vec3(1.0), uHighContrast), a * uWeight);
         return;
       }
@@ -968,12 +986,21 @@ function warningPaint(scene: THREE.Scene, kind: Warning, phase: THREE.IUniform<n
         float ink = step(0.73, across) * (1.0 - step(0.42, pixel));
       ` : `
         float across = min(vUvP.x, 1.0 - vUvP.x);
-        float along = vUvP.y * 10.0;
+        float along = vUvP.y * 7.0;
+        ${kind === 'lane' ? `
+          float r = length(vEnd);
+          float crossTick = min(abs(vEnd.x),abs(vEnd.y));
+          if (abs(r-0.33)<0.080 || (r<0.5 && crossTick<0.045)) {
+            outColor = vec4(mix(uInk,vec3(1.0),max(uHighContrast,step(0.042,abs(r-0.33)))),1.0);
+            return;
+          }
+          if (across<0.0 || vUvP.y<0.0) discard;
+        ` : ''}
         float pixel = fwidth(vUvP.x);
-        float rail = 1.0 - step(clamp(2.8 * pixel, 0.036, 0.5), across);
+        float rail = 1.0 - step(clamp(4.0 * pixel, 0.057, 0.5), across);
         float ink = (1.0 - step(pixel * 0.86, across)) * (1.0 - step(0.1, pixel));
       `}
-      float dash = step(0.71, fract(along + uTravel));
+      float dash = step(0.79, fract(along + uTravel));
       vec3 edge = mix(uInk, uEdge, dash);
       edge = mix(edge, vec3(1.0), uHighContrast);
       vec3 c = mix(edge, vec3(0.105,0.009,0.036) * (1.0-uHighContrast), ink);
@@ -981,7 +1008,7 @@ function warningPaint(scene: THREE.Scene, kind: Warning, phase: THREE.IUniform<n
       // Never fade the lane rails. Only thin overlapping circular
       // countdowns across the face, well above the foot marker.
       float alpha = mix(mix(0.026, 0.11, clear), 0.79 + dash * 0.12 + uHighContrast * 0.09, rail);
-      ${ring ? 'alpha *= mix(0.10 + 0.40 * uHighContrast, 1.0, smoothstep(0.40, 1.16, dot(vChest, vChest)));' : ''}
+      ${ring ? 'alpha *= mix((0.32 + 0.4*uHighContrast) * step(0.42,across), 1.0, smoothstep(0.55, 1.46, dot(vChest, vChest)));' : ''}
       outColor = vec4(c, alpha * uWeight);
     }`;
   return m;
@@ -990,24 +1017,31 @@ function warningPaint(scene: THREE.Scene, kind: Warning, phase: THREE.IUniform<n
 // Resolve overlaps within a strike volley in the existing fill draw. Later
 // discs only add the area outside earlier ones. Keep every countdown stroke.
 const STRIKE_MASKS = 8;
-function strikeFill() {
+function strikeFill(scene: THREE.Scene) {
   const m = readableMaterial('#ff2d4a');
   m.forceSinglePass = true;
+  m.uniforms.uHero = noiseFor(scene).heroUniform;
   m.uniforms.uDiscs = { value: new Float32Array(STRIKE_MASKS * 3) };
   m.uniforms.uMasks = { value: 0 };
   m.uniforms.uFill = { value: 0.21 };
   m.vertexShader = /* glsl */ `
+    uniform vec4 uHero;
+    out vec2 vHead;
     out vec2 vGround;
     flat out int vMasks;
     uniform int uMasks;
     void main() {
       vec4 world = instanceMatrix * vec4(position, 1.0);
       vGround = world.xz;
+      vec4 hero = viewMatrix * vec4(uHero.x, world.y + 1.55, uHero.y, 1.0);
+      vec4 mv = viewMatrix * world;
+      vHead = mv.xy - hero.xy * mv.z / min(-0.01,hero.z);
       vMasks = min(gl_InstanceID, uMasks);
       gl_Position = projectionMatrix * viewMatrix * world;
     }`;
   m.fragmentShader = /* glsl */ `
     in vec2 vGround;
+    in vec2 vHead;
     flat in int vMasks;
     uniform vec3 uDiscs[${STRIKE_MASKS}];
     uniform vec3 uColor;
@@ -1018,7 +1052,7 @@ function strikeFill() {
         vec2 d = vGround - uDiscs[i].xy;
         if (dot(d, d) < uDiscs[i].z) discard;
       }
-      outColor = vec4(uColor, uFill);
+      outColor = vec4(uColor, uFill * mix(.18,1.0,smoothstep(.45,1.45,dot(vHead,vHead))));
     }`;
   return m;
 }
@@ -1054,7 +1088,7 @@ class GroundDecals {
     this.markers = new THREE.InstancedMesh(warningRing(0.63, 0.75, 16), warningPaint(scene, 'spawn', this.travel, this.contrast), cap);
     this.lines = new THREE.InstancedMesh(lane, rails, cap * 2);
     this.zones = new THREE.InstancedMesh(warningRing(0.90, 1, 32), stroke, cap * 2);
-    this.discMat = strikeFill();
+    this.discMat = strikeFill(scene);
     this.discs = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2), this.discMat, cap);
     this.auras = new THREE.InstancedMesh(
       new THREE.RingGeometry(0.78, 1, 6).rotateX(-Math.PI / 2),
@@ -2110,7 +2144,7 @@ export class Enemies {
     for (let i = 0; i < count && lines.count < lines.instanceMatrix.count; i += 2) {
       const end = bands[i];
       this.v.set(x + start * e.lungeX, bands[i + 1] + (charge ? 0.04 : 0.05), z + start * e.lungeZ);
-      this.m4.compose(this.v, this.q, this.s.set(width, 1, end - start));
+      this.m4.compose(this.v, this.q, this.s.set(width, i + 2 === count ? 2 : 1, end - start));
       instanceMatrix(lines, lines.count++, this.m4);
       start = end;
     }
@@ -2189,8 +2223,8 @@ export class Enemies {
       // Telegraphs drawn on the ground.
       if (e.state === 'windup' && e.frozen <= 0) {
         if (e.def.shoot?.pattern === 'sniper') {
-          // Sniper aim line: thin, long and blinking faster as the shot nears.
-          const w = e.t < 0.3 ? 0.3 : 0.12;
+          // Sniper aim line: widen once direction locks.
+          const w = e.t < 0.3 ? 0.30 : renderQuality.worldEffects ? 0.22 : 0.12;
           const reach = 20 * (e.floorY >= DECK - 0.01 ? heightTuning.sight : 1);
           this.dangerLine(e, x, z, w, reach, false);
         } else if (e.def.behavior === 'charger' || ((e.def.behavior === 'rex' || e.def.behavior === 'omega') && e.action === 'charge')) {
@@ -2239,14 +2273,15 @@ export class Enemies {
       if (e.targetable) this.armourView.put(e, x, y, z, time, this.familyReduceFlash);
       b.health?.setX(i, Math.max(0, Math.min(1, e.hp / Math.max(1, e.maxHp))));
 
-      // Flash priority: hit > frozen > telegraph > elite glow.
-      if (e.flash > 0) {
-        b.flash.setXYZW(i, 1, 0.94, 0.78, e.def.boss ? Math.min(0.51, hitFlash) : hitFlash);
-      } else if (e.frozen > 0) b.flash.setXYZW(i, 0.6, 0.95, 1, 0.6);
-      else if (e.state === 'windup') {
+      // Keep a nonzero red floor even at the trough of a lunge pulse.
+      if (e.state === 'windup' && e.frozen <= 0) {
         const family = !!(e.def.id === 'pumpking' || e.def.id === 'witch' || e.def.burrow || e.def.mirror || e.def.special);
         const fast = family ? 6 : e.def.behavior === 'exploder' ? 70 : 40;
-        b.flash.setXYZW(i, 1, 0.25, 0.3, this.familyReduceFlash ? 0.22 : 0.35 + 0.35 * Math.sin(time * fast));
+        b.flash.setXYZW(i, 1, 0.19, 0.22, this.familyReduceFlash ? 0.22 : 0.52 + 0.2 * Math.sin(time * fast));
+      } else if (e.flash > 0) {
+        b.flash.setXYZW(i, 1, 0.94, 0.78, e.def.boss ? Math.min(0.51, hitFlash) : hitFlash);
+      } else if (e.frozen > 0) {
+        b.flash.setXYZW(i, 0.6, 0.95, 1, 0.6);
       } else if (e.burnT > 0 && e.shockT > 0) b.flash.setXYZW(i, 1, 0.9, 0.3, 0.5);
       else if (e.burnT > 0) b.flash.setXYZW(i, 1, 0.45, 0.1, 0.3 + 0.2 * Math.sin(time * 18 + e.uid));
       else if (e.shockT > 0) b.flash.setXYZW(i, 1, 1, 0.4, Math.sin(time * 50 + e.uid) > 0.3 ? 0.55 : 0.1);

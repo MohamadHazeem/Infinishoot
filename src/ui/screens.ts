@@ -944,6 +944,8 @@ export class Screens {
     // Hide in-game banners and toasts behind menus.
     this.root.dataset.screen = name;
     this.root.classList.toggle('menu-open', name !== 'none');
+    // Shop coins live on body above every screen, even after hiding the shop.
+    if (name === 'none') for (const bit of document.querySelectorAll('body > .px-bit, body > .px-float')) bit.remove();
     if (META_SCREENS.includes(name as MetaScreen)) renderMeta(this.els[name as MetaScreen], name as MetaScreen);
     if (name === 'codex') this.els.codex.querySelector('.meta-grid')?.insertAdjacentHTML('afterbegin', localizeHtml(armourGuide()));
     if (name === 'settings') this.settingsScreen.open();

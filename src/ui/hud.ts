@@ -331,7 +331,7 @@ export class Hud {
   toast(msg: string, seconds = 2.2): void {
     // Stage challenges already arrive in the goals stack with their live progress (also on clients).
     if (msg.startsWith('CHALLENGE: ')) return;
-    const next = this.toasts.push(msg, seconds, !!this.chest || this.titleCardUp());
+    const next = this.toasts.push(msg, seconds, this.toastBlocked());
     if (next) this.showToast(next.msg);
   }
 
@@ -359,8 +359,12 @@ export class Hud {
   }
 
   /** uipolish lane: queued toasts and the corner-panel dock (src/ui/hudLayout.ts). */
+  private toastBlocked(): boolean {
+    return !!this.chest || this.titleCardUp() || this.el('#gp-cash')?.hidden === false;
+  }
+
   private toasts = new ToastQueue();
-  private dock = new HudDock();
+  readonly dock = new HudDock();
 
   /** The camera has already projected the crown centre and radius. */
   protectBoss(x = 0, y = 0, r = 0): void {
@@ -373,6 +377,18 @@ export class Hud {
   /** v3-ui lane: presentation-only calm state for idle panels (src/ui/v3HudState.ts). */
   private calm = new HudCalmController();
   private calmAcc = 0;
+  private compact = false;
+  private footGauge = false;
+  setCompact(active: boolean, footGauge = active) {
+    if (this.footGauge !== footGauge) {
+      this.footGauge = footGauge;
+      this.root.classList.toggle('foot-gauge', footGauge);
+    }
+    if (this.compact === active) return;
+    this.compact = active;
+    this.root.classList.toggle('compact-combat', active);
+    this.mmT = -Infinity;
+  }
   private mapState: 'off' | 'empty' | 'active' = 'off';
   private lastLoadoutKey = '';
   private modKey = '';
@@ -588,7 +604,16 @@ export class Hud {
 
   setMinimap(m: MinimapView | null): void {
     const cv = this.el('#minimap') as HTMLCanvasElement;
-    const active = !!m && (m.mates.length > 0 || !!m.boss || m.elites.length > 0 || m.chests.length > 0 || !!m.portal);
+    // A nearby chest under the player marker adds no navigation information
+    // to a boss-only map. Always preserve a distant chest or a teammate.
+    let showChest = false;
+    if (m) for (const c of m.chests) {
+      if (!this.compact || !m.boss || (c.x-m.me.x)**2 + (c.z-m.me.z)**2 > (m.half*8/MM)**2) {
+        showChest = true;
+        break;
+      }
+    }
+    const active = !!m && (m.mates.length > 0 || (!this.compact && !!m.boss) || m.elites.length > 0 || showChest || !!m.portal);
     this.mapState = !m ? 'off' : active ? 'active' : 'empty';
     const changed = cv.hidden === active;
     if (changed) cv.hidden = !active;
@@ -881,7 +906,7 @@ export class Hud {
       this.bannerT -= dt;
       if (this.bannerT <= 0) this.el('#banner').classList.remove('show');
     }
-    const blocked = (this.toasts.left > 0 || this.toasts.waiting.length > 0) && (!!this.chest || this.titleCardUp());
+    const blocked = (this.toasts.left > 0 || this.toasts.waiting.length > 0) && this.toastBlocked();
     const toast = this.el('#toast');
     // The interval just elapsed on the interrupted toast's first frame back was spent behind the title.
     const resuming = !blocked && this.toasts.left > 0 && !toast.classList.contains('show');

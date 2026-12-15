@@ -3,12 +3,12 @@ import { biomeForStage } from '../data/biomes';
 import { weatherSettings, fxQuality } from '../game/ambience';
 import { Wake, wakeFor } from '../game/bulletShapes';
 import { BULLET_Y, Team } from '../game/bullets';
-import { effectWeapon, streaks } from '../game/streaks';
+import { streaks } from '../game/streaks';
 import { trails, TrailStyle } from '../game/trails';
 import { friendlyTint } from './vfxImpacts';
 import { SpritePool } from '../game/fx';
 import type { Game } from '../game/game';
-import type { Lightning } from '../game/weapons/lightning';
+import { access } from '../game/settings';
 import { shotColor } from '../game/heroLooks';
 import { cluster } from './lightCluster';
 import { noiseFor } from './noiseGovernor';
@@ -38,69 +38,98 @@ export function renderField(game: Game, alpha: number, held: boolean): void {
     view.volleys(game, alpha);
     if (trails.enabled && renderQuality.streaks && game.heroes?.length) {
       view.charge(game);
-      if (!noiseFor(game.scene).calm) drawChains(game);
+      if (renderQuality.worldEffects && !access.reduceFlash && !noiseFor(game.scene).calm && cluster.transform.w > 0) {
+        for (let i = 0; i < game.flashes?.length; i++) {
+          const m = game.flashes[i];
+          if (!m.visible) continue;
+          const p = m.position;
+          const hero = game.heroes[i]?.player;
+          if (hero && hero.recoil > .08) {
+            const a = hero.aim;
+            const sweep = .36 * Math.min(1, hero.recoil);
+            trails.seg(p.x - a.x*.5 + a.z*sweep, p.y+.36, p.z - a.z*.5 - a.x*sweep,
+              p.x, p.y+.16, p.z, .012, .19, 0x4efee5, .065);
+          }
+          cluster.offer(p.x, p.y, p.z, 3.3, 1, .41, .06, 1.3 * Math.min(1, m.scale.z));
+        }
+      }
     }
   }
   game.fx.impact.light();
   view.air(game);
 }
 
-// Lightning.render re-rolls brief sparks for 160 ms. Leave a tapering,
-// steady ion trail on the actual transmitted path between those flashes.
-// Read the live paths on both peers. The guest rebuilds its bolts every
-// snapshot, so detect the empty-to-live transition instead of object identity.
-const conducting = new WeakMap<Lightning, boolean>();
-function drawChains(game: Game) {
-  const pressure = noiseFor(game.scene).pressure;
-  let left = Math.floor(fieldTuning.maxArcSegments * (1 - pressure * 0.75));
-  for (const hero of game.heroes) {
-    if (hero.left) continue;
-    for (const w of hero.weapons) {
-      const chain = effectWeapon(w, 'lightning');
-      if (!chain) continue;
-      const bolts = chain['bolts'];
-      if (!bolts?.length) {
-        if (conducting.get(chain)) conducting.set(chain, false);
-        continue;
-      }
-      if (conducting.get(chain)) continue;
-      conducting.set(chain, true);
-      const life = fieldTuning.arcLife * (1 - 0.5 * pressure);
-      for (const bolt of bolts) {
-        const packet = bolt.pts;
-        for (let i = 0; i + 5 < packet.length; i += 6) {
-          if (left-- <= 0) return;
-          const x = packet[i],
-            y = packet[i + 1],
-            z = packet[i + 2];
-          const u = packet[i + 3],
-            v = packet[i + 4],
-            t = packet[i + 5];
-          trails.seg(
-            x,
-            y,
-            z,
-            u,
-            v,
-            t,
-            0.37,
-            0.28,
-            chain.evolved ? 0x12ffdd : 0x007aff,
-            life,
-            TrailStyle.Glow,
-          );
-          if (pressure < 0.5)
-            trails.seg(x, y, z, u, v, t, 1.04, 0.81, 0x004aff, life * 0.85, TrailStyle.Soft);
-          // Each transmitted hop comprises six segments. Strike only its
-          // endpoint, with two short tapered sparks in the impact plane.
-          if ((i + 6) % 36 === 0 && pressure < 0.65) {
-            trails.seg(u, v, t, u - 0.46, v + 0.81, t + 0.2, 0.19, 0.01, 0x30baff, 0.21);
-            trails.seg(u, v, t, u + 0.57, v + 0.48, t - 0.2, 0.14, 0.01, 0xb3faff, 0.17);
-          }
+// Snapshot rebuilds replace the arrays. Hash the transmitted, quantized
+// jag, not the object address or the presence of another, older volley.
+export class IonHistory {
+  private keys = new Int32Array(64);
+  private until = new Float64Array(64);
+  private next = 0;
+  private tick = -1;
+  private left = 0;
+
+  fresh(packet: readonly number[], clock: number): boolean {
+    let key = packet.length;
+    for (let i = 0; i < Math.min(12, packet.length); i++) key = Math.imul(key ^ Math.round(packet[i]*100), 16777619);
+    for (let i = 0; i < this.keys.length; i++) if (this.keys[i] === key && this.until[i] > clock) return false;
+    this.keys[this.next] = key;
+    this.until[this.next] = clock + .26;
+    this.next = (this.next + 1) % this.keys.length;
+    return true;
+  }
+
+  draw(scene: THREE.Scene, bolts: readonly {pts: readonly number[]}[], evolved: boolean) {
+    const noise = noiseFor(scene);
+    if (!trails.enabled || noise.calm || !renderQuality.streaks) return;
+    const pressure = noise.pressure;
+    if (this.tick !== trails.clock) {
+      if (this.tick > trails.clock) this.until.fill(0);
+      this.tick = trails.clock;
+      this.left = Math.floor(fieldTuning.maxArcSegments * (1 - pressure * .75));
+    }
+    const life = fieldTuning.arcLife * (1 - .5 * pressure);
+    for (const bolt of bolts) {
+      const packet = bolt.pts;
+      if (!this.fresh(packet, trails.clock)) continue;
+      for (let i = 0; i + 5 < packet.length; i += 6) {
+        if (this.left-- <= 0) return;
+        const x = packet[i],
+          y = packet[i + 1],
+          z = packet[i + 2];
+        const u = packet[i + 3],
+          v = packet[i + 4],
+          t = packet[i + 5];
+        trails.seg(
+          x,
+          y,
+          z,
+          u,
+          v,
+          t,
+          0.37,
+          0.28,
+          evolved ? 0x12ffdd : 0x007aff,
+          life,
+          TrailStyle.Glow,
+        );
+        if (pressure < 0.5)
+          trails.seg(x, y, z, u, v, t, 1.04, 0.81, 0x004aff, life * 0.85, TrailStyle.Soft);
+        // Each transmitted hop comprises six segments. Strike only its
+        // endpoint, with two short tapered sparks in the impact plane.
+        if ((i + 6) % 36 === 0 && pressure < 0.65) {
+          trails.seg(u, v, t, u - 0.46, v + 0.81, t + 0.2, 0.19, 0.01, 0x30baff, 0.21);
+          trails.seg(u, v, t, u + 0.57, v + 0.48, t - 0.2, 0.14, 0.01, 0xb3faff, 0.17);
         }
       }
     }
   }
+}
+
+const ionHistory = new WeakMap<THREE.Scene, IonHistory>();
+export function ionTrails(scene: THREE.Scene, bolts: readonly {pts: readonly number[]}[], evolved: boolean) {
+  let history = ionHistory.get(scene);
+  if (!history) ionHistory.set(scene, history = new IonHistory());
+  history.draw(scene, bolts, evolved);
 }
 
 function wrap(v: number, half: number): number {
@@ -243,6 +272,12 @@ class FieldView {
         trail / width,
       );
       if (!high) continue;
+      if (speed > 18 && trails.enabled && count <= 40 && noise.pressure < .65) {
+        const duration = Math.min(.069, b.age[i], 2.5/speed);
+        const tailX = x - b.vx[i]*duration, tailZ = z - b.vz[i]*duration;
+        trails.seg(tailX, y, tailZ, x, y, z, .008, Math.min(.35,w*.92), charged ? 0x26edff : 0xff631b, .062);
+        trails.seg(tailX, y, tailZ, x, y, z, .008, Math.min(.17,w*.47), 0xfff7cb, .043);
+      }
       if (family === Wake.Star || family === Wake.Coil) {
         shots.push(x, y, z, scale * 2.15, red, green, blue, a, angle + b.age[i] * 6, Cell.Crown);
       } else if (family === Wake.Flame) {

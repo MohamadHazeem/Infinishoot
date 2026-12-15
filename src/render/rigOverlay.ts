@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { retroGlobals, createRetroMaterial, plainRigMaterial, type RetroMaterial } from './retroMaterial';
 import { outlineState, outlineTuning, outlineUniforms } from './outlines';
+import { renderQuality } from './quality';
 import { makeTexture } from './textures';
 import type { Player } from '../game/player';
 
@@ -43,12 +44,12 @@ export const heroMarkerTuning = {
   /** How far (m, toward the camera) something must stand in front before the x-ray shows (no flicker on the ground). */
   xrayBias: 0.16,
   /** Bright silhouette tone: player colour mixed toward white. */
-  xrayLight: 0.69,
+  xrayLight: 0.46,
   /** Dark silhouette tone: player colour scaled down. */
-  xrayDark: 0.52,
+  xrayDark: 0.40,
   ring: true,
   /** Ground ring radius (m). */
-  ringRadius: 1.24,
+  ringRadius: 1.31,
   /** 0..1 how much the ring ignores light (1 = always full colour, also at night). */
   ringUnlit: 1,
   /** Solo hero marker colour (co-op uses each player's colour). */
@@ -134,7 +135,7 @@ void main() {
 const ringTexture = (() => {
   let tex: THREE.Texture | null = null;
   return () =>
-    (tex ??= makeTexture(128, (ctx, s) => {
+    (tex ??= makeTexture(32, (ctx, s) => {
       const img = ctx.createImageData(s, s);
       for (let y = 0; y < s; y++) {
         for (let x = 0; x < s; x++) {
@@ -225,17 +226,52 @@ export function alignSafetyRing(root: THREE.Object3D, heroes: THREE.Object3D[]):
       !(root.geometry instanceof THREE.RingGeometry)) return;
   const border = root.children[0];
   if (!(border instanceof THREE.Mesh) || !(border.geometry instanceof THREE.RingGeometry)) return;
-  // Match the marker to the last rendered pose (the player has already
-  // advanced when the next crowd pass runs).
+  if (root.renderOrder !== 90 || border.renderOrder !== 89) return;
+  root.material.depthTest = border.material.depthTest = true;
   for (const hero of heroes) {
+    if (!hero.userData.localMarker) continue;
     const overlay = shadowRigs.get(hero);
-    const p = overlay?.markerPosition ?? hero.position;
-    if (p.x !== root.position.x || p.z !== root.position.z) continue;
-    root.material.depthTest = border.material.depthTest = true;
     root.material.visible = border.material.visible = !overlay?.ring.visible;
     return;
   }
 }
+
+const gaugeFragment = /* glsl */ `
+  in vec2 vUvP;
+  uniform vec3 uColor;
+  uniform sampler2D uMap;
+  uniform vec4 uGauge;
+  layout(location=0) out vec4 outColor;
+  void main() {
+    gl_FragDepth = gl_FragCoord.z;
+    if (uGauge.y < 1.) {
+      vec4 ring = texture(uMap,vUvP);
+      if (ring.a<.5) discard;
+      outColor=vec4(uColor*ring.rgb,.16);
+      return;
+    }
+    vec2 p = vec2(vUvP.x-.5,.5-vUvP.y)*2.;
+    float d = length(p);
+    float a = mod(atan(p.x,p.y+.00001)+uGauge.w+3.14159,6.28318)-3.14159;
+    float arrow = abs(p.x) - (.99-p.y)*.74;
+    bool tip = p.y>.73 && arrow<.0;
+    if (!tip && abs(d-.74)>.122) discard;
+    vec3 c=vec3(.038,.04,.108);
+    if (abs(d-.74)<.078) {
+      float u=(.055-a)/2.05;
+      if (u>0. && u<1.) {
+        float slot=u*uGauge.y;
+        if (abs(fract(slot)-.5)<.43) c=slot<uGauge.x ? vec3(.23,1.,.98) : vec3(.19,.23,.34);
+      } else if(a>.12 && a<2.17 && uGauge.z>0.) {
+        c=(a-.12)/2.05 < uGauge.z ? (uGauge.z>=2. ? vec3(1.,.39,.1) : vec3(1.,.82,.21)) : vec3(.22,.16,.21);
+      } else c=uColor*.93;
+    }
+    // Show a narrow sliver of the front gauge through a contacting
+    // enemy. The body of the ring and the boots still use scene depth.
+    if (abs(a)<1.32 && abs(d-.74)<.029) gl_FragDepth = 0.;
+    if (tip && arrow<-.045) c=vec3(1.);
+    outColor=vec4(c,.21);
+  }`;
 
 export const shadowRigs = new WeakMap<THREE.Object3D, RigOverlay>();
 
@@ -248,7 +284,11 @@ export class RigOverlay {
   private xray: THREE.Mesh | null = null;
   private xrayRim: THREE.Mesh | null = null;
   readonly ring: THREE.Mesh;
-  readonly markerPosition = new THREE.Vector3();
+  private baseRingShader: string;
+  private gauge = new THREE.Vector4();
+  telemetry(stock: number, max: number, charge: number) {
+    this.gauge.set(stock, max, charge, this.root.rotation.y);
+  }
   private ringMat: RetroMaterial;
   private hullMat: THREE.ShaderMaterial;
   private xrayMat: THREE.ShaderMaterial;
@@ -300,6 +340,8 @@ export class RigOverlay {
     this.xrayRimMat = this.xrayMat.clone();
     this.xrayRimMat.uniforms = { ...shared, uPx: { value: 2 }, uBias: this.xrayMat.uniforms.uBias, uLight: { value: new THREE.Color() }, uDark: { value: new THREE.Color() } };
     this.ringMat = createRetroMaterial({ map: ringTexture(), alphaTest: 0.5, unlit: heroMarkerTuning.ringUnlit });
+    this.ringMat.uniforms.uGauge = { value: this.gauge };
+    this.baseRingShader = this.ringMat.fragmentShader;
     this.ring = new THREE.Mesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), this.ringMat);
     // Opaque cutout after scenery and crowds. Leave their depth intact
     // for both GreaterDepth passes and let the boots cover the rear arc.
@@ -401,7 +443,14 @@ export class RigOverlay {
     this.hullMat.visible = outlineState.on && this.detail;
     this.ringMat.uniforms.uColor.value.copy(c);
     this.ringMat.uniforms.uUnlit.value = T.ringUnlit;
-    this.markerPosition.copy(this.root.position);
+    const shader = renderQuality.worldEffects ? gaugeFragment : this.baseRingShader;
+    if (this.ringMat.fragmentShader !== shader) {
+      this.ringMat.fragmentShader = shader;
+      this.ringMat.needsUpdate = true;
+    }
+    this.gauge.y = 0;
+    this.ringMat.depthTest = this.parts.length > 0;
+    this.ring.position.y = renderQuality.worldEffects ? .085 : .03;
     this.ring.visible = T.ring && ringVisible;
     this.ring.scale.setScalar(T.ringRadius); // the ring is a child of the rig root, so its notch turns with the aim
   }

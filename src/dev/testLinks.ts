@@ -201,6 +201,8 @@ function setupLink(game: Game, q: URLSearchParams, timers: FixtureTimers): boole
     settings.graphics = qi;
     applySettings();
   }
+  // Keep the production title world. A screen overlay otherwise starts a fight underneath it.
+  if (q.has('showcaseTitle')) return true;
   if (q.has('fps')) settings.showFps = true;
   // Clips QA: real captured frames, then a marked moment and the result gallery.
   if (q.has('clipmark')) {
