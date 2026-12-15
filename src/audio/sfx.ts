@@ -117,6 +117,8 @@ class Sfx {
       this.ensure();
       if (this.ctx?.state === 'suspended') void this.ctx.resume().catch(() => {});
     };
+    // Headless tests import render modules that reach this singleton without a window (15 Dec 2026 integration).
+    if (typeof window === 'undefined') return;
     window.addEventListener('pointerdown', unlock);
     window.addEventListener('keydown', unlock);
   }

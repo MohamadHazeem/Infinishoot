@@ -323,8 +323,12 @@ export class Director {
     return bossTuning.hp * this.curve(directorTuning.bossPerStage, directorTuning.bossPerStage2) * Math.pow(directorTuning.bossLoopHp, loop - 1) * (1 + 0.6 * (bossPlayers(this.players) - 1)) * this.coop;
   }
 
+  /** Damage growth per stage. The game points it at the difficulty's own `dmgGrowth` when it has one (Hard and above
+   * keep the 0.40 growth they were balanced on; Normal's 0.55 came with the 15 Dec 2026 pacing pass). */
+  dmgGrowth: () => number = () => directorTuning.dmgPerStage;
+
   get dmgMul(): number {
-    return this.curve(directorTuning.dmgPerStage, directorTuning.dmgPerStage2);
+    return this.curve(this.dmgGrowth(), directorTuning.dmgPerStage2);
   }
 
   get speedMul(): number {

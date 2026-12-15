@@ -73,7 +73,7 @@ import { Chests } from './chests';
 import { hostileBullet } from './systems/followups';
 import { BULLET_Y, Team } from './bullets';
 import { CameraRig } from './cameraRig';
-import { Director } from './director';
+import { Director, directorTuning } from './director';
 import { Enemies, type Enemy, type EnemyCtx, type SpawnOpts } from './enemies';
 import { Fx } from './fx';
 import { HERO_COLORS, Hero, MAX_GEARS, type HeroWorld } from './hero';
@@ -1161,6 +1161,7 @@ export class Game implements HeroWorld {
     readonly reticle: HTMLElement,
   ) {
     registerMaestro();
+    this.director.dmgGrowth = () => this.difficulty.dmgGrowth ?? directorTuning.dmgPerStage;
     this.arena = createFieldArena(TITLE_SEED);
     this.scene.add(this.arena.group);
     this.walls = new StaticBoxGrid(this.arena.colliders);
