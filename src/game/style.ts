@@ -11,6 +11,10 @@ import type { Enemy } from './enemies';
  * kills are capped per second so a big horde alone holds about C. Points
  * always decay (faster at higher ranks) and a hit drops two ranks.
  * The rank multiplies kill score and, slightly, XP.
+ *
+ * Reaching SS is the climax: it starts FEVER BREAK (`feverTuning`, run by
+ * src/game/systems/fever.ts), and when FEVER ends the meter of the hero who
+ * started it is spent back to A, so the next one has to be earned again.
  */
 export const STYLE_RANKS = ['D', 'C', 'B', 'A', 'S', 'SS'] as const;
 export type StyleRank = (typeof STYLE_RANKS)[number];
@@ -53,6 +57,47 @@ export const styleTuning = {
   ult: 40,
   scoreMul: [1, 1.1, 1.25, 1.5, 1.8, 2.2],
   xpMul: [1, 1.02, 1.04, 1.07, 1.1, 1.15],
+};
+
+/**
+ * FEVER BREAK: the payoff for the top of the style meter (or a 500 combo, then every 250 more).
+ * For `duration` seconds the team deals double damage (the number OVERDRIVE had), every gem on
+ * the field flies in, and fever stars fall from the sky: shoot or touch one for XP, score and
+ * sometimes gold. It ends in a blast around every hero. A team event in co-op.
+ */
+export const feverTuning = {
+  enabled: true,
+  duration: 12,
+  /** Style rank that starts it (5 = SS). */
+  rank: 5,
+  /** Rank floor the starting hero's meter is spent to when it ends (3 = A). */
+  spendTo: 3,
+  /** Team cooldown after one ends, in fight seconds. */
+  cooldown: 20,
+  /** Fever stars: first one after `starFirst` s, then one every `starEvery` s, at most `starMax` waiting. */
+  starFirst: 0.5,
+  starEvery: 0.75,
+  starMax: 8,
+  /** Seconds a star takes to fall, and how long it then waits to be popped. */
+  starFall: 0.9,
+  starLife: 5,
+  /** Stars land this far from a hero (min, max metres). */
+  starNear: 4,
+  starFar: 9,
+  /** Hit radius for bullets (and either side of a firing hero's aim line, up to `aimReach` m: beams and swings count), and how close a hero pops it by walking in. */
+  starRadius: 1,
+  aimReach: 12,
+  starTouch: 1.3,
+  /** A popped star pays this share of the level's XP (at least `starXpMin`), score x stage, and a coin this often. */
+  starXp: 0.02,
+  starXpMin: 3,
+  starScore: 250,
+  starGold: 0.15,
+  /** The release blast around every hero when it ends (damage x the stage's power, like the combo bomb). */
+  releaseRadius: 6,
+  releaseDmg: 90,
+  /** Seconds the gem vortex is drawn after the start. */
+  vortex: 2.5,
 };
 
 /** Rank index (0 = D .. 5 = SS) for a point total. */
@@ -192,6 +237,12 @@ export class StyleMeter {
     this.points = Math.min(this.points, styleTuning.thresholds[to]);
     this.noHitT = this.noHitPaid = 0;
     return before;
+  }
+
+  /** Spend the meter down to the floor of `rank` (FEVER BREAK cashes the top of the meter in). */
+  spendTo(rank: number): void {
+    const t = styleTuning.thresholds;
+    this.points = Math.min(this.points, t[Math.max(0, Math.min(t.length - 1, rank))]);
   }
 
   /** Advance timers; `fighting` = the stage is on (no decay or streaks in menus and between stages). */
