@@ -201,3 +201,101 @@ ok(scoreSeconds(31, 0.5, 0.12 + 40 / 140, 40, false) === 31.5 &&
   ok(steps.join() === bossReplies.boss!.filter(n => n !== null).map(n => n[0]).join(),
     'King plays the authored reply in bars seven and eight');
 }
+
+// The higher phase wins within a frame, even on entry. It must not latch
+// into the next encounter when a rush changes just the seed or just the score.
+{
+  const { m, state, tick, want } = rig('boss');
+  m.setBossPhase(3);
+  m.setBossPhase(1);
+  tick();
+  ok(state.cur.phase === 3, 'direct entry honours a phase received before playback');
+  for (const seedOnly of [true, false]) {
+    if (seedOnly) want.seed++;
+    else want.track = 'rex';
+    for (let i = 0; i < 60; i++) tick();
+    ok(state.cur.id === want.track && state.cur.seed === want.seed && state.cur.phase === 1,
+      seedOnly ? 'same boss with a new seed resets' : 'new boss with the same seed resets');
+    m.setBossPhase(3);
+    for (let i = 0; i < 60; i++) tick();
+  }
+}
+{
+  const { m, state, tick, want, ctx } = rig('meadow');
+  m.setWeapons([{ def: { id: 'drones' }, level: 10, evolved: true }]);
+  m.setInstruments(31);
+  m.setStyleRank(5);
+  sfx.crowd = 90;
+  tick();
+  const synth = state.synth;
+  const drum = synth.drum.bind(synth), note = synth.note.bind(synth);
+  let offGrid = 0, solo = 0, reentry = 0;
+  const fill: string[] = [];
+  synth.drum = (dest: Node, id: string, ...args: number[]) => {
+    const p = state.cur;
+    if (p.rest) {
+      if (p.pickup) fill.push(id + (p.step % 16));
+      else offGrid++;
+    }
+    if (p.returning && id === 'crash' && p.step % 16 === 0) reentry++;
+    drum(dest, id, ...args);
+  };
+  synth.note = (dest: Node, ...args: unknown[]) => {
+    const p = state.cur;
+    if (p.rest) {
+      if (dest === p.layers.lead) solo++;
+      else if (dest !== p.layers.pad) offGrid++;
+    }
+    note(dest, ...args);
+  };
+  while (ctx.currentTime < 45) {
+    want.intensity = 0.12 + sfx.crowd / 140 + ctx.currentTime / 720;
+    tick();
+  }
+  ok(!offGrid && solo > 0 && m.instruments === 31 &&
+    fill.join() === 'tom8,tom11,snare12,snare13,snare14,snare15' && reentry === 1,
+    'SS, evolved stems and a full band leave room for the solo, pickup and return');
+  want.duck = true;
+  tick();
+  ok(state.cur.filter.frequency.value === 2400 && state.cur.menu.gain.value === 0.58,
+    'level-up keeps the melody present');
+  sfx.crowd = 0;
+}
+{
+  const { state, tick, want, ctx } = rig('shop');
+  want.intensity = 0.3;
+  tick();
+  const p = state.cur;
+  const synth = state.synth, note = synth.note.bind(synth);
+  const players = new Set<string>();
+  let lowest = 127;
+  synth.note = (dest: Node, patch: string, midi: number, ...args: number[]) => {
+    if (dest === p.layers.lead) players.add(patch);
+    if (dest === p.layers.bass) lowest = Math.min(lowest, midi);
+    note(dest, patch, midi, ...args);
+  };
+  while (ctx.currentTime < 13) tick();
+  ok(p.section === 'chorus' && players.has('tine') && players.has('pluck') && lowest >= 43 && lowest < 55,
+    'shop plays A and B even when the stage clock is frozen, with no sub-octave descent');
+}
+{
+  const { m, want, state, tick } = rig('boss');
+  m.conductorBpm = 140;
+  m.setBossPhase(3);
+  for (let i = 0; i < 90; i++) tick();
+  ok(state.cur.id === 'maestro' && state.cur.phase === 3,
+    'a conductor substitution is not a new encounter on every frame');
+  want.seed++;
+  for (let i = 0; i < 90; i++) tick();
+  ok(state.cur.phase === 1, 'a new seed resets a substituted boss too');
+}
+{
+  const { state, tick } = rig('titleRemix');
+  tick();
+  const synth = state.synth;
+  const live = synth.voices.filter((v: { until: number }) => v.until > 0);
+  ok(live.some((v: { nodes: Node[] }) => v.nodes.some(n => n.pan.value > 0.8) &&
+    v.nodes.some(n => n.detune.value > 0 && n.detune.value < 10)) &&
+    live.some((v: { nodes: Node[] }) => v.nodes.some(n => n.frequency.value >= 3800)),
+    'the opening brass has a quiet detuned side and a separate breath transient');
+}

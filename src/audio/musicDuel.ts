@@ -20,11 +20,13 @@ export const duelTuning = {
   /** Your weapon stems during the boss's phrase / yours (x their normal gain). */
   bossStems: 0.25,
   heroStems: 2.4,
+  bossBand: 0.46,
+  heroBand: 1.24,
   /** Accent left after each stab, and the most that can build up. */
   accentDecay: 0.62,
   accentMax: 1.6,
   /** The answer lead's volume (before accents). */
-  answerVol: 0.5,
+  answerVol: 0.84,
   /** Accent per kill and per 1% of boss life taken during your phrase. */
   perKill: 0.25,
   perHp: 0.6,

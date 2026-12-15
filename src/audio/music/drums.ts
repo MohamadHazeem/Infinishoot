@@ -14,6 +14,7 @@ const tau = Math.PI * 2;
 export function drumSamples(id: Drum, data: Float32Array, rate: number): void {
   let seed = 182,
     last = 0,
+    edge = 0,
     pink = 0;
   for (let i = 0; i < data.length; i++) {
     const t = i / rate;
@@ -22,26 +23,32 @@ export function drumSamples(id: Drum, data: Float32Array, rate: number): void {
     const bright = noise - last;
     last = noise;
     pink += 0.34 * (noise - pink);
+    // Band-limit the noise edge. Differencing alone puts most energy near
+    // Nyquist. The one-pole return keeps the metal in the audible octave.
+    edge += 0.52 * (bright - edge);
     let y;
     if (id === 'kick' || id === 'tom') {
       const kick = id === 'kick';
       // Integrated exponential drop with a short click, followed by the shell resonance.
-      const phase = tau * ((kick ? 49 : 109) * t + (kick ? 2.4 : 1.65) * (1 - Math.exp(-t * 46)));
+      const phase = tau * ((kick ? 55 : 109) * t + (kick ? 2.4 : 1.65) * (1 - Math.exp(-t * 46)));
       const shell = Math.sin(phase) + (kick ? 0.21 : 0.38) * Math.sin(phase * (kick ? 2 : 1.56));
-      y = Math.tanh(shell * 1.75) * Math.exp(-t * 14) + bright * 0.26 * Math.exp(-t * 340);
+      const beater = 0.37 * Math.sin(tau * 3860 * t) + 0.62 * edge;
+      y = Math.tanh(shell * 1.9) * Math.exp(-t * (kick ? 17 : 14)) +
+        (kick ? beater : edge * 0.34) * Math.exp(-t * 265);
     } else if (id === 'snare') {
       const membranes =
-        Math.sin(tau * (181 * t + 0.81 * (1 - Math.exp(-90 * t)))) + 0.56 * Math.sin(tau * 324 * t);
+        Math.sin(tau * (201 * t + 0.81 * (1 - Math.exp(-90 * t)))) + 0.56 * Math.sin(tau * 324 * t);
       const flam = t < 0.023 ? Math.exp(-(t % 0.011) * 215) : Math.exp(-(t - 0.023) * 43);
       y =
-        0.4 * membranes * Math.exp(-t * 28) +
-        (noise - pink * 0.75) * (0.41 * Math.exp(-t * 21) + 0.31 * flam);
+        0.49 * membranes * Math.exp(-t * 29) +
+        (noise - pink * 0.84) * (0.5 * Math.exp(-t * 21) + 0.35 * flam) +
+        edge * 0.45 * Math.exp(-t * 54);
     } else {
       const shimmer =
-        Math.sin(tau * 4371 * t + Math.sin(tau * 2401 * t) * 2.2) +
-        Math.sin(tau * 7583 * t + Math.sin(tau * 3373 * t) * 1.6);
-      const decay = id === 'crash' ? 6 : id === 'open' ? 24 : 86;
-      y = (0.37 * bright + 0.14 * shimmer * Math.exp(-32 * t)) * Math.exp(-t * decay);
+        Math.sin(tau * 6871 * t + Math.sin(tau * 2401 * t) * 2.2) +
+        Math.sin(tau * 9157 * t + Math.sin(tau * 3373 * t) * 1.6);
+      const decay = id === 'crash' ? 5.4 : id === 'open' ? 18 : 63;
+      y = (0.62 * edge + 0.27 * shimmer * Math.exp(-23 * t)) * Math.exp(-t * decay);
     }
     data[i] = y * Math.min(1, i / (0.0006 * rate), (data.length - i - 1) / (0.009 * rate));
   }
