@@ -118,3 +118,42 @@ export function cadence(bar: number): readonly (ThemeNote | null)[] | undefined 
   return index ? tails[index] : undefined;
 }
 
+
+// Two-bar variations for the second pass through each boss tune. Keep the
+// outgoing harmony and bar grid, including DJ and Maestro's attack clocks.
+// Steps 32..63 answer the opening pair of bars. No new simultaneous part.
+function reply(...notes: ThemeNote[]): readonly (ThemeNote | null)[] {
+  const at: (ThemeNote | null)[] = Array(64).fill(null);
+  for (const n of notes) at[n[0]] = n;
+  return at;
+}
+export const bossReplies: Readonly<Record<string, ReturnType<typeof reply> | undefined>> = {
+  // King bounces up through the chord, then lands a beat early.
+  boss: reply([32,3,2], [35,5,1], [36,7,2], [40,10,3], [43,7,1], [44,5,3],
+    [48,4,2], [51,2,1], [52,0,2], [55,7,7]),
+  rex: reply([32,9,5], [38,7,1], [40,5,3], [44,5,1], [46,7,1],
+    [48,8,5], [54,6,1], [56,4,3], [60,3,1], [62,4,2]),
+  queen: reply([32,9,3], [35,8,1], [36,7,2], [38,6,1], [39,7,1], [40,5,6],
+    [48,4,4], [52,6,2], [54,7,1], [55,6,1], [56,8,5], [62,6,2]),
+  // Mirror the hero rhythm between Omega and the Architect.
+  omega: reply([32,4,2], [34,4,1], [35,5,1], [36,7,4], [40,9,6], [46,7,2],
+    [48,6,2], [50,6,1], [51,7,1], [52,8,4], [56,6,7]),
+  architect: reply([32,10,2], [34,10,1], [35,9,1], [36,7,4], [40,5,6], [46,3,2],
+    [48,8,2], [50,8,1], [51,7,1], [52,6,4], [56,4,7]),
+  glitch: reply([32,9,1], [35,9,1], [38,7,1], [39,7,1], [40,5,3], [46,7,1],
+    [48,6,1], [51,6,1], [54,8,1], [55,8,1], [56,10,3], [62,8,1]),
+  boxer: reply([32,0,2], [34,2,2], [36,4,3], [40,7,2], [42,9,2], [44,7,3],
+    [48,8,2], [50,6,2], [52,4,3], [56,4,2], [58,6,2], [60,8,3]),
+  gale: reply([32,10,3], [35,9,1], [36,7,3], [40,5,6], [46,4,2],
+    [48,2,3], [51,3,1], [52,4,3], [55,7,9]),
+  cake: reply([32,4,1], [34,2,2], [38,4,1], [40,6,3], [44,8,2],
+    [48,9,1], [50,7,2], [54,4,1], [56,2,2], [59,4,1], [60,7,3]),
+  kraken: reply([32,8,7], [39,6,1], [40,5,7],
+    [48,4,6], [54,6,2], [56,8,6], [62,6,2]),
+  raid: reply([32,5,2], [35,5,1], [36,7,3], [40,9,6],
+    [48,8,2], [51,8,1], [52,6,3], [56,4,4], [60,1,4]),
+  pumpking: reply([32,3,6], [38,4,2], [40,5,4], [44,7,4],
+    [48,8,6], [54,7,2], [56,6,4], [60,4,4]),
+  maestro: reply([32,8,3], [36,6,3], [40,4,3], [44,1,3],
+    [48,0,3], [52,2,3], [56,4,3], [60,7,4]),
+};

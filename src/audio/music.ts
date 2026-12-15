@@ -1,5 +1,5 @@
 import { bassLength, bassMidi, bossLayerGain, feel, padMidi, soloist } from './music/arranger';
-import { cadence, islandSection, playsRefrain } from './music/refrains';
+import { bossReplies, cadence, islandSection, playsRefrain } from './music/refrains';
 import { scoreSeconds, pressureAt, releaseAt, scoreTuning } from './music/pressure';
 import { sfx, audioSettings } from './sfx';
 import { MUSIC_GAINS } from './loudness';
@@ -58,6 +58,7 @@ interface Playing {
   padDuck: GainNode;
   stems: WeaponStems;
   step: number;
+  arpStep: number;
   nextTime: number;
   section: Section;
   transpose: number;
@@ -236,9 +237,17 @@ export class Music {
     this.desiredTrack = this.jukebox ?? (this.conductorBpm && want.track && TRACK_BY_ID[want.track].boss ? 'maestro' : want.track);
     this.desiredSeed = this.jukebox ? 7 + TRACKS.findIndex((t) => t.id === this.jukebox) : want.seed;
     this.desiredStage = this.jukebox || want.track === 'title' ? 1 : want.stage ?? 1;
+    // The portal briefly requests the cleared island again during the fade.
+    // Keep the shop until the next stage arrives, even after a quick purchase.
+    const island = !this.jukebox && want.track && TRACK_BY_ID[want.track].stage > 0 &&
+      !TRACK_BY_ID[want.track].boss && !TRACK_BY_ID[want.track].bars;
+    if (island && want.intensity === 0.3 && this.cur &&
+        (this.cur.id === 'victory' || this.cur.id === 'shop') &&
+        this.desiredStage === this.cur.stage && this.desiredSeed === this.cur.seed)
+      this.desiredTrack = 'shop';
     this.duck = !this.jukebox && want.duck;
     let energy = this.jukebox ? 0.95 : want.intensity;
-    if (!this.jukebox && want.track && TRACK_BY_ID[want.track].stage > 0 && !TRACK_BY_ID[want.track].boss && !TRACK_BY_ID[want.track].bars) {
+    if (island) {
       this.elapsed = scoreSeconds(this.elapsed, dt, energy, sfx.crowd, this.duck);
       energy = pressureAt(this.elapsed, sfx.crowd);
     }
@@ -384,7 +393,7 @@ export class Music {
     const stems = new WeaponStems(ctx, out, nodes);
     const instruments = new InstrumentLayers(ctx, out, nodes);
     return { stems, id, seed, stage, song: makeSong(TRACK_BY_ID[id].style, seed, TRACK_BY_ID[id].theme), out, filter, menu, layers, nodes, padDuck,
-      step: 0, nextTime: t, section: 'intro', transpose: 0, phase: 1, energy: 0, rest: false, phaseStart: 0, end: Infinity, finished: false, rank: 0,
+      step: 0, arpStep: 0, nextTime: t, section: 'intro', transpose: 0, phase: 1, energy: 0, rest: false, phaseStart: 0, end: Infinity, finished: false, rank: 0,
       instruments, duel: 0, duelStart: 0, tense: false, tenseStyle: null, call: new Int16Array(32).fill(NO_CALL) };
   }
 
@@ -523,10 +532,11 @@ export class Music {
 
     // Keep the pickup intact, even over the sparse introduction. Change the
     // harmony and the melody together. Leave the bridge to the seeded player.
-    const line = playsRefrain(p.section, bar) ? song.refrainAt ?? song.themeAt : song.themeAt;
+    const reprise = bar % 8 >= 6 && !bridge && p.section !== 'turnaround' ? bossReplies[p.id] : undefined;
+    const line = reprise ?? (playsRefrain(p.section, bar) ? song.refrainAt ?? song.themeAt : song.themeAt);
     const th = line?.[p.step % 64];
     const tail = song.refrain ? cadence(bar) : undefined;
-    const answer = !song.refrain && p.section === 'verse' && bar % 8 >= 4 && phrase >= 2;
+    const answer = !song.refrain && !reprise && p.section === 'verse' && bar % 8 >= 6;
     let leadDeg: number | null = null;
     let length = 1;
     if (tail && s >= 8) {
@@ -569,8 +579,8 @@ export class Music {
       (!TRACK_BY_ID[p.id].boss || p.phase >= 2) && !rest && p.duel !== 2;
     if (leadDeg === null && !reply && !intro && !bridge && (full || p.energy > 0.45) &&
         (s % 2 === 0 || (p.phase === 3 && phrase % 2)) && (p.phase !== 1 || !TRACK_BY_ID[p.id].boss || s % 4 === 2)) {
-      const index = (p.phase === 3 ? s : s / 2) + phrase + movement;
-      const arp = degreeMidi(st, chord + TONES[song.arp[index % 16]], p.transpose);
+      // A lead or counter attack leaves a hole, without skipping a pitch.
+      const arp = degreeMidi(st, chord + TONES[song.arp[p.arpStep++ % 16]], p.transpose);
       synth.note(L.arp, st.arp, arp + (st.root + p.transpose >= 44 ? 12 : 24), loose, d * 0.85, 0.5 * accent);
     }
     if (reply) {

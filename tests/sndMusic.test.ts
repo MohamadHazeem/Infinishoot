@@ -1,6 +1,6 @@
 import { ok } from './check';
-import { TRACK_BY_ID, chordAt, makeSong, type TrackId } from '../src/audio/music/composition';
-import { islandSection, refrains } from '../src/audio/music/refrains';
+import { TRACKS, TRACK_BY_ID, chordAt, degreeMidi, makeSong, type TrackId } from '../src/audio/music/composition';
+import { bossReplies, islandSection, refrains } from '../src/audio/music/refrains';
 
 const islands = ['meadow', 'dunes', 'frost', 'magma', 'neon', 'factory', 'sky', 'candy', 'ruins', 'halloween'] as const;
 const stages = [1, 2, 3, 4, 5, 6, 7, 9, 10, 2];
@@ -19,6 +19,18 @@ for (const id of [...islands, 'titleRemix'] as const) {
     id + ' refrain changes harmony, fits four bars and anchors strong beats');
 }
 ok(hooks.size === islands.length + 1, 'distinct first-bar hooks for every island and title');
+const replies = new Set<string>();
+for (const track of TRACKS.filter(t => t.boss)) {
+  const notes = bossReplies[track.id]!.filter(n => n !== null);
+  const theme = track.theme!;
+  replies.add(JSON.stringify(notes));
+  ok(notes[0][0] === 32 && notes.every(([s, deg, len], i) => len > 0 &&
+    s + len <= (notes[i + 1]?.[0] ?? 64) &&
+    (s % 8 !== 0 || [0, 2, 4].includes((deg - theme.chords[s >> 4] + 7) % 7))) &&
+    JSON.stringify(notes) !== JSON.stringify(theme.notes.filter(n => n[0] >= 32)),
+    track.id + ' answers its hook in time over the original changes');
+}
+ok(replies.size === TRACKS.filter(t => t.boss).length, 'every boss has a distinct second ending');
 const original = TRACK_BY_ID.title;
 const jukebox = makeSong(original.style, 42, original.theme);
 ok(original.theme!.chords.every((c, i) => chordAt(jukebox, 'chorus', i) === c),
@@ -66,16 +78,27 @@ function rig(track: TrackId, stage = 1) {
   };
   return { m, state, ctx, want, tick };
 }
-for (const [index, id] of islands.entries()) {
+// Cover both the composition seed used in the original tests and the
+// stage-mixed seed delivered by updateMusic for a seed-42 run.
+for (const [index, id] of islands.entries()) for (const seed of [42, (42 ^ Math.imul(stages[index], 0x9e3779b1)) >>> 0]) {
   const { state, want, tick, ctx } = rig(id, stages[index]);
+  want.seed = seed;
+  const take = id + ' seed ' + seed;
   let rests = 0, resting = false;
   sfx.crowd = 0;
   const phrases: string[] = [];
   tick();
   const synth = state.synth;
   const note = synth.note.bind(synth);
+  let attacks = 0, arpInOrder = true;
   synth.note = (dest: Node, patch: string, midi: number, t: number, d: number, v: number) => {
     const p = state.cur;
+    if (dest === p.layers.arp) {
+      const st = p.song.style;
+      const chord = chordAt(p.song, p.section, Math.floor(p.step / 16));
+      const offset = [0, 2, 4, 7][p.song.arp[attacks++ % 16]];
+      arpInOrder &&= midi === degreeMidi(st, chord + offset, p.transpose) + (st.root + p.transpose >= 44 ? 12 : 24);
+    }
     if (dest === p.layers.lead) {
       const i = Math.floor(p.step / 64);
       phrases[i] = (phrases[i] ?? '') + [p.step % 64, patch, midi].join('/') + ' ';
@@ -89,12 +112,13 @@ for (const [index, id] of islands.entries()) {
     if (state.cur.rest && !resting) rests++;
     resting = state.cur.rest;
   }
+  ok(attacks > 16 && arpInOrder, take + ' keeps the arpeggio in sequence across skipped attacks');
   ok(rests === 5 && state.cur.section === 'final' && state.cur.energy > 0.99,
-    id + ' plays five releases and reaches its final lift even with clipped crowd input');
+    take + ' plays five releases and reaches its final lift even with clipped crowd input');
   const sections = new Set<string>();
   for (let i = 1; i + 2 < phrases.length; i++) sections.add(phrases[i] + phrases[i + 1]);
   ok(sections.size === phrases.length - 3 && !synth.droppedVoices && synth.peakVoices < 48,
-    id + ' four-minute take has no repeated eight-bar lead and no dropped voices (' + synth.peakVoices + ' peak)');
+    take + ' four-minute take has no repeated eight-bar lead and no dropped voices (' + synth.peakVoices + ' peak)');
 }
 
 const { pressureAt, releaseAt, scoreSeconds } = await import('../src/audio/music/pressure');
@@ -121,14 +145,21 @@ ok(Math.abs(scoreSeconds(0, 1, 0.12 + 34 / 140 + 126 / 720, 34, false) - 126) < 
       tick();
     }
   };
+  const layers = state.cur.layers;
+  const openingDrums = layers.drums.gain.value;
   m.setBossPhase(2);
   advance(50, 1);
+  const secondDrums = layers.drums.gain.value;
+  const secondCounter = layers.counter.gain.value;
   ok(state.cur.phase === 2 && state.cur.transpose === 2, 'P2 edge survives stale health on subsequent frames');
   m.setBossPhase(3);
   m.setDuel(true);
   advance(48, 2);
   ok(state.cur.phase === 3 && state.cur.transpose === 4 && m.duelTurn === 'boss',
     'P3 starts on the call even at bar two of the original song');
+  ok(openingDrums < secondDrums && secondDrums < layers.drums.gain.value &&
+     secondCounter > 0 && secondCounter < layers.counter.gain.value,
+    'King lifts drums and harmony on both phase edges before the voice sidechain');
   advance(96, 2);
   ok(m.duelTurn === 'hero' && state.cur.call.some((v: number) => v >= 0),
     'hero answers a populated two-bar phrase');
@@ -136,4 +167,37 @@ ok(Math.abs(scoreSeconds(0, 1, 0.12 + 34 / 140 + 126 / 720, 34, false) - 126) < 
   m.setDuel(false);
   advance(49, 1);
   ok(state.cur.phase === 1, 'zero clears a completed encounter');
+}
+
+ok(scoreSeconds(31, 0.5, 0.12 + 40 / 140, 40, false) === 31.5 &&
+   scoreSeconds(31, 0.5, 0.12 + 40 / 140, 40, true) === 31,
+   'crowd-only guest input coasts during play and pauses under a menu');
+{
+  const { state, tick, want } = rig('shop');
+  want.intensity = 0.3;
+  tick();
+  want.track = 'meadow';
+  for (let i = 0; i < 90; i++) tick();
+  ok(state.cur.id === 'shop', 'portal fade never restarts the cleared stage');
+  want.track = 'dunes';
+  want.stage++;
+  want.seed++;
+  for (let i = 0; i < 90; i++) tick();
+  ok(state.cur.id === 'dunes', 'a new stage can enter during its fade');
+}
+{
+  const { state, tick, want, ctx } = rig('boss');
+  want.intensity = 1;
+  tick();
+  const synth = state.synth;
+  const note = synth.note.bind(synth);
+  const steps: number[] = [];
+  synth.note = (dest: Node, ...args: unknown[]) => {
+    const p = state.cur;
+    if (dest === p.layers.lead && p.step >= 96 && p.step < 128) steps.push(p.step - 64);
+    note(dest, ...args);
+  };
+  while (ctx.currentTime < 13) tick();
+  ok(steps.join() === bossReplies.boss!.filter(n => n !== null).map(n => n[0]).join(),
+    'King plays the authored reply in bars seven and eight');
 }

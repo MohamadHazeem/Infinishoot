@@ -30,6 +30,8 @@ export function pressureAt(time: number, crowd: number): number {
 export function scoreSeconds(previous: number, dt: number, intensity: number, crowd: number, duck: boolean): number {
   if (intensity === 0.3) return previous; // shop, portal, level-up or transition
   const progress = 3 * (intensity - 0.12 - crowd / 140);
-  if (intensity < 1 && progress >= 0 && progress <= 1) return progress * scoreTuning.seconds;
+  // Guests can receive a crowd-only signal (the host clock is provided
+  // separately to the HUD). Do not keep restarting their first bar.
+  if (intensity < 1 && progress > 1e-8 && progress <= 1) return progress * scoreTuning.seconds;
   return duck ? previous : Math.min(scoreTuning.seconds, previous + Math.max(0, dt));
 }
