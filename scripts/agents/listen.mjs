@@ -186,7 +186,7 @@ async function record({ name, seconds, meterCode }) {
       const fx = samples.budget.count;
       const score = music.synth?.voices.filter(v => v.until > ctx.currentTime).length ?? 0;
       frames.push({ t: +(ctx.currentTime - start).toFixed(3), mode: game.mode, screen: game.screens.current, kills: game.kills,
-        intro: game.bossIntro.active, phase: game.boss?.phase, track: music.cur?.id, musicPhase: music.cur?.phase,
+        intro: game.bossIntro.active || !!document.querySelector('#bosssplash.in'), phase: game.boss?.phase, track: music.cur?.id, musicPhase: music.cur?.phase,
         fx, score, glue: +glue.reduction.toFixed(2), buses: meters.map(read => read()) });
     }
     const wait = ticks / 60 + slipped - (ctx.currentTime - start);
@@ -216,6 +216,7 @@ function validate({ name, frames, damage, buys, seconds, ticks }) {
   const seen = test => frames.some(test);
   if (name === 'title' && !seen(f => f.mode === 'title' && f.track === 'titleRemix')) throw Error('Wrong title music');
   if (name !== 'title' && !Object.values(damage).some(d => d > 0)) throw Error('No player damage');
+  // The sky-drop entrance (v3r6-boss) shows the #bosssplash card instead of the old intro close-up.
   if (name === 'boss-king' && !(seen(f => f.intro) && seen(f => f.phase >= 2) && seen(f => f.musicPhase >= 2)))
     throw Error('Missing boss intro or phase change');
   if (name === 'weapons-fx' && !(damage.missiles > 0 && damage.lightning > 0)) throw Error('Missing weapon hits');
