@@ -242,12 +242,15 @@ The first of the 10 gates agreed on 2026-11-20 (the game must feel hard; gamepla
 - [x] Gate 10: launch prep (docs/LAUNCH.md), trailer capture rig and press kit, seven complete languages, subtitles, colour-blind presets, fire remapping, final balance, a leak-free 30-minute soak
 - [ ] Owner-only launch steps (docs/LAUNCH.md), the Worker redeploy after merge, real playtests, a native-speaker pass on Spanish and Brazilian Portuguese, trailer masters re-captured
 
-## v3: the visual and audio leap (rounds 1-2 built, PR #10, 2026-12-13)
+## v3: the visual and audio leap (done: PR #10 rounds 1-2, PR #11 rounds 3-5, PR #12 round 6 and the final wrap-up, 2026-12-16)
 North star, scoring rubric and lane contract in docs/parallel-builds/v3/. Every showcase scene must reach 8+/10 from a reviewer of another model family.
 - [x] Round 1, seven lanes: stylised lighting and post, painted terrain and horizon, props, refreshed characters (x-ray, ground ring), VFX (smoke, impacts, lightning), audio, HUD theme and key art
 - [x] Round 2, two lanes: LOW and AUTO budgets, smoke, lightning, missiles and boss camera; no cinematic bars over the HUD, enemies at their gameplay size, UI SCALE, TEXT SIZE and localized label fits
-- [ ] Round 3 on the lowest criteria (lighting, crowd readability, effects hierarchy, hostile cue weight); scenes measured 4-6/10 after round 2
-- [ ] Mac baselines refreshed for the v3 look; the g11-determinism lane reviewed and merged
+- [x] Rounds 3-5: lighting, camera and the tangerine hero, round-4 effects/HUD/title art, the sound recorder and first mix fixes, determinism (PR #11)
+- [x] Round 6, driven by a research pass on what impresses in the first five minutes: comic-toy shading and sun shafts; telegraph priority, cel-shaded 3D blasts, decluttered kills, smears and a ground reticle, merged damage numbers, HUD hygiene and a live title hero; a reacting world (blast-wave grass, combat light pools, smouldering craters, beat-synced scenery); harmony-locked combat audio and layered impacts; a real soundtrack per biome that follows the pressure cycles, plus world ambience and a shop theme; boss counter windows, sky-drop entrances, phase weather and a slow-motion kill-cam; FEVER BREAK and jackpot chests; ground chemistry (PR #12)
+- [x] Gameplay pass merged with round 6: pressure cycles with releases, weapon impact and breakable armour plates, behaviour ranks, a faster first dash; skilled bot Assist 90%, Normal 50%, Hard 25%
+- [x] Final independent review (Gemini, looked and listened): scenes 4.5-5 -> 6 (title 4.5 -> fixed after review), sound clips 3.5-5 -> 4.5-7; its five release blockers fixed before release
+- [ ] Not reached: the 8/10 north-star target; real-GPU performance certified on a quiet machine; play-testing by people. The owner closed the project on 2026-12-15 ("what we have done is more than enough").
 
 ## Proposed folder structure
 ```
@@ -510,3 +513,10 @@ The actual stage-12 Omega clear now opens a three-phase Architect encounter in S
   - Merge fixes: the terrain paint snippet runs in its own scope (its `sun`/`lace` names clashed with the lighting body and every scene's shader failed to compile); hero plates batch on LOW again (v3 surface hints are fine, wind sway is not); character crowds keep LOW shadows off even when outlines register first (`presentCrowd` no longer latches a small crowd as a boss).
   - The balance check keeps a Linux baseline like the visual check, because the bot's numbers differ between Linux and macOS (22 vs 17 ranks on one kit); both baselines come from a run on their own platform.
   - Scores after round 2 (lane self-scores, absolute scale): 4-6/10 per scene, HUD 7.5-8; lighting is 5 everywhere and is round 3's main target.
+- 2026-12-16: v3 final release and project close (owner, 15 Dec ~21:00: "let's finish whatever we are working on, merge and deploy everything and then that's it"). Decisions worth keeping:
+  - Round 6 lanes ran on Codex and, for one evening, the second Claude account on Fable (owner's order to use it up before its reset; shared with another project). That account ran out on all models by 20:48; unfinished lanes resumed on Codex and kept their work in their worktrees.
+  - Every job started through lane.sh/lite.sh runs under `taskpolicy -c background`, a clamp children inherit. With the Mac at load 135-190 from other work, those jobs got 0% CPU for hours. Final checks ran from the lead at normal priority with `nice -n 10` and one or two test workers, inside the 20% share.
+  - Instead of a full suite per lane, all eight lanes were merged on one integration branch (`wrapup`) and checked once: typecheck, full suite, smoke, captures, recordings, skilled-bot balance, an independent review, CI.
+  - Integration found real bugs: the lightning trail hook was never wired after effects moved trails to explicit calls; render modules imported by weapons reached the Sfx singleton, which touched `window` and broke 8 headless test files (guarded; and after any integration edit the full suite runs before pushing).
+  - Balance: Normal's enemy damage growth 0.40 -> 0.55 (gp-int; enemy life growth did not move the clear rate); Hard multiplies it and fell to 0/20, so Hard, Nightmare and Legend keep 0.40 (`DifficultyDef.dmgGrowth`).
+  - The listen recorder counts the sky-drop splash card as the boss intro (the old close-up no longer plays for dropping bosses).
