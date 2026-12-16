@@ -82,7 +82,7 @@ export class WeaponStems {
   commit(weapons: readonly StemWeapon[], t: number, mul = 1): void {
     for (let i = 0; i < this.slots.length; i++) {
       const slot = this.slots[i];
-      const w = weapons[i];
+      const w = mul > 0 ? weapons[i] : undefined;
       slot.instrument = w ? WEAPON_STEMS[w.def.id] ?? null : null;
       slot.intensity = w ? stemIntensity(w.level) : 0;
       slot.evolved = w?.evolved ?? false;

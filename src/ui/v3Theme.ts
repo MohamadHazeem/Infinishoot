@@ -17,6 +17,16 @@ export const V3_HUD_CSS = `
 /* ---- Shared contrast & calm transitions (all viewports) ---- */
 /* Both are fixed siblings. Keep aim and the charge gauge behind keycaps. */
 #reticle { z-index: 0; }
+#hud .dmg:not(.dmg-score) {
+  font: clamp(10 * var(--p), 4.2vh, 13 * var(--p))/1 var(--display);
+  -webkit-text-stroke: .145em var(--ink);
+  paint-order: stroke fill;
+  text-shadow: 0 .085em var(--ink);
+  text-decoration: none;
+}
+#hud .dmg.dmg-crit { color: var(--yellow); text-shadow: 0 .08em var(--red), 0 .13em var(--ink); }
+#hud .dmg.dmg-shock { color: var(--cyan); }
+
 #hud {
   z-index: 1;
   --v3-type: calc(var(--p) * var(--text-scale, 1));
@@ -752,6 +762,24 @@ export const V3_HUD_CSS = `
   }
 }
 
+/* Compact combat retains key prompts for abilities without an in-world meter. */
+#hud #ingame.compact-combat > #loadout,
+#hud #ingame.compact-combat.foot-gauge #meters > #dashpip,
+#hud #ingame.compact-combat #goals:not([data-hf-open]) #objective:not(.done):not(.failed) > :is(.challenge,.s) {
+  display: none;
+}
+#hud #ingame.compact-combat #meters .pip:not([hidden]) {
+  height: calc(5 * var(--p) + var(--footer));
+  min-width: calc(24 * var(--v3-type));
+}
+#hud #ingame.compact-combat > #bossbar:not([hidden]) {
+  opacity: 1;
+  animation: none;
+  transition: none;
+}
+#hud #ingame.compact-combat #objective .bar { margin-block-start: var(--p); }
+body:has(#hud[data-screen="none"]) > :is(.px-bit, .px-float) { display: none; }
+
 /* Playable-title hint chip: ink-backed so it reads crisply over grass */
 #hud #cine .cn-tp {
   bottom: calc(10 * var(--p));
@@ -932,35 +960,10 @@ body:not(.retro-look) #hud #scr-title::before {
   font-size: calc(7 * var(--v3-type));
 }
 
-/* Full-bleed in-engine opening shot. The playable demo takes over on
-   input or after a few seconds of idle play. Its hint lives beside the menu. */
-#hud #scr-title.menu-home .v3-title-art {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  margin: 0;
-  padding: 0;
-  zoom: 1;
-  pointer-events: none;
-  background: none;
-  box-shadow: none;
-}
-#hud #scr-title.menu-home .v3-art-frame,
-#hud #scr-title.menu-home .v3-title-art img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: 65% 50%;
-}
-[dir=rtl] #hud #scr-title.menu-home .v3-title-art { transform: scaleX(-1); }
-#hud:has(> #cine .cn-tp:not([hidden])) #scr-title.menu-home .v3-title-art {
-  animation: v3-reveal-demo 0.6s steps(10) 7s forwards;
-}
-#hud:has(> #cine .cn-tp.on:not([hidden])) #scr-title.menu-home .v3-title-art { visibility: hidden; }
-@keyframes v3-reveal-demo {
-  to { opacity: 0; visibility: hidden; }
-}
+/* Keep the registered artwork for non-live menu consumers. The title
+   camera frames Rookie directly and the hidden image stays lazy. */
+#hud #scr-title.menu-home .v3-title-art { display: none; }
+#hud[data-screen="title"] > .dmg { display: none; }
 
 /* Title Footer & Credits: solid dark-ink strips so copy never fades into bright grass */
 #hud #scr-title.menu-home .menu-footer {

@@ -51,6 +51,9 @@ export const skyTuning = {
 
 /** Test-link / debug overrides: time of day (0 midday .. 1 sunset, null = follow the stage clock). */
 export const skyOverrides: { tod: number | null } = { tod: null };
+/** Boss-fight mood knobs (lane v3r6-boss, src/game/bossSkyDrop.ts): cloud scroll speed,
+ * cloud-shadow strength and coverage, and sun-shaft strength. 1 / 0 = the stage's own look. */
+export const skyMood = { wind: 1, cloud: 1, cut: 0, shafts: 1 };
 
 type RGB = [number, number, number];
 
@@ -616,8 +619,8 @@ export class SkyFx {
     this.uni.uSkyTime.value = this.time;
 
     // --- Cloud shadows (every retro material reads these).
-    this.offX += (T.windX * f.dt) / T.cloudTile;
-    this.offZ += (T.windZ * f.dt) / T.cloudTile;
+    this.offX += (T.windX * skyMood.wind * f.dt) / T.cloudTile;
+    this.offZ += (T.windZ * skyMood.wind * f.dt) / T.cloudTile;
     this.offX %= 1;
     this.offZ %= 1;
     const cl = retroGlobals.uCloud.value;
@@ -626,7 +629,8 @@ export class SkyFx {
     // Sun showers on the high deck, with openings in the moving canopy.
     const deck = f.biomeId === 'sky';
     if (deck) cl.w *= .64;
-    retroGlobals.uCloudCut.value.set(T.cloudCut - (deck ? 0 : f.rain) * T.rainCut, T.cloudSoft, T.cloudHeight);
+    cl.w *= skyMood.cloud;
+    retroGlobals.uCloudCut.value.set(T.cloudCut - (deck ? 0 : f.rain) * T.rainCut + skyMood.cut, T.cloudSoft, T.cloudHeight);
 
     // --- Sky colours for the reflections.
     const { gold, dusk } = sunsetWeights(k, weights);
@@ -695,7 +699,7 @@ export class SkyFx {
     const P = skies[this.scene.userData.skyBiome] ?? skies[f.biomeId] ?? skies.meadow;
     const day = smooth(T.shaftFrom, 0.85, k) * (1 - n) * (1 - f.rain);
     const moon = n * (1 - f.rain);
-    const strength = Math.max(day * T.shaftAlpha, moon * T.moonbeamAlpha);
+    const strength = Math.max(day * T.shaftAlpha, moon * T.moonbeamAlpha) * skyMood.shafts;
     const want = f.quality <= 0 || strength < 0.004 ? 0 : Math.min(MAX_SHAFTS, T.shafts);
     // Colour: warm gold to sunset orange by day, cool silver by moonlight.
     const sc = this.shaftCol.value.setRGB(...P.goldSun).lerp(this.c1.setRGB(...P.duskSun), dusk).lerp(this.c1.setRGB(0.55, 0.65, 1), n);
@@ -714,8 +718,8 @@ export class SkyFx {
     for (let i = 0; i < this.shafts.length; i++) {
       const s = this.shafts[i];
       s.age += f.dt;
-      s.x += T.windX * 0.3 * f.dt;
-      s.z += T.windZ * 0.3 * f.dt;
+      s.x += T.windX * 0.3 * skyMood.wind * f.dt;
+      s.z += T.windZ * 0.3 * skyMood.wind * f.dt;
       if (s.age >= s.life || Math.abs(s.x - f.focusX) > 30 || Math.abs(s.z - f.focusZ) > 26) Object.assign(s, this.newShaft(f, false));
       const life = Math.sin((Math.PI * s.age) / s.life);
       // Basis: y along the light, x across facing the camera.

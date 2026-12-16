@@ -7,7 +7,7 @@ import { firstTenTuning } from './firstten';
 /**
  * Survival director. Each stage is a timed fight: the number of enemies kept
  * alive ramps up over the stage, new enemy types join minute by minute, an
- * elite arrives every minute, swarm rings close in periodically, and the
+ * elite or swarm ring punctuates each build before a short release, and the
  * boss appears when the timer runs out. Later stages scale everything up.
  */
 export const directorTuning = {
@@ -21,11 +21,16 @@ export const directorTuning = {
   hpPerStage: 1.1, // enemy HP multiplier growth per stage
   hpPerStage2: 0.3,
   hpPerMinute: 0.1, // and within a stage
-  dmgPerStage: 0.4,
+  dmgPerStage: 0.55,
   dmgPerStage2: 0.03,
   speedPerStage: 0.04,
   eliteEvery: 48, // seconds
-  ringEvery: 36, // seconds between encircling swarm rings
+  ringEvery: 42, // one cycle, including the release
+  release: 7,
+  releaseTarget: 0.60,
+  releaseMagnet: 1.8,
+  finale: 30,
+  finalePeak: 1.16,
   minuteHead: 1.5, // later stages unlock enemy types this many minutes earlier per stage
   veteranFrom: 3, // first stage where veterans (tougher, recoloured enemies) mix in
   veteranPerStage: 0.15, // share of spawns that are veterans, per stage from veteranFrom (capped)
@@ -203,8 +208,13 @@ export class Director {
   countMul = 1;
   /** Team level, set by the game every step; summons Reapers at directorTuning.reaperLevel. */
   teamLevel = 1;
+  /** XP rewinds, permanent build ranks do not. Carried by host migration. */
+  passiveMilestone = 0;
   /** Current arena's biome id (set by the game): biome-native enemies only spawn at home. */
   biome = '';
+  /** Fans and sniper lines are always available. A stage teaches just one of
+   * the two sustained patterns. Reserve that slot for a returning rival. */
+  sustained: 'burst' | 'spiral' = 'burst';
   time = 0;
   bossSpawned = false;
   // Primitive fields are included in the existing host-migration checkpoint.
@@ -240,14 +250,18 @@ export class Director {
   start(stage: number): void {
     this.adaptive.reset();
     this.stage = stage;
+    this.sustained = stage % 2 ? 'burst' : 'spiral';
+    if (stage === 1) this.passiveMilestone = 0;
     this.time = 0;
     this.bossSpawned = false;
     this.resetBossClock();
     this.lengthMul = 1;
     this.hold = false;
     this.spawnBudget = 0;
+    // Leave the opening ring alone. The first elite and its guided warning
+    // come just after the first release, before the next surge.
     this.baselineElite = this.nextElite = directorTuning.eliteEvery;
-    this.baselineRing = this.nextRing = directorTuning.ringEvery * 0.6;
+    this.baselineRing = this.nextRing = directorTuning.ringEvery - directorTuning.release - 8;
     this.nextReaper = directorTuning.reaperDelay;
     this.goldenAt = -1;
     this.swarmQueenSent = false;
@@ -309,17 +323,38 @@ export class Director {
     return bossTuning.hp * this.curve(directorTuning.bossPerStage, directorTuning.bossPerStage2) * Math.pow(directorTuning.bossLoopHp, loop - 1) * (1 + 0.6 * (bossPlayers(this.players) - 1)) * this.coop;
   }
 
+  /** Damage growth per stage. The game points it at the difficulty's own `dmgGrowth` when it has one (Hard and above
+   * keep the 0.40 growth they were balanced on; Normal's 0.55 came with the 15 Dec 2026 pacing pass). */
+  dmgGrowth: () => number = () => directorTuning.dmgPerStage;
+
   get dmgMul(): number {
-    return this.curve(directorTuning.dmgPerStage, directorTuning.dmgPerStage2);
+    return this.curve(this.dmgGrowth(), directorTuning.dmgPerStage2);
   }
 
   get speedMul(): number {
     return Math.min(1.4, 1 + directorTuning.speedPerStage * (this.stage - 1));
   }
 
-  /** How many enemies the director wants alive right now. */
+  // The stage clock is already checkpointed. No independent beat timer to drift
+  // on a rewind, a shortened road or a change of host.
+  get releasing(): boolean {
+    const t = directorTuning;
+    return !this.bossSpawned && this.remaining > t.finale && this.time % t.ringEvery >= t.ringEvery - t.release;
+  }
+
+  /** Apply the envelope after the cap so even a full co-op field gets a dip.
+   * Never cull live enemies or feed the wave multiplier into HP compensation. */
   get targetAlive(): number {
-    return Math.min(directorTuning.aliveCap, Math.round(this.aliveRaw(this.players) * this.adaptive.pressure));
+    const t = directorTuning;
+    const base = this.aliveRaw(this.players) * this.adaptive.pressure;
+    if (this.bossSpawned) return Math.min(t.aliveCap, Math.round(base));
+    const phase = this.time % t.ringEvery;
+    const start = this.time < t.ringEvery ? 1 : t.releaseTarget;
+    const scale = this.remaining <= t.finale
+      ? t.releaseTarget + (t.finalePeak - t.releaseTarget) * (1 - this.remaining / t.finale)
+      : this.releasing ? t.releaseTarget
+      : start + (1.06 - start) * unit(phase / (t.ringEvery - t.release - 8));
+    return Math.min(t.aliveCap, Math.round((this.releasing ? Math.min(base, t.aliveCap) : base) * scale));
   }
 
   /** The alive target before the cap, for a team of `players`. */
@@ -341,6 +376,8 @@ export class Director {
     out.length = 0;
     for (const id in ENEMIES) {
       const d = ENEMIES[id];
+      const shot = d.shoot?.pattern;
+      if ((shot === 'burst' || shot === 'spiral') && shot !== this.sustained) continue;
       if (d.minMinute >= 0 && d.minMinute <= minute && (d.minStage ?? 1) <= this.stage && d.weight > 0 && biomeAllows(d, this.biome)) out.push(d);
     }
     return out;
@@ -380,6 +417,12 @@ export class Director {
       this.queue.push({ kind: 'boss', def: bossForStage(this.stage) });
     }
 
+    // A release never accrues spawn debt. Scheduled rare spawns wait for the next build.
+    if (this.releasing) {
+      this.spawnBudget = 0;
+      return this.queue;
+    }
+
     // Delay spike arrivals during the breather; do not bank a burst for its end.
     if (this.adaptive.assist && this.adaptive.breather > 0) {
       this.nextElite = Math.max(this.nextElite, this.time + 2);
@@ -387,23 +430,29 @@ export class Director {
     }
     if (this.time >= this.nextElite && !this.bossSpawned) {
       this.elitesSent++;
-      // Once announced an arrival keeps its deadline. Apply the smoothed mix to the next interval.
-      this.baselineElite = this.nextElite + t.eliteEvery;
-      this.nextElite += t.eliteEvery / (1 + adaptiveTuning.eliteRateBonus * this.adaptive.intensity);
-      // A tiny cadence bonus used to put an entire extra elite/chest just before the boss.
-      // Keep the final warning clear once all of the stage's base elites have been scheduled.
-      const baselineElites = Math.ceil(this.duration / t.eliteEvery) - 1;
+      // Elite pressure arrives on the approach to the ring. Keep the final
+      // warning clear, except for an earned extra elite early in the finale.
+      const cycle = Math.floor(this.time / t.ringEvery) + 1;
+      this.baselineElite = cycle * t.ringEvery + 19;
+      this.nextElite = this.baselineElite - t.ringEvery * adaptiveTuning.eliteRateBonus * this.adaptive.intensity;
       const quiet = this.stage <= 2 ? firstTenTuning.bossWarn : adaptiveTuning.lateEliteQuiet;
-      if (this.elitesSent >= baselineElites && this.nextElite > this.duration - quiet)
-        this.nextElite = Math.max(this.nextElite, this.duration);
+      if (this.baselineElite >= this.duration - t.finale)
+        this.nextElite = this.adaptive.intensity > 0.6 && this.time < this.duration - t.finale
+          ? this.duration - Math.max(quiet + 2, 23) : this.duration;
       const choices = this.pool().filter((d) => d.behavior !== 'spawner' && d.id !== 'swarmer');
       this.queue.push({ kind: 'enemy', def: this.vet(rng.pick(choices.length ? choices : this.pool()), rng), elite: true });
     }
 
     if (this.time >= this.nextRing && !this.bossSpawned) {
-      const interval = t.ringEvery * rng.range(0.8, 1.2);
-      this.baselineRing = this.nextRing + interval;
-      this.nextRing += interval / (1 + adaptiveTuning.ringRateBonus * this.adaptive.intensity);
+      const cycle = Math.floor(this.time / t.ringEvery) + 1;
+      this.baselineRing = (cycle + 1) * t.ringEvery - t.release - 8;
+      this.nextRing = this.baselineRing - t.ringEvery * adaptiveTuning.ringRateBonus * this.adaptive.intensity;
+      if (this.baselineRing >= this.duration - t.finale) {
+        const finalRing = this.duration - 9;
+        this.nextRing = this.time >= finalRing ? this.duration
+          : this.adaptive.intensity > 0.6 && this.time < this.duration - t.finale
+            ? this.duration - 16 : finalRing;
+      }
       this.ringsSent++;
       const minute = this.paceMinute;
       this.queue.push({ kind: 'ring', def: this.vet(minute > 2.5 && rng.chance(0.4) ? ENEMIES.zippy : ENEMIES.swarmer, rng), count: Math.round(18 + minute * 6 + this.stage * 6) });

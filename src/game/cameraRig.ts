@@ -127,6 +127,11 @@ export class CameraRig {
     this.killZ = z;
   }
 
+  /** Follow the boss cascade clock, including a host skip. Leave team framing intact. */
+  syncKillCam(progress: number): void {
+    if (this.killT >= 0) this.killT = progress >= 1 ? -1 : progress * camDirTuning.killCamTime;
+  }
+
   /** 0..1 while a kill-cam plays. */
   get killWeight(): number {
     return this.killT < 0 ? 0 : killCamWeight(this.killT, camDirTuning.killCamTime);

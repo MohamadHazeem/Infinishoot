@@ -42,7 +42,9 @@ ok(['w:shoot','w:missile','w:zap','bwind','cwind','threat:sniper','bossSlam','bo
 const { bossLayerGain } = await import('../src/audio/music/arranger');
 for (const layer of ['lead', 'counter', 'duel', 'drums', 'arp', 'hat', 'bass']) {
   const [a, b, c] = [1, 2, 3].map(phase => bossLayerGain(layer, phase));
-  ok(a >= 1 && b > a && c > b && c < 1.7, layer + ' escalates in bounded steps');
+  // snd-music-world starts hat and bass below unity for a wider lift into phase two.
+  const start = layer === 'hat' ? 0.9 : layer === 'bass' ? 0.94 : 1;
+  ok(a === start && b > 1 && c > b && c < 1.7, layer + ' escalates in bounded steps');
 }
 ok(bossLayerGain('pad', 3) === 1 && bossLayerGain('drums', 2) > bossLayerGain('bass', 2),
   'pulse builds without lifting the whole backing track');

@@ -8,8 +8,10 @@ import { WEAPONS } from '../data/weapons';
  * - one stage event per stage at a random moment (meteor shower, gold rush,
  *   fog bank, elite parade, stampede)
  * - one side challenge per stage with a gold and score reward
- * - combo power-ups: FRENZY at 100 combo, MAGNET BURST at 250, OVERDRIVE at
- *   500 and every 250 after.
+ * - combo power-ups: FRENZY at 100 combo, MAGNET BURST at 250, and at 500 and
+ *   every 250 after the climax: FEVER BREAK (src/game/systems/fever.ts), which
+ *   took over OVERDRIVE's double damage and gave it a world to play in. A bare
+ *   RunEvents without the `onFever` hook still runs the plain OVERDRIVE timer.
  */
 export interface EventHost {
   readonly rng: Rng;
@@ -48,6 +50,20 @@ export class RunEvents {
   /** Combo power-ups: seconds left. */
   frenzyT = 0;
   overdriveT = 0;
+  /**
+   * FEVER BREAK: seconds left (double damage while it runs). Started and ticked by
+   * src/game/systems/fever.ts, which also owns the world around it; it lives here
+   * because it is the same team damage buff OVERDRIVE was.
+   */
+  feverT = 0;
+  /**
+   * The combo reached a climax threshold: start FEVER. Returns false when it can't start now
+   * (one is running, or the team cooldown), and the threshold then stays owed while the combo holds.
+   * Unset (tests, tools): the plain OVERDRIVE timer runs instead.
+   */
+  onFever: (() => boolean) | null = null;
+  /** Climax thresholds (500, 750, ...) already paid for this combo. */
+  private feverStep = 0;
   private eventAt = 0;
   private eventDone = false;
   private meteorT = 0;
@@ -73,8 +89,8 @@ export class RunEvents {
   reset(): void {
     this.event = null;
     this.challenge = null;
-    this.frenzyT = this.overdriveT = 0;
-    this.lastBuffCombo = 0;
+    this.frenzyT = this.overdriveT = this.feverT = 0;
+    this.lastBuffCombo = this.feverStep = 0;
   }
 
   /** Fire-rate and damage multipliers from combo power-ups. */
@@ -82,7 +98,7 @@ export class RunEvents {
     return this.frenzyT > 0 ? 0.6 : 1;
   }
   get damageMul(): number {
-    return this.overdriveT > 0 ? 2 : 1;
+    return this.overdriveT > 0 || this.feverT > 0 ? 2 : 1;
   }
 
   get goldRush(): boolean {
@@ -242,7 +258,7 @@ export class RunEvents {
 
   /** The combo broke: power-ups are earned again from the next thresholds. */
   onComboBreak(): void {
-    this.lastBuffCombo = 0;
+    this.lastBuffCombo = this.feverStep = 0; // a running FEVER keeps running: only the next thresholds reset
   }
 
   private comboBuffs(combo: number): void {
@@ -259,10 +275,14 @@ export class RunEvents {
     }
     // 500, 750, 1000...
     const step = (n: number) => (n < 500 ? 0 : Math.floor((n - 500) / 250) + 1);
-    if (step(combo) > step(this.lastBuffCombo)) {
-      this.overdriveT = 8;
-      h.banner('OVERDRIVE!', 'DOUBLE DAMAGE', 1.4);
-      h.sound('evolve');
+    const s = step(combo);
+    if (s > this.feverStep) {
+      if (!this.onFever) {
+        this.feverStep = s;
+        this.overdriveT = 8;
+        h.banner('OVERDRIVE!', 'DOUBLE DAMAGE', 1.4);
+        h.sound('evolve');
+      } else if (this.onFever()) this.feverStep = s; // refused: still owed, tried again on the next kill
     }
     this.lastBuffCombo = Math.max(this.lastBuffCombo, combo);
   }

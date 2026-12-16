@@ -19,7 +19,8 @@ const [w, h] = opt('--size', '1920x1080').split('x').map(Number);
 const wait = Number(opt('--wait', '0'));
 const only = opt('--only', '');
 const outDir = args[0] ?? 'shots/v3-int';
-const base = '?test&notips&nolevel&seed=42&god&quality=high&ci2'; // nolevel: no level-up menu over the scene
+const quality = process.env.SHOWCASE_LOW === '1' ? 'low' : 'high';
+const base = '?test&notips&nolevel&seed=42&god&quality=' + quality + '&ci2'; // nolevel: no level-up menu over the scene
 const scenes = {
   'meadow-crowd': `${base}&stage=1&swarm=60&day`,
   'boss-king': `${base}&stage=1&bossnow&nointro`,
@@ -28,7 +29,7 @@ const scenes = {
   'peaks-snow': `${base}&stage=3&swarm=40`,
   'sky-fortress': `${base}&biome=sky&swarm=40`,
   'weapons-fx': `${base}&weapons=lightning:4,missiles:4&swarm=66`,
-  title: '?test&notips&screen=title',
+  title: '?test&notips&showcaseTitle&quality=' + quality,
 };
 // ci2 leaves the live loop stopped. Step the real input and update callbacks
 // at 60 Hz, including ordinary weapon cooldowns, AI, pickups and hit stop.
@@ -91,7 +92,10 @@ try {
   for (const name of pick) {
     const page = await context.newPage();
     const errors = [];
-    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('pageerror', (e) => {
+      errors.push(e.message);
+      console.error(name, e.message.slice(0, 250));
+    });
     page.on('console', (m) => m.type() === 'error' && !m.text().startsWith('Failed to load resource') && errors.push(m.text().slice(0, 400)));
     page.on('response', (r) => r.status() >= 400 && errors.push(`${r.status()} ${r.url().replace(/^https?:\/\/[^/]+/, '')}`));
     const t0 = Date.now();
@@ -106,7 +110,7 @@ try {
       await page.evaluate(() => document.fonts.ready);
       if (name === 'title') await page.waitForTimeout((wait || 5) * 1000);
       else {
-        await page.addStyleTag({ content: '#reticle { display: none !important }' });
+        // Show the real reticle for the active input device.
         const ticks = wait > 0 ? Math.round(wait * 60) : warmup[name] ?? 132;
         frame = await page.evaluate(fight, { name, ticks });
         await page.evaluate(() => document.fonts.ready);

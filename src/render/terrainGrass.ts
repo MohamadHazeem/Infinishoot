@@ -4,6 +4,9 @@ import { Rng } from '../core/rng';
 import type { BiomeDef } from '../data/biomes';
 import type { Game } from '../game/game';
 import { pathCover, relief, type TerrainGrid } from '../world/terrain';
+import { beatPulse } from './beatPulse';
+import { blastRings, blastShader } from './blastRings';
+import { scarField } from './groundScars';
 import { paint } from './geometry';
 import { commit } from './instancing';
 import { renderQuality } from './quality';
@@ -17,6 +20,17 @@ export const grassTuning = {
   wind: 0.105,
   minEnemyRadius: 0.78,
   reach: 1.15,
+  /** Radians a flower leans per unit of blast push (blades use blastTuning.push). */
+  flowerBlast: 1.7,
+  /** Blade-tip hop on the music beat, in metres per unit of beat strength. */
+  beatHop: 1,
+  /** Flower nod on the beat, in radians per unit of beat strength. */
+  beatNod: 2.4,
+  /** Blades on a scorch or crater: how charred (0..1) and how far they shrink to stubble. */
+  scarBurn: 1,
+  scarShrink: 0.62,
+  /** Ember glow in blade tips over fresh blast heat (0..1). */
+  scarEmber: 0.85,
 };
 
 /** Meadow foreground flowers. The stem and petals use the same world-space
@@ -102,6 +116,9 @@ export class GrassField {
   private bodies = { value: Array.from({ length: contacts }, () => new THREE.Vector4()) };
   private count = { value: 0 };
   private wind = { value: 0 };
+  private beatHop = { value: 0 };
+  private scar = { value: new THREE.Vector3() };
+  private lean = { x: 0, z: 0 };
   private clearing = { value: new THREE.Vector4(0, 0, 0, -1) };
   private emblem = { value: 0 };
 
@@ -119,7 +136,7 @@ export class GrassField {
     const geom = clump();
     const mat = createRetroMaterial({ vertexColors: true, side: THREE.DoubleSide, unlit: 0.21 });
     mat.userData.v3 = { roughness: 0.82, outline: false };
-    Object.assign(mat.uniforms, { uBodies: this.bodies, uBodyCount: this.count, uSway: this.wind });
+    Object.assign(mat.uniforms, { uBodies: this.bodies, uBodyCount: this.count, uSway: this.wind, uBeatHop: this.beatHop, uGrassScar: this.scar }, blastRings.uniforms, scarField);
     // Instance buffers never move. Apply wind and radial displacement only
     // to the tips, in world space after the random yaw.
     mat.vertexShader = mat.vertexShader
@@ -129,6 +146,14 @@ export class GrassField {
       uniform vec4 uBodies[${contacts}];
       uniform int uBodyCount;
       uniform float uSway;
+      uniform vec2 uBeat;
+      uniform float uBeatHop;
+      uniform sampler2D uScarField;
+      uniform float uScarExtent;
+      uniform vec3 uGrassScar;
+      float gBurn = 0.;
+      float gEmber = 0.;
+      ${blastShader}
       void main() {
     `,
       )
@@ -151,11 +176,30 @@ export class GrassField {
           bend = force;
         }
       }
+      // Blast rings lean the blades outward and press them down as the
+      // front passes; the tail lets them spring back once.
+      push += blastPush(root);
       wp.x += push.x * weight;
       wp.z += push.y * weight;
-      wp.y -= max(0., wp.y) * bend * .78;
+      float press = min(.86, bend * .78 + gBlastPress * uBlastShape.w);
+      // The field hops a touch on the beat; pressed blades stay down.
+      float hop = uBeat.x * uBeat.y * uBeatHop;
+      wp.y += max(0., wp.y) * (hop * (1. - press) - press);
+      // Where a blast landed the blades are singed to stubble, and the
+      // fresh heat of the scar map smoulders in their tips.
+      if (uScarExtent > 0. && weight > 0.) {
+        vec4 scar = textureLod(uScarField, root / (uScarExtent * 2.) + .5, 0.);
+        gBurn = max(smoothstep(.12, .75, scar.r), smoothstep(.08, .45, scar.a)) * uGrassScar.x;
+        gEmber = smoothstep(.03, .42, scar.g) * min(1., weight) * uGrassScar.y;
+        wp.y -= max(0., wp.y) * gBurn * uGrassScar.z;
+      }
       vWorld = wp.xyz;
     `,
+      )
+      // Pressed blades turn their pale side up: the ring reads as light, too.
+      .replace(
+        'vColor *= instanceColor;',
+        'vColor *= instanceColor;\n      vColor *= 1. + gBlastPress * uBlastSheen * min(1., weight);\n      vColor = mix(vColor, vec3(.15, .1, .08), gBurn * .82);\n      vColor = mix(vColor, vec3(4.6, 1.45, .32), gEmber);',
       );
     const shade = new THREE.Color(),
       m = new THREE.Matrix4(),
@@ -303,6 +347,20 @@ export class GrassField {
       const push = force / Math.sqrt(Math.max(0.0064, d2));
       out.set(dx * push, 0, dz * push);
     }
+    // Blast rings push flowers like the blades around them (same field).
+    const lean = this.lean;
+    lean.x = lean.z = 0;
+    blastRings.pushAt(x, z, lean);
+    const k = grassTuning.flowerBlast;
+    out.x += lean.x * k;
+    out.z += lean.z * k;
+    // A small nod on the beat, each colony in its own direction.
+    const nod = beatPulse.kick * grassTuning.beatNod;
+    if (nod > 0) {
+      const a = x * 1.9 + z * 2.7;
+      out.x += Math.cos(a) * nod;
+      out.z += Math.sin(a) * nod;
+    }
   }
 
   update(g: Game): void {
@@ -310,6 +368,8 @@ export class GrassField {
     this.count.value = 0;
     if (!this.density || !this.hasBlades) return;
     this.wind.value = grassTuning.wind;
+    this.beatHop.value = grassTuning.beatHop;
+    this.scar.value.set(grassTuning.scarBurn, grassTuning.scarEmber, grassTuning.scarShrink);
     const bodies = this.bodies.value;
     let n = 0;
     for (const h of g.heroes) {

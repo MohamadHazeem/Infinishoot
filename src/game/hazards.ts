@@ -24,6 +24,9 @@ export interface HazardZone {
 export const hazardTuning = {
   /** Knockback speed (m/s) that counts as "knocked into" a hazard. */
   knockSpeed: 4,
+  /** First brush deflects. Another burn tick before the player gets clear still hurts. */
+  lavaShove: 18,
+  lavaReset: 1.1,
   /** Ice: knockback decays this much slower (enemies slide). */
   iceSlide: 6,
   /** Ice: an enemy sliding this fast into a wall splats. */
@@ -137,4 +140,31 @@ export function pressHeight(phase: number): number {
     return top - (top - 3.2) * k * k;
   }
   return top;
+}
+
+/** Shared by static pools and volcanic puddles. A train of half-second burn
+ * ticks counts as one contact even if the shove briefly skims the boundary. */
+export function installLavaEdge(g: import('./game').Game, volcanic: (x: number, z: number) => boolean): void {
+  const last = new WeakMap<import('./hero').Hero, number>();
+  const hurt = g.hurtHero.bind(g);
+  g.hurtHero = (h, raw, x, z, src, cause) => {
+    const p = h.player;
+    if (cause === 'Lava' && !src && g.authority && !p.dead && !p.dashing && p.hoverT <= 0 &&
+        (hazardAt(g.arena.hazards, p.x, p.z, 'lava') >= 0 || volcanic(x, z))) {
+      const previous = last.get(h) ?? -Infinity;
+      last.set(h, g.runTime);
+      if (g.runTime < previous || g.runTime - previous > hazardTuning.lavaReset) {
+        const distance = Math.hypot(p.x - x, p.z - z);
+        const dx = distance ? (p.x - x) / distance : -p.aim.x;
+        const dz = distance ? (p.z - z) / distance : -p.aim.z;
+        const force = hazardTuning.lavaShove;
+        if (h.remote && h.peerId) g.tell(h, { t: 'shove', dx, dz, f: force });
+        else p.shove(dx, dz, force);
+        g.vfx.ring(p.x, p.z, 0.3, 2.3, '#ffcd75', 0.28);
+        g.vfx.sound('telegraph', p.x, p.z);
+        return;
+      }
+    }
+    hurt(h, raw, x, z, src, cause);
+  };
 }

@@ -102,7 +102,45 @@ export function playCall(k: SynthKit, f: Family, pitch: number): void {
 
 /** The corpse effect carries an exact enemy ID on both sides. This is a short
  * character tag above the shared, already budgeted break-up and impact. */
-export function deathVoice(k: SynthKit, family: Family, p: number): void {
+export const deathTuning = {
+  /** Body size (radius x scale) below which a death is a light pop, and from which it is a heavy fall. */
+  light: 0.5,
+  heavy: 0.9,
+  /** Level of the weight layer under the family's own voice. */
+  gain: 1,
+};
+
+/** Weight class of a body: 0 light, 1 medium, 2 heavy. */
+export function weightClass(size: number): 0 | 1 | 2 {
+  return size < deathTuning.light ? 0 : size < deathTuning.heavy ? 1 : 2;
+}
+
+/** How a body of this size comes apart, under the family tag: a pop, a crunch and thud, or a fall with debris. */
+export function deathWeight(k: SynthKit, size: number, p: number): void {
+  const v = deathTuning.gain;
+  if (v <= 0) return;
+  switch (weightClass(size)) {
+    case 0:
+      k.tone('sine', 620 * p, 240, 0.05, 0.05 * v);
+      k.noise(0.02, 0.05 * v, 4200, 3300, 1.2);
+      break;
+    case 1:
+      k.noise(0.07, 0.15 * v, 1500, 480, 1);
+      k.tone('sine', 150, 60, 0.12, 0.15 * v, 0.004);
+      break;
+    case 2:
+      k.noise(0.016, 0.16 * v, 5200, 3200, 0.9);
+      k.tone('sine', 122, 48, 0.26, 0.28 * v);
+      k.tone('triangle', 236, 96, 0.1, 0.12 * v, 0.004);
+      k.noise(0.1, 0.19 * v, 1400, 360, 0.9, 0.008);
+      for (let i = 0; i < 3; i++) k.noise(0.04, (0.08 * v) / (1 + i * 0.5), 3400 + i * 700, 3200, 1.6, 0.09 + i * 0.062);
+      k.noise(0.3, 0.13 * v, 400, 90, 0.7, 0.03, 0.02);
+      break;
+  }
+}
+
+export function deathVoice(k: SynthKit, family: Family, p: number, size = 0.6): void {
+  if (family !== 'boss') deathWeight(k, size, p);
   switch (family) {
     case 'robot':
       k.tone('triangle', 1140 * p, 210 * p, 0.166, 0.089);

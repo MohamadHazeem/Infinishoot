@@ -316,13 +316,14 @@ void main() {
   vec3 col = src.rgb;
   if (uAA > 0.0) col = antialias(uv, col);
   // The horizon is transparent and leaves the floor depth intact. Reject
-  // nearer silhouettes against it, and leave the entire foreground sharp.
-  if (uFocus > 0.0 && uv.y > uBackdrop.x) {
-    float edge = smoothstep(uBackdrop.x, 1., uv.y);
+  // nearer silhouettes against it. The central 72% never enters this
+  // filter, nor do emissives or surfaces carrying the ink marker.
+  if (uFocus > 0.0 && (uv.y > min(.84, uBackdrop.x) || uv.y < .12) && abs(src.a) < .04) {
+    float edge = smoothstep(min(.84, uBackdrop.x), 1., uv.y) + .69 * (1. - smoothstep(0., .12, uv.y));
     float floorZ = 1. - (2. * uv.y - 1.) * uBackdrop.y;
     float coc = 1. - smoothstep(.001, .012, uFocus * gfxInvDepth(uv) - floorZ);
-    float k = edge * coc * (1.0 - clamp(src.a, 0.0, 1.0));
-    vec2 d = vec2(1.0 / uAspect, 1.0) * (0.00065 + k * 0.0017);
+    float k = edge * coc;
+    vec2 d = vec2(1.0 / uAspect, 1.0) * (0.00055 + k * 0.00155);
     vec2 e = vec2(d.x, -d.y);
     vec3 blur = texture(tScene, uv + d).rgb + texture(tScene, uv - d).rgb
               + texture(tScene, uv + e).rgb + texture(tScene, uv - e).rgb;
@@ -351,7 +352,7 @@ void main() {
   col = clamp(mix(vec3(luma), col, uSaturation), 0.0, 1.0);
   vec2 corner = vUv - 0.5;
   col *= 1.0 - (0.12 + uNight * 0.58) * smoothstep(0.04, 0.57, dot(corner,corner));
-  col = gfxPost(col, uv, uTexel, uAspect); // graphics lane: ink, speed lines, impact frames, light shafts
+  col = gfxPost(col, uv, uTexel, uAspect, src.a); // graphics lane: ink, speed lines, impact frames, light shafts
   if (uBits < 8.0 || uDither > 0.0) {
     float levels = exp2(uBits) - 1.0;
     col += bayer4(gl_FragCoord.xy) * uDither / levels;

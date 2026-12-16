@@ -5,6 +5,17 @@ import { soundTuning } from './mix';
 export const ambienceSettings = { volume: 0.45 };
 export { roomTuning } from './space';
 import { bedChannel, impulseChannel, roomFor, roomTuning } from './space';
+// The recordings are normalized to -30 LUFS on decode. Let the local
+// recording carry the scene. Wind, weather and menu levels stay separate.
+export const ambienceTuning = { field: 1.28, air: 0.62, rain: 0.57, quiet: 0.17, crowded: 0.82 };
+
+export function fieldLevel(quiet: boolean, crowd: number): number {
+  const t = ambienceTuning;
+  if (quiet) return t.quiet;
+  // Three steps keep small count changes from restarting the crossfade.
+  return t.field * (crowd >= 80 ? t.crowded : crowd >= 48 ? (1 + t.crowded) / 2 : 1);
+}
+
 interface Loop {
   source: AudioBufferSourceNode;
   gain: GainNode;
@@ -47,12 +58,15 @@ class AmbienceAudio {
         }
         this.impulses.set(biome, impulse);
       }
-      sfx.setReverb(impulse, tuning.wet);
+      sfx.setReverb(impulse, tuning.wet, biome);
       this.room = biome;
       this.areaId = 'amb_' + bed;
       this.textureId = 'air:' + biome;
     }
-    const volume = active ? ambienceSettings.volume * (quiet ? 0.3 : 1) * 0.57 : 0;
+    const volume = active ? ambienceSettings.volume : 0;
+    const field = volume * fieldLevel(quiet, sfx.crowd);
+    const air = volume * (quiet ? ambienceTuning.quiet : ambienceTuning.air);
+    const rain = volume * this.rain * (quiet ? ambienceTuning.quiet : ambienceTuning.rain);
     const areaId = this.areaId;
     if (volume > 0) {
       this.start(areaId);
@@ -66,12 +80,12 @@ class AmbienceAudio {
         this.start(this.textureId, texture);
       }
     }
-    if (volume * this.rain > 0) this.start('amb_rain');
+    if (rain > 0) this.start('amb_rain');
     for (let i = this.ids.length - 1; i >= 0; i--) {
       const id = this.ids[i];
       const loop = this.loops.get(id);
       if (!loop) continue;
-      const target = id === areaId || id === this.textureId ? volume : id === 'amb_rain' ? volume * this.rain : 0;
+      const target = id === areaId ? field : id === this.textureId ? air : id === 'amb_rain' ? rain : 0;
       if (target !== loop.target) {
         const gain = loop.gain.gain;
         gain.cancelScheduledValues(ctx.currentTime);

@@ -1,4 +1,5 @@
 import { fixture, type FixtureTimers } from './fixture';
+import { feverLink } from '../game/systems/fever';
 import { openRankedSeason } from '../ui/rankedSeasons';
 import { stations, stationIndex } from '../data/asymRoles';
 import { heightLink } from '../world/heightPlay';
@@ -11,6 +12,7 @@ import { personalDeaths } from '../game/damageLog';
 import { casualLinks } from '../game/systems/assists';
 import { architectLinks } from '../game/systems/architect';
 import { weather2Links } from '../game/systems/weather2';
+import { chemistryLinks } from '../game/systems/chemistry';
 import { trialsTest } from '../game/systems/trials';
 import { pets2Links } from './pets2Links';
 import { squadCount } from '../game/aisquadBrain';
@@ -201,6 +203,8 @@ function setupLink(game: Game, q: URLSearchParams, timers: FixtureTimers): boole
     settings.graphics = qi;
     applySettings();
   }
+  // Keep the production title world. A screen overlay otherwise starts a fight underneath it.
+  if (q.has('showcaseTitle')) return true;
   if (q.has('fps')) settings.showFps = true;
   // Clips QA: real captured frames, then a marked moment and the result gallery.
   if (q.has('clipmark')) {
@@ -348,6 +352,7 @@ function setupLink(game: Game, q: URLSearchParams, timers: FixtureTimers): boole
   netcodeLinks(game, q); // netdemo, netdemo=rc, netdemo=lost (src/dev/netcodeLinks.ts)
   coopplayLinks(game, q); // coopobj=, cpme=, cpmate=, cpcore=, cpbomb, carry=, tether=, banter=, notether (src/dev/coopplayLinks.ts)
   weather2Links(game, q); // weather=sandstorm|blizzard|lightning|heatwave; weatheroff
+  chemistryLinks(game, q); // chem=ice,wet,fire,shock,steam|demo: ground chemistry patches around the hero
   hostmigLinks(game, q); // hostmig=probe|join|banner (src/dev/hostmigLinks.ts)
   worldEventLinks(game, q); // world events: wev=<kind>, wevat=, wevnow, wevt=, wevoff (src/dev/worldEventLinks.ts)
   timeLinks(game, q); // rewindgo=, standgo=, btgo=, replaygo=, clutchgo=, votego= (src/dev/timeLinks.ts)
@@ -617,6 +622,7 @@ function animLinks(game: Game, q: URLSearchParams, timers: FixtureTimers): void 
       game.enemies.spawn(def, p.x + Math.cos(a) * r, p.z + Math.sin(a) * r, { instant: true });
     }
   }
+  if (q.has('fever')) feverLink(game); // FEVER BREAK right away (lane v3r6-fever, src/game/systems/fever.ts)
   if (q.get('hold')) {
     // hold=180 (swarmers) or hold=150,20:spinner: top each type back up to its count.
     const want = (q.get('hold') ?? '').split(',').filter(Boolean).map((x) => {

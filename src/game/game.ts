@@ -35,6 +35,7 @@ import { updateSecrets, secretsHolding, NO_SECRET_REQUESTS } from './systems/sec
 import * as RaidSys from './systems/raid';
 import { installSpectate, spectating } from './systems/spectate';
 import * as GauntletSys from './systems/gauntlet';
+import * as FeverSys from './systems/fever';
 import * as Director2Sys from './systems/director2';
 import * as MvpSys from './systems/mvp';
 import * as StorySys from './systems/story';
@@ -72,7 +73,7 @@ import { Chests } from './chests';
 import { hostileBullet } from './systems/followups';
 import { BULLET_Y, Team } from './bullets';
 import { CameraRig } from './cameraRig';
-import { Director } from './director';
+import { Director, directorTuning } from './director';
 import { Enemies, type Enemy, type EnemyCtx, type SpawnOpts } from './enemies';
 import { Fx } from './fx';
 import { HERO_COLORS, Hero, MAX_GEARS, type HeroWorld } from './hero';
@@ -80,7 +81,7 @@ import { Juice } from './juice';
 import { contractView, mirrorContracts, prepareRejoins, withRuleDamage, ruleKill } from './ruleCards';
 import { couchHeat, payPacts, showPacts } from './pacts';
 import { damageWithFeedback, escapeBeat, hurtBeat } from './juiceCombat';
-import { Particles } from './particles';
+import { CombatParticles as Particles } from '../render/combatParticles';
 import { PickupType, type Collector } from './pickups';
 import { Portal } from './portal';
 import { markSeen, save, unlockedWeapons } from './save';
@@ -94,6 +95,7 @@ import { Scars } from './scars';
 import { streaks } from './streaks';
 import { skinOf } from '../data/skins';
 import { updateWeather2, weather2Local } from './systems/weather2';
+import { chemGround } from './systems/chemistry';
 import { RunEvents } from './runEvents';
 import { assistedAction, withDifficulty, DIFF_BY_ID, MODE_BY_ID, type DifficultyDef, type ModeId } from '../data/modes';
 import { heroOf } from '../data/heroes';
@@ -122,7 +124,7 @@ import * as AnimSys from './systems/anim';
 import * as LookSys from './systems/look';
 import * as BossFightSys from './systems/bossFight';
 import { BossField } from './bossField';
-import { BossActs } from './bossesActs';
+import { BossActs, actTuning, counterOpen } from './bossesActs';
 import { enemyPhotoSubjects } from '../ui/photoSubjects';
 import { SceneBossIntro as BossIntro } from './cutscene';
 import type { BossApi } from './bosses';
@@ -287,7 +289,9 @@ export const REVIVE_RANGE = 2.4;
 /** XP needed to go from `level` to `level + 1`. */
 export function xpForLevel(level: number): number {
   const l = level - 1;
-  return Math.round((6 + 8 * l + 1.4 * l * l) * earlyXpMul(level)); // the first levels come quicker (src/game/firstten.ts)
+  // Front-load the extra cost. The old quadratic already paced later stages at ~10 picks.
+  const extra = Math.min(320, Math.max(0, l - 3) * 60);
+  return Math.round((6 + 8 * l + 1.4 * l * l + extra) * earlyXpMul(level));
 }
 
 /** PvP match state on this machine (see src/game/pvp.ts). Builds and progress are keyed by peer id ('' = host). */
@@ -400,7 +404,10 @@ export class Game implements HeroWorld {
   applyWorldEventNet = WorldEventsSys.applyWorldEventNet;
   worldEventLocal = WorldEventsSys.worldEventLocal;
   renderWorldEvent = WorldEventsSys.renderWorldEvent;
-  clearWorld = RunFlowSys.clearWorld;
+  clearWorld(): void {
+    BossFightSys.resetSkyDrop(this);
+    RunFlowSys.clearWorld.call(this);
+  }
   readonly mastery: Mastery;
   readonly echoes: EchoRuns;
   readonly biomeRules = new IslandField();
@@ -529,6 +536,7 @@ export class Game implements HeroWorld {
   recycleFarEnemies = SpawningSys.recycleFarEnemies;
   nearestEnemy = CombatSys.nearestEnemy;
   enemiesInRadius = CombatSys.enemiesInRadius;
+  incomingBase = 0; // scoped to the current hit for front-plate wear
   damage = withRuleDamage(damageWithFeedback);
   updatePets = CompanionSys.updatePets;
   updateEliteMods = CombatSys.updateEliteMods;
@@ -549,12 +557,14 @@ export class Game implements HeroWorld {
   private readonly killScoped = withDifficulty(StatusesSys.killEnemy);
   killEnemy(e: Enemy, source: string, by: Hero | null): void {
     this.killDepth++;
+    this.juice.killing = true;
     try {
       const alive = e.active, wasBoss = e === this.boss;
       this.killScoped(e, source, by);
       if (alive && !e.active) this.mastery.kill(e, source, by, wasBoss);
     } finally {
       this.killDepth--;
+      this.juice.killing = this.killDepth > 0;
     }
   }
   blast = StatusesSys.blast;
@@ -570,11 +580,12 @@ export class Game implements HeroWorld {
   onHeroDown = StatusesSys.onHeroDown;
   collect: typeof StatusesSys.collect = function (h, type, value) {
     if (type !== PickupType.Gear || !salvageGear(this, h)) StatusesSys.collect.call(this, h, type, value);
+    if (type === PickupType.Chest) FeverSys.chestPickupReveal(this, h, value); // jackpot reveal (systems/fever.ts)
   };
   updateBullets = StatusesSys.updateBullets;
   updateChests = StatusesSys.updateChests;
   updateChestSpawns = GauntletSys.updateChestSpawns;
-  openChest = StatusesSys.openChest;
+  openChest = FeverSys.openChest; // statuses' openChest plus the jackpot reveal (systems/fever.ts)
   bulletBlast = StatusesSys.bulletBlast;
   makeSpecialApi = StatusesSys.makeSpecialApi;
   tryBomb = StatusesSys.tryBomb;
@@ -803,7 +814,10 @@ export class Game implements HeroWorld {
   mods2Crit = Mods2Sys.mods2Crit;
   mods2Heal = Mods2Sys.mods2Heal;
   setsStep = SetsSys.setsStep;
-  setsDamageMul = SetsSys.setsDamageMul;
+  // Compose at the non-fixed, post-Mod multiplier so flat bonuses double too.
+  setsDamageMul(e: Enemy, by: Hero): number {
+    return SetsSys.setsDamageMul.call(this, e, by) * (counterOpen(e) ? actTuning.damageMul : 1);
+  }
   setsHit = SetsSys.setsHit;
   setsKill = SetsSys.setsKill;
   setsBlastMul = SetsSys.setsBlastMul;
@@ -1021,6 +1035,8 @@ export class Game implements HeroWorld {
   readonly ambience: Ambience;
   /** Boss death: simulation runs slowed while a chain of explosions plays. */
   slowMoT = 0;
+  /** World speed while slowMoT runs (the boss kill-cam drops it to 0.15, src/game/bossSkyDrop.ts). */
+  slowMoScale = 0.35;
   bossBoom: { x: number; z: number; r: number; n: number; t: number; color: string } | null = null;
   trailT = 0;
   /** Co-op: index of the teammate the camera follows while you're downed (-1 = auto). */
@@ -1145,6 +1161,7 @@ export class Game implements HeroWorld {
     readonly reticle: HTMLElement,
   ) {
     registerMaestro();
+    this.director.dmgGrowth = () => this.difficulty.dmgGrowth ?? directorTuning.dmgPerStage;
     this.arena = createFieldArena(TITLE_SEED);
     this.scene.add(this.arena.group);
     this.walls = new StaticBoxGrid(this.arena.colliders);
@@ -1166,6 +1183,7 @@ export class Game implements HeroWorld {
     this.dmg = new DamageNumbers(hudRoot);
     this.dmg.localHero = () => this.hero?.index ?? 0;
     this.hud = new Hud(hudRoot);
+    this.dmg.bindArena(this.hash, this.hud.dock);
     this.bossField = new BossField(this.scene, access);
     const bossActs = this.bossApi.acts = new BossActs(this, hudRoot);
     this.renderBossFight = (dt, paused) => {
@@ -1197,7 +1215,7 @@ export class Game implements HeroWorld {
       heroHit: (hi, dx, dz, str) => AnimSys.onHeroHit.call(this, hi, dx, dz, str),
       finisher: (id, hi, x, z) => this.onFinisher(id, hi, x, z),
       portrait: (who, ex, text, sec) => portraits.popIn(who, ex as Parameters<typeof portraits.popIn>[1], text, sec),
-      cine: (kind, hero, x, z, data) => this.onCine(kind, hero, x, z, data),
+      cine: (kind, hero, x, z, data) => (kind.startsWith('fv') ? FeverSys.feverCine(this, kind, hero, x, z, data) : this.onCine(kind, hero, x, z, data)),
       listener: () => this.heroes[this.local]?.player ?? { x: 0, z: 0 },
     });
     registerVideoRows();
@@ -1678,7 +1696,7 @@ export class Game implements HeroWorld {
       this.biomeRules.tips(this, dt);
       if (this.mode === 'fight') this.beatCombat.clientTick(dt);
       if (this.asym.word) this.asym.clientInput(this.hero);
-      this.clientUpdate(dt);
+      this.clientUpdate(dt * BossFightSys.clientKillScale(this));
       return;
     }
     const input = this.input;
@@ -1726,11 +1744,11 @@ export class Game implements HeroWorld {
       this.hostTick(false);
       return;
     }
-    this.updateBossBoom(dt);
-    // Boss death slow motion: the world runs at a third of the speed for a moment.
+    if (!BossFightSys.bossKillCamStep(this, dt)) this.updateBossBoom(dt); // the kill-cam takes the death explosions over
+    // Boss death slow motion: the host sets the speed for the whole team.
     if (this.slowMoT > 0) {
       this.slowMoT -= dt;
-      dt *= 0.35;
+      dt *= this.slowMoScale;
     }
 
     this.modeT += dt;
@@ -1804,8 +1822,11 @@ export class Game implements HeroWorld {
     updateElites2.call(this, dt);
     const previousLure = EnemyAiSys.preparePatrols(this, dt);
     if (this.bossMaker.active) this.bossMaker.step(this, dt);
+    // Frozen brains skip their timer tick. The counter still runs on combat time.
+    if (this.boss && this.boss.frozen > 0 && counterOpen(this.boss)) this.boss.t -= dt;
     if (this.director.enrageStep && this.boss?.active) BossFightSys.enragedEnemyStep(this, dt);
     else this.enemies.update(dt, this.enemyCtx);
+    this.juice.enemyStep = this.stepN;
     this.enemyCtx.lure = previousLure;
     HalloweenSys.halloweenStep.call(this, dt);
     lap('sim.enemies');
@@ -1939,6 +1960,7 @@ export class Game implements HeroWorld {
         control &&
         (input.actionPressed('dash') || input.padButtonPressed(4) || input.padButtonPressed(6) || input.padButtonPressed(0));
       this.groundAt(p.x, p.z, p.ground);
+      chemGround(this, p.x, p.z, p.ground);
       if (p.update(dt, control ? input : null, this.arena.colliders, wantDash)) this.onDash(h);
       Assists.restoreAssistInput(this, h, input);
       const padFiring = input.padAim.x !== 0 || input.padAim.y !== 0 || input.padButton(7);

@@ -1,6 +1,7 @@
 import { dressProps } from '../../world/propsView';
 import { abyss, FLOOR_SECONDS } from '../abyss';
 import { renderWeather2, prepareWeather2 } from './weather2';
+import { renderChemistry } from './chemistry';
 import { eliteLabel, eliteDetail, installEliteStyle } from './elites2';
 import { reduceMotion } from '../../ui/hud';
 import { renderArchitect, architectActive, architectState } from './architect';
@@ -52,7 +53,7 @@ import { bossTuning, omegaTuning } from '../enemies';
 import { streaks } from '../streaks';
 import { lap, lapStart } from '../../core/prof';
 import { closeHero, presentCrowd } from '../../render/lod';
-import { showBlinkingHero } from '../../render/rigOverlay';
+import { shadowRigs, showBlinkingHero } from '../../render/rigOverlay';
 import { renderQuality } from '../../render/quality';
 import { setHeroDetail } from '../heroModel';
 import { viewCull } from '../../render/viewCull';
@@ -61,6 +62,8 @@ import { boardId, fetchTop, leaderboardEnabled } from '../../net/leaderboard';
 import { tickOnlineStop } from '../netFeel';
 import { closePingWheel, pingInput, pingKind } from '../teamPlay';
 import { updateGraphics } from './graphics';
+import { lateSkyDropFx, preRenderSkyDrop } from '../bossSkyDrop';
+import { feverLook, feverPost } from './fever';
 import { bossCamera } from './bossLane';
 import { declutterTeamTags, eightpFrame, eightpPingOk } from './eightp';
 import { spectateFrame, spectating } from './spectate';
@@ -220,14 +223,14 @@ export function render(this: Game, alpha: number, frameDt: number): void {
   const netA = client ? netInterpAlpha(this) : a; // adaptive playout buffer (systems/netcode.ts)
   // Online hit-stop: hold the picture (not the simulation) for the local hero's heavy hits.
   const held = tickOnlineStop(this, frameDt);
-  const rdt = frozen || held ? 0 : frameDt * (this.slowMoT > 0 ? 0.35 : 1);
+  const rdt = frozen || held ? 0 : frameDt * (this.slowMoT > 0 ? this.slowMoScale : 1);
   this.localAudio(frameDt, frozen);
   soundscape.areaMusic = biomeForStage(this.arenaStage).music;
   updateSound.call(this, frameDt, frozen);
   updateVoiceLines.call(this, frozen); // voice channel + local hero barks
   this.input.rumbleOn = settings.rumble;
-  // Boss-kill slow motion (host/solo sim runs at 35%): cosmetic animation slows with it.
-  const slow = this.slowMoT > 0 ? 0.35 : 1;
+  // Boss-kill slow motion (clients follow the host clock): cosmetic animation slows with it.
+  const slow = this.slowMoT > 0 ? this.slowMoScale : 1;
   if (!frozen) {
     this.juice.tick(frameDt);
     if (!held) this.animTime += frameDt * slow;
@@ -243,6 +246,8 @@ export function render(this: Game, alpha: number, frameDt: number): void {
     h.player.cheer = this.mode === 'cleared';
     h.player.focus = h === local && h.ctx.charging;
     const rig = h.player.rig;
+    rig.root.userData.localMarker = h === local;
+    rig.root.userData.calmPose = !!this.juice.noise?.calm;
     if (rig.detailSeed !== this.seed) {
       rig.detailSeed = this.seed;
       setHeroDetail(rig, closeHero(renderQuality.level, this.heroes.length, h === local));
@@ -265,6 +270,7 @@ export function render(this: Game, alpha: number, frameDt: number): void {
   this.enemies.familyReduceFlash = access.reduceFlash || !!this.juice.noise?.calm;
   this.enemies.familyColorblind = access.colorblind;
   prepareWeather2(this);
+  preRenderSkyDrop(this, frameDt, frozen); // clients: a falling boss's height (src/game/bossSkyDrop.ts)
   if (!held) this.enemies.render(client ? netA : a, this.animTime);
   presentCrowd(this.scene, renderQuality.level, this.enemies.activeCount);
   lap('ren.enemies');
@@ -328,7 +334,9 @@ export function render(this: Game, alpha: number, frameDt: number): void {
   this.renderTime(frameDt); // time lane: cinematic camera beats and its HUD (systems/time.ts)
   if (frameBoss && timeState(this).view?.kind === 'bt') this.cam.frameCloseCall(subject.x, subject.z, subject.radius);
 
-  if (inMenu || p.dead) this.reticle.style.display = 'none';
+  const wantAim = !inMenu && !p.dead && (input.device === 'pad' || input.mouse.inside);
+  const groundAim = wantAim && renderQuality.worldEffects && this.isCombatMode;
+  if (!wantAim || groundAim) this.reticle.style.display = 'none';
   else if (input.device === 'pad') {
     this.tmp.set(this.playerPos.x + p.aim.x * 5, AIM_HEIGHT, this.playerPos.z + p.aim.z * 5).project(this.cam.camera);
     this.reticle.style.transform = `translate(${((this.tmp.x + 1) / 2) * innerWidth}px, ${((1 - this.tmp.y) / 2) * innerHeight}px)`;
@@ -359,6 +367,11 @@ export function render(this: Game, alpha: number, frameDt: number): void {
     this.shownCharge = meter;
     this.reticle.style.setProperty('--charge', String(Math.min(1, meter)));
     this.reticle.dataset.charge = state;
+  }
+
+  if (!this.fx.aim.draw(this, groundAim, meter) && groundAim) {
+    this.reticle.style.transform = `translate(${input.mouse.x}px, ${input.mouse.y}px)`;
+    this.reticle.style.display = '';
   }
 
   // Client-side stage fade (the host fades itself in updateTransition).
@@ -392,14 +405,19 @@ export function render(this: Game, alpha: number, frameDt: number): void {
   this.hud.setDowned(this.heroes.length > 1 && this.isCombatMode && this.hero.player.dead ? { revive01: Math.min(1, this.hero.reviveT / REVIVE_TIME) } : null);
   this.renderChestPointer();
   lap('ren.hudbits');
-  this.dmg.render(rdt, this.cam.camera);
+  this.dmg.render(rdt, this.cam.camera, frameBoss ? subject : null);
   lap('ren.dmgnums');
   const boss = client ? this.netBoss : this.boss && this.boss.active ? { name: this.boss.def.name, hp01: Math.max(0, this.boss.hp / this.boss.maxHp) } : null;
   this.updateMusic(frameDt, boss);
   this.updateSky(frameDt);
+  feverLook(this, frameDt); // FEVER BREAK: gold grade and sky over the time of day (systems/fever.ts)
   lap('ren.music+sky');
   if (onTitle) titleLook(this, frameDt);
   else this.updateLook(frameDt);
+  const marker = shadowRigs.get(p.rig.root);
+  const gauge = !!marker?.ring.visible && p.rig.root.visible && renderQuality.worldEffects && !p.noDash;
+  if (gauge) marker.telemetry(p.dashStock || p.dashReady01, p.dashMax, meter);
+  this.hud.setCompact(!settings.classicHud && this.isCombatMode, gauge);
   renderField(this, a, held);
   lap('ren.look');
   this.updateSkyFx(frameDt);
@@ -407,8 +425,12 @@ export function render(this: Game, alpha: number, frameDt: number): void {
   this.worldFx(frameDt);
   dressProps(this);
   renderWeather2(this);
+  renderChemistry(this, frameDt);
   lap('ren.worldfx');
   updateGraphics(this, frameDt); // graphics lane: destruction, anime look, water, fog, framing, customisation
+  this.fx.impact.presentComic(this.isCombatMode && !access.reduceFlash && !settings.reduceScreenEffects);
+  lateSkyDropFx(this); // the boss kill-cam's impact frame (src/game/bossSkyDrop.ts)
+  feverPost(this); // FEVER BREAK edge speed lines (systems/fever.ts)
   renderReadability.call(this);
   if (frameBoss) {
     const f = client ? netA : a, r = subject.radius, camera = this.cam.camera;

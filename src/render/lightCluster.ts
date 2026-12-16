@@ -12,6 +12,8 @@ export class LightCluster {
   readonly data = new Float32Array(width * height * 4);
   readonly transform = new Vector4();
   readonly scores = new Float32Array(firstLight * 4);
+  /** Summed light intensity offered to each tile this frame (combat pools read their headroom from it). */
+  readonly load = new Float32Array(firstLight);
   count = 0;
   begin(cx: number, cz: number, radius: number): void {
     const cell = Math.max(1, Math.ceil((2 * radius) / clusterGrid));
@@ -23,7 +25,17 @@ export class LightCluster {
     );
     this.count = 0;
     this.scores.fill(0);
+    this.load.fill(0);
     this.data.fill(0, 0, firstLight * 4);
+  }
+
+  /** Intensity already offered to the tile under (x, z) this frame; 0 outside the grid. */
+  loadAt(x: number, z: number): number {
+    const t = this.transform;
+    const ix = Math.floor((x - t.x) * t.z);
+    const iz = Math.floor((z - t.y) * t.z);
+    if (ix < 0 || iz < 0 || ix >= clusterGrid || iz >= clusterGrid) return 0;
+    return this.load[iz * clusterGrid + ix];
   }
 
   offer(
@@ -57,7 +69,8 @@ export class LightCluster {
     data[offset + 4] = r * intensity;
     data[offset + 5] = g * intensity;
     data[offset + 6] = b * intensity;
-    const power = Math.max(r, g, b) * intensity + priority;
+    const bright = Math.max(r, g, b) * intensity;
+    const power = bright + priority;
     const invR2 = 1 / (reach * reach);
     for (let iz = z0; iz <= z1; iz++) {
       const dz = Math.max(0, Math.abs(iz + 0.5 - pz) - 0.5);
@@ -65,6 +78,7 @@ export class LightCluster {
         const dx = Math.max(0, Math.abs(ix + 0.5 - px) - 0.5);
         const falloff = 1 - (dx * dx + dz * dz) * invR2;
         if (falloff <= 0) continue;
+        this.load[iz * clusterGrid + ix] += bright * falloff * falloff;
         const score = power * falloff * falloff,
           base = (iz * clusterGrid + ix) * 4;
         let weakest = base;
@@ -76,6 +90,18 @@ export class LightCluster {
       }
     }
   }
+}
+
+/**
+ * Share of a new light of intensity `want` that a tile already holding `load`
+ * can take before it passes `cap`: 1 with room to spare, never under `floor`
+ * (a crowded tile still shows a hint of the new light).
+ */
+export function combatHeadroom(load: number, want: number, cap: number, floor: number): number {
+  if (!(want > 0)) return 1;
+  const room = cap - load;
+  if (want <= room) return 1;
+  return Math.max(floor, room / want);
 }
 
 export const cluster = new LightCluster();

@@ -21,6 +21,9 @@ export const retroGlobals = {
   uSunColor: { value: new THREE.Color(0.72, 0.66, 0.52) },
   uSkyColor: { value: new THREE.Color(0.5, 0.56, 0.78) },
   uGroundColor: { value: new THREE.Color(0.36, 0.3, 0.4) },
+  uShadowTint: { value: new THREE.Color(.35, .58, 1.12) },
+  // One value shared across every submission, including AUTO quality changes.
+  uComic: { get value(): number { return retroGlobals.uRetro.value ? 0 : Math.max(0, renderQuality.level - 2); } },
   uToonSteps: { value: 2 }, // 0 = smooth Gouraud
   /** Half-width of the soft edge between cel bands (0.11 default; ANIME LOOK makes it hard). */
   uCelSoft: { value: 0.11 },
@@ -44,6 +47,8 @@ export const retroGlobals = {
   uCloudMap: { value: null as THREE.Texture | null },
   uCloud: { value: new THREE.Vector4(0, 0, 0.012, 0) },
   uCloudCut: { value: new THREE.Vector3(0.5, 0.25, 30) },
+  /** Shared beat pulse for scenery that moves with the music: x = pulse 0..1, y = strength (src/render/beatPulse.ts). */
+  uBeat: { value: new THREE.Vector2() },
   ...lightUniforms,
   ...clusterUniforms,
   ...shadowUniforms,
@@ -172,6 +177,9 @@ uniform float uAlphaTest;
 uniform vec4 uFlash;
 uniform float uUnlit;
 uniform vec3 uSunColor;
+uniform vec3 uShadowTint;
+uniform float uComic;
+uniform vec2 uSnapRes;
 uniform float uToonSteps;
 uniform float uCelSoft;
 uniform vec3 uFogColor;
@@ -245,6 +253,7 @@ void main() {
   // normals for lacquer and skip quantization on painted ground.
   float steps = uV3Options.y < 0.0 ? uToonSteps : min(uV3Options.y, 2.0);
   float d = max(0.0, dot(nrm, uSunDir));
+  float diffuse = d;
   if (steps > 0.5) {
     float s = d * steps;
     float band = (floor(s) + smoothstep(0.5 - uCelSoft, 0.5 + uCelSoft, fract(s))) / steps;
@@ -279,7 +288,48 @@ void main() {
   vec3 back = mix(vec3(1.0,0.66,0.31),vec3(0.28,0.72,1.0),uNight);
   lit += rim * uV3Surface.z * (back * (0.11 + 0.96 * d) + f0 * metal);
   // Explicit ink is also available to ordinary props without a hull draw.
-  lit *= 1.0 - uV3Options.w * 0.82 * (1.0 - smoothstep(0.07,0.19,facing));
+  lit *= 1.0 - max(0., uV3Options.w) * 0.82 * (1.0 - smoothstep(0.07,0.19,facing));
+  // The sign distinguishes silhouette-only props from outlined armour.
+  bool inked = false;
+  if (uComic > 0. && uUnlit < .5) {
+    inked = abs(uV3Options.w) > .5;
+    float shade = 1. - smoothstep(.08, .48, sun * diffuse);
+    // Pigment survives on dark paint where multiplying albedo alone
+    // would give a black silhouette. Leave the direct light untouched.
+    float value = dot(base.rgb, vec3(.30,.59,.11));
+    lit += shade * (vAmbient * base.rgb * (uShadowTint - vec3(.36,.55,.90))
+                  + uShadowTint * (.008 + .064 * value));
+    if (inked) {
+      // The underside catches a bounce from the lava. Keep the centre
+      // of each shell in its team paint and the upper edge cool.
+      if (uMagma > 0.) {
+        float bounce = (1. - smoothstep(-.62,.12,nrm.y)) * (1. - .74 * facing);
+        lit += vec3(.47,.092,.014) * bounce;
+      }
+      if (uActorRim.w > 0.) {
+        // Preserve saturated paint between the cool edge and the warm
+        // specular, particularly on the small lime shells in Magma.
+        lit += base.rgb * (.035 + .055 * shade);
+        float edgeLight = smoothstep(.49,.75,1. - facing) * shade;
+        lit += vec3(.045,.27,.61) * edgeLight * (.27 + .63 * max(0.,nrm.y));
+      }
+      // A softbox reflected as a short oval on the sunward shoulder.
+      // The existing broad lobe still describes brushed metal and cloth.
+      float coat = 1. - smoothstep(.48, .82, rough);
+      float ellipse = ndh - .16 * abs(dot(nrm, cross(eyeDir, uSunDir)));
+      float glint = smoothstep(.928, .976, ellipse) * coat * smoothstep(.06, .32, diffuse);
+      lit += (vec3(.22,.23,.24) + .24 * key) * glint * sun;
+      if (uComic > 1.) {
+        // One diamond lattice fixed to the internal pixel grid. Only the
+        // penumbra of the first cel transition gets printed dots.
+        float band = 1. - smoothstep(.017,.108,abs(diffuse * sun - .25));
+        vec2 cell = fract(vec2(gl_FragCoord.x + gl_FragCoord.y, gl_FragCoord.x - gl_FragCoord.y)
+                         / max(5., floor(uSnapRes.y / 135. + .5))) - .5;
+        float dots = 1. - smoothstep(.012,.099,dot(cell,cell));
+        lit *= 1. - .28 * dots * band;
+      }
+    }
+  }
   lit *= vOcclusion;
   // Dynamic point lights: smooth falloff, half-wrapped Lambert, banded with the cel steps.
   if ((uLightCount > 0 || uCluster.w > 0.0) && uUnlit < 0.99) {
@@ -358,7 +408,16 @@ void main() {
   #ifdef RETRO_INSTANCE_FLASH
     col = mix(col, vFlash.rgb, vFlash.a);
   #endif
-  col = mix(col, linearPaint(uFogColor), vFog);
+  vec3 fog = linearPaint(uFogColor);
+  if (uComic > 0. && vFog > 0.) {
+    // Use azimuth because the follow lens always looks down. A forward
+    // lobe over a cool bank, retaining the authored night colour.
+    float sunward = max(0., dot(-eyeDir.xz, uSunDir.xz));
+    float lobe = smoothstep(.04, .53, sunward);
+    vec3 mist = mix(fog * vec3(.72,.92,1.12), vec3(1.24,.77,.43), .81 * lobe);
+    fog = mix(fog, mist, 1. - uNight);
+  }
+  col = mix(col, fog, vFog);
   #ifdef RETRO_INSTANCE_FLASH
     // Night: white eyes glow through the dark (and most of the fog).
     if (uNight > 0.0) {
@@ -389,6 +448,9 @@ void main() {
       glow = max(glow, step(2.9, vColor.r + vColor.g + vColor.b) * uNight);
     #endif
     outColor = vec4(col, glow * (1.0 - vFog));
+    // Negative HDR alpha marks only non-radiant surfaces for the resolve.
+    // Bloom clamps to zero, hit flashes, glowing eyes and energy win.
+    if (inked && uComic > 1. && outColor.a < .05) outColor.a = -.25;
   #else
     #ifdef RETRO_MAP
       // Soft decals were painted for display-space alpha. Compensate their
@@ -478,7 +540,10 @@ export function syncV3Hints(this: THREE.ShaderMaterial): void {
     emission.copy(u.uV3Linear.value).multiplyScalar(intensity);
   } else emission.setRGB(0, 0, 0);
   u.uV3Surface.value.set(limit(h?.roughness, 0.57), limit(h?.metal, 0), limit(h?.rim, 0.14, 3), Math.min(1, intensity));
-  u.uV3Options.value.set(limit(h?.wind, 0, 8), limit(h?.toon, -1, 16), h?.ao ? 1 : 0, h?.outline ? 1 : 0);
+  // Height-route batching can attach AO even to the island mesh. Never
+  // print over the land/water pigment sampler or the grass contact field.
+  const solid = h?.ao && !h.wind && h.outline !== false && !u.uPaint && !u.uBodies;
+  u.uV3Options.value.set(limit(h?.wind, 0, 8), limit(h?.toon, -1, 16), h?.ao ? 1 : 0, h?.outline ? 1 : solid ? -1 : 0);
 }
 
 export function createRetroMaterial(opts: RetroMaterialOptions = {}): RetroMaterial {

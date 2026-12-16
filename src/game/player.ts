@@ -24,7 +24,7 @@ export const playerTuning = {
   dashSpeed: 24,
   dashTime: 0.16,
   dashCooldown: 0.7, // once fully trained (team level >= dashTrainedLevel)
-  dashCooldownStart: 1.6, // at team level 1
+  dashCooldownStart: 1.1, // at team level 1
   dashTrainedLevel: 20,
   dashIframesExtra: 0.06, // invulnerability lingers slightly after the dash
   hurtIframes: 0.7,
@@ -263,6 +263,11 @@ export class Player {
 
   private get dashCooldownFull(): number {
     return playerTuning.dashCooldown * this.stats.dashCooldownMul;
+  }
+
+  /** Next pip's progress even while another dash is ready. */
+  get dashRefill01(): number {
+    return this.dashStock >= this.dashMax ? 1 : Math.max(0, Math.min(1, 1 - this.dashCd / this.dashCooldownFull));
   }
 
   /** 0..1, 1 = a dash is available. */

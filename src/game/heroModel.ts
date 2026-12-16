@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createRetroMaterial, type RetroMaterial } from '../render/retroMaterial';
 import { SKIN_BY_ID, type SkinDef } from '../data/skins';
+import { renderQuality } from '../render/quality';
 import { deathFall, toLocal, wrapAngle } from './animMath';
 import {
   EXPRESSIONS,
@@ -598,7 +599,10 @@ export function animateHero(rig: HeroRig, p: HeroPose): void {
 
   // --- Firing: weight-scaled barrel slide-back, muzzle rise and two-handed brace ---
   const f = a.fire * (1 - 0.58 * s);
-  rig.armR.position.z -= kick * pt.recoilSlide;
+  const snap = renderQuality.worldEffects && !rig.root.userData.calmPose ? kick * kick : 0;
+  rig.armR.position.z -= kick * pt.recoilSlide + .13 * snap;
+  rig.armR.rotation.z += .14 * snap;
+  body.rotation.y += .07 * snap;
   rig.armR.rotation.x -= kick * 0.48;
   body.rotation.y += kick * 0.13 - f * 0.1;
   body.rotation.x -= kick * 0.095;

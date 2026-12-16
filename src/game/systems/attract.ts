@@ -30,7 +30,7 @@ export const attractTuning = {
   /** Run the demo behind the title at all. */
   enabled: true,
   /** Seconds on the title screen before the demo starts. */
-  delay: 2,
+  delay: 7,
   /** Seconds before the demo restarts in a new place. */
   length: 60,
   /** Seconds after the demo hero falls before it restarts. */
@@ -147,14 +147,38 @@ export function frameTitle(g: Game): void {
   if (titlePlayState(g).controlled) return;
   const cam = g.cam.camera;
   const hero = g.playerPos;
-  const pitch = 0.6;
-  const distance = 12;
+  // During the quiet opening, dolly slowly across the real title meadow.
+  // Never override aim once the playable demo starts.
+  const s = states.get(g);
+  const intro = !s?.running && g.mode === 'title';
+  const calm = !!g.juice?.noise?.calm;
+  const progress = intro && !calm ? Math.min(1, (s?.idle ?? 0) / attractTuning.delay) : .5;
+  // Look back across the clearing from the sunlit side. The higher angle
+  // keeps the far tree line above frame throughout the seven-second dolly.
+  const yaw = intro ? 1.88 : 0;
+  const pitch = intro ? .40 + .036 * progress : .6;
+  const distance = intro ? 8.7 - .40 * progress : 12;
+  if (intro) {
+    const rig = g.hero.player.rig;
+    // The fresh player can still be on the invisible half of its spawn
+    // blink. The showroom has no combat and the iframe timer is untouched.
+    rig.root.visible = true;
+    rig.root.rotation.y = yaw - .62 + progress * .24;
+    rig.armR.rotation.x = -1.08;
+    rig.armL.rotation.x = .42;
+    rig.legL.rotation.x = -.38;
+    rig.legR.rotation.x = .31;
+    rig.body.rotation.z = .065;
+  }
   // NDC +0.36 puts the hero at 68% of any screen width, opposite the menu.
   const side = document.documentElement.dir === 'rtl' ? -1 : 1;
-  const x = hero.x - side * 0.36 * distance / cam.projectionMatrix.elements[0];
-  const y = hero.y + 0.92;
-  cam.position.set(x, y + Math.sin(pitch) * distance, hero.z + Math.cos(pitch) * distance);
-  cam.lookAt(x, y, hero.z);
+  const offset = side * 0.36 * distance / cam.projectionMatrix.elements[0];
+  const x = hero.x - offset * Math.cos(yaw);
+  const z = hero.z + offset * Math.sin(yaw);
+  const y = hero.y + (intro ? 1.41 : .92);
+  const back = Math.cos(pitch) * distance;
+  cam.position.set(x + Math.sin(yaw) * back, y + Math.sin(pitch) * distance, z + Math.cos(yaw) * back);
+  cam.lookAt(x, y, z);
   cam.userData.followPitch = pitch;
   cam.userData.followDistance = distance;
   cam.updateMatrixWorld();

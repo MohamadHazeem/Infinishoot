@@ -1,3 +1,4 @@
+import { BulletShape } from '../bulletShapes';
 import { BULLET_Y, Team } from '../bullets';
 import { Weapon, type WeaponCtx } from './base';
 
@@ -39,7 +40,7 @@ export class ChargeShot extends Weapon {
       return;
     }
     if (this.charge > 0) {
-      if (this.charge >= chargeTuning.minCharge && !blocked) this.fireCharged(ctx);
+      if (this.charge >= (this.p.tap ? 0.1 : chargeTuning.minCharge) && !blocked) this.fireCharged(ctx);
       this.charge = 0;
     }
   }
@@ -90,10 +91,13 @@ export class ChargeShot extends Weapon {
     const full = p.blast ?? chargeTuning.fullBlast;
     const lance = p.lance > 0;
     const star = this.evoId === 'star' && level >= 1;
-    const blast = lance ? 0 : level === 2 ? full + chargeTuning.overBlast - chargeTuning.fullBlast : level === 1 ? full : 0;
+    const blast = lance ? 0 : level === 2 ? full + chargeTuning.overBlast - chargeTuning.fullBlast : level === 1 ? full : p.halfBlast && k >= 0.5 ? full * 0.5 : 0;
+    const hammer = p.hammer && level >= 1;
+    const quick = p.quickBolt && level === 0;
     const shots = level >= 1 ? 1 + ctx.flags.chargeSplit : 1;
     const color = lance ? '#ffd23f' : star ? '#ff5e3a' : CHARGE_COLORS[level];
     pl.muzzle(this.mz);
+    if (p.shockFront && level >= 1) ctx.blast(this.mz.x, this.mz.z, 2.2, dmg * 0.14, color, 'charge');
     const base = Math.atan2(pl.aim.z, pl.aim.x);
     for (let i = 0; i < shots; i++) {
       const a = base + (shots > 1 ? (i / (shots - 1) - 0.5) * 0.45 : 0);
@@ -102,15 +106,16 @@ export class ChargeShot extends Weapon {
         z: this.mz.z,
         dirX: Math.cos(a),
         dirZ: Math.sin(a),
-        speed: p.speed * 0.85,
+        speed: p.speed * (quick ? 1.25 : 0.85),
+        shape: quick ? BulletShape.Lance : hammer ? BulletShape.Star : undefined,
         life: 0.55,
-        radius: 0.2 * size,
+        radius: (hammer ? 0.26 : 0.2) * size,
         damage: dmg,
-        knockback: 6 + 10 * k,
+        knockback: 6 + 10 * k + (p.ram && level ? 6 : 0),
         team: Team.Player,
         color,
-        width: (lance ? 0.2 : 0.34) * size,
-        length: (lance ? 2.8 : 0.9) * size,
+        width: hammer ? 0.44 * size : (lance ? 0.2 : 0.34) * size,
+        length: quick ? 1.8 : (lance ? 2.8 : 0.9) * size,
         pierce: Math.round(1 + 6 * k) + (level === 2 ? 10 : 0) + (p.pierce ?? 0),
         owner: ctx.owner,
         kind: lance ? 9 : star ? 8 : 1,

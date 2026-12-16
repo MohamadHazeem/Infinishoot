@@ -1,26 +1,35 @@
 import * as THREE from 'three';
 import type { Game } from './game';
 import type { Enemy, EnemyCtx } from './enemies';
+import { armourTuning } from '../data/armour';
+import { BULLET_Y } from './bullets';
 import { hazardAt } from './hazards';
-import { bossMoveTuning, enter, lockOn } from './bosses';
+import { bossMoveTuning, bossTuning, enter, lockOn } from './bosses';
 import { createRetroMaterial } from '../render/retroMaterial';
 import { dangerLayer } from '../render/noiseGovernor';
 import { commit } from '../render/instancing';
-import { t, getLanguage } from '../i18n';
+import { t, localize, getLanguage } from '../i18n';
 import { arabic2En as copy } from '../i18n/arabic2';
 
 export type Act = 'crown' | 'brake' | 'brood' | 'scan';
-export const actTuning = { window: 3.2, lastWindow: 2.8, radius: 1.55, hold: 0.45, stagger: 2.4, recoil: 0.22, lastRecoil: 0.28 };
+export const actTuning = { window: 3.2, lastWindow: 2.8, radius: 1.55, hold: 0.45, stagger: 2.4, damageMul: 2 };
 export const isAct = (s: string): s is Act => s === 'crown' || s === 'brake' || s === 'brood' || s === 'scan';
 const opening = { king: 'crown', rex: 'brake', queen: 'brood', omega: 'scan' } as const;
 const music = {
   king: [0.75, 1, 1.25], rex: [1, 0.84, 0.67], queen: [1, 1.5, 1.26], omega: [1.26, 1, 0.63],
 } as const;
-const recoilOpts = { fixed: true, noStatus: true, source: 'arena' };
+export function counterOpen(e: Enemy): boolean {
+  return e.move === 'open' && e.state === 'recover' && e.t > 0;
+}
 
 /** The brain owns the move, target, direction and remaining time. All four already travel
  * in bx + the enemy record and survive an ordinary pause. Only the authority resolves them. */
 export class BossActs {
+  // Match the always-visible shoulder socket. Draw fewer segments as the window closes.
+  private readonly halo = new THREE.Mesh(
+    new THREE.RingGeometry(1.34, 1.72, 24, 1, Math.PI / 2).rotateX(-Math.PI / 2),
+    createRetroMaterial({ color: '#73eff7', unlit: 1 }),
+  );
   private readonly tiles: THREE.InstancedMesh;
   private readonly matrix = new THREE.Matrix4();
   private readonly color = new THREE.Color();
@@ -39,7 +48,9 @@ export class BossActs {
     this.tiles.setColorAt(0, this.color);
     this.tiles.instanceColor!.setUsage(THREE.DynamicDrawUsage);
     dangerLayer(this.tiles);
-    g.scene.add(this.tiles);
+    this.halo.visible = false;
+    dangerLayer(this.halo, 99);
+    g.scene.add(this.tiles, this.halo);
   }
 
   /** Three pitched beats during the final roar, above the phase-three arrangement. */
@@ -47,7 +58,7 @@ export class BossActs {
     const phrase = music[e.def.id as keyof typeof music];
     if (!phrase) return;
     for (let i = 0; i < phrase.length; i++) {
-      const at = 1.28 - i * 0.48;
+      const at = bossTuning.lastRoar * (0.9 - i * 0.35);
       if (e.roarT <= at || e.roarT - dt > at) continue;
       this.g.vfx.sound('droneRevive', NaN, NaN, phrase[i]);
       if (!i) {
@@ -112,16 +123,15 @@ export class BossActs {
     enter(e, 'recover', duration, 6);
   }
 
-  private counter(e: Enemy, owner: number): void {
+  private counter(e: Enemy): void {
     this.rest(e, actTuning.stagger);
+    e.move = 'open';
     e.exposeT = Math.max(e.exposeT, actTuning.stagger);
     this.g.vfx.ring(e.x, e.z, e.radius, 3, '#73eff7', 0.48);
     this.g.vfx.sound('shieldBreak', e.x, e.z);
-    this.g.vfx.toast(copy['g4.counter'], 1.4);
-    // Set recovery before damage: crossing a phase gate can replace it with a roar.
-    const hero = this.g.heroes[owner];
-    const credited = hero && !hero.left ? hero : this.g.heroes[this.nearest(e.x, e.z)] ?? this.g.hero;
-    this.g.damage(e, e.maxHp * (e.phase === 3 ? actTuning.lastRecoil : actTuning.recoil), recoilOpts, credited);
+    const offset = e.radius * armourTuning.coreOffset;
+    this.g.vfx.star(e.x + Math.cos(e.facing) * offset, BULLET_Y, e.z - Math.sin(e.facing) * offset, 1.5, '#73eff7', 0.28);
+    this.g.vfx.num(e.x, e.hopY + e.radius * 2, e.z, localize('OPEN'), 'score');
   }
 
   step(e: Enemy, ctx: EnemyCtx, nx: number, nz: number): boolean {
@@ -133,7 +143,7 @@ export class BossActs {
         enter(e, 'attack', 0.5, 8);
       }
       if (Math.hypot(e.x - e.targetX, e.z - e.targetZ) <= actTuning.radius + 0.35) {
-        this.counter(e, e.burst); return true;
+        this.counter(e); return true;
       }
       if (e.t <= 0) this.rest(e, 0.65);
       else { e.vx = e.lungeX * 24; e.vz = e.lungeZ * 24; g.bossApi.rampage(e, e.phase === 3); }
@@ -144,11 +154,11 @@ export class BossActs {
       const p = h.player;
       if (h.left || p.dead) continue;
       if (move === 'crown' && Math.hypot(p.x - e.targetX, p.z - e.targetZ) <= actTuning.radius) {
-        this.counter(e, h.index); return true;
+        this.counter(e); return true;
       }
       if (move === 'scan' && e.t <= actTuning.hold) {
         if ((p.vel.x * p.vel.x + p.vel.z * p.vel.z) > 0.45 || p.dashing) e.burst &= ~(1 << h.index);
-        if (e.t <= 0 && (e.burst & (1 << h.index))) { this.counter(e, h.index); return true; }
+        if (e.t <= 0 && (e.burst & (1 << h.index))) { this.counter(e); return true; }
       }
     }
     if (move === 'brood') {
@@ -168,18 +178,17 @@ export class BossActs {
           const along = (x * dx + z * dz) / dd;
           if (along > 0.18 && along < 0.85 && (x * dz - z * dx) ** 2 < dd * 0.85 ** 2) {
             g.enemies.kill(hive);
-            this.counter(e, h.index); return true;
+            this.counter(e); return true;
           }
         }
       } else if (e.burst || !this.hivePending(e)) {
-        this.counter(e, this.nearest(e.targetX, e.targetZ)); return true;
+        this.counter(e); return true;
       }
     }
     if (e.t > 0) return true;
     if (move === 'brake') {
       e.move = 'brakeRush';
       e.action = 'charge';
-      e.burst = this.nearest(ctx.target.x, ctx.target.z);
       enter(e, 'windup', 0.85, -7, ctx);
       return true;
     }
@@ -204,16 +213,6 @@ export class BossActs {
     return false;
   }
 
-  private nearest(x: number, z: number): number {
-    let best = 0, distance = Infinity;
-    for (const h of this.g.heroes) {
-      if (h.left || h.player.dead) continue;
-      const d = (h.player.x - x) ** 2 + (h.player.z - z) ** 2;
-      if (d < distance) { best = h.index; distance = d; }
-    }
-    return best;
-  }
-
   private tile(x: number, z: number, size: number, color: string): void {
     const mesh = this.tiles;
     if (mesh.count >= mesh.instanceMatrix.count) return;
@@ -232,8 +231,18 @@ export class BossActs {
   render(): void {
     const g = this.g, mesh = this.tiles;
     mesh.count = 0;
+    this.halo.visible = false;
     let instruction = '';
     for (const e of g.bossField.bossesIn(g.enemies.list)) {
+      if (counterOpen(e)) {
+        instruction = 'open';
+        const offset = e.radius * armourTuning.coreOffset;
+        this.halo.position.set(e.x + Math.cos(e.facing) * offset, BULLET_Y, e.z - Math.sin(e.facing) * offset);
+        this.halo.scale.setScalar(e.radius * armourTuning.coreRadius);
+        this.halo.geometry.setDrawRange(0, 6 * Math.ceil(24 * e.t / actTuning.stagger));
+        this.halo.visible = true;
+        continue;
+      }
       if (e.state === 'windup' && (e.move === 'skipFork' || e.move === 'skipCentre')) {
         const fork = e.move === 'skipFork';
         const base = Math.atan2(e.lungeZ, e.lungeX);
@@ -274,7 +283,7 @@ export class BossActs {
       this.shown = instruction;
       this.lang = lang;
       this.hint.hidden = !instruction;
-      this.hint.textContent = instruction ? t(`g4.hint.${instruction}`) : '';
+      this.hint.textContent = instruction === 'open' ? localize('OPEN ×2') : instruction ? t(`g4.hint.${instruction}`) : '';
     }
     if (!mesh.count) return;
     commit(mesh.instanceMatrix, mesh.count);

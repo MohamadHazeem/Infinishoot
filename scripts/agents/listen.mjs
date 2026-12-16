@@ -25,6 +25,11 @@ const scenes = {
   'stage-clear': fight + '&swarm=36&clear=' + seconds * 0.45,
 };
 const pick = values.only?.split(',') ?? Object.keys(scenes);
+// Probes recorded only when named with --only (v3r6-audio): a boss dying in slow motion, a parry.
+Object.assign(scenes, {
+  'boss-kill': fight + '&stage=1&bossnow&nointro&killboss=7&swarm=20',
+  parry: fight + '&stage=1&swarm=20&parrygo=6',
+});
 if (!dir || !(seconds >= 1 && seconds <= 120) || pick.some(name => !Object.hasOwn(scenes, name)))
   throw Error('Usage: listen.mjs <outDir> [--seconds 1..120] [--only ' + Object.keys(scenes) + ']');
 
@@ -99,7 +104,8 @@ async function record({ name, seconds, meterCode }) {
     shot = args[0] === 'w:shoot';
     try {
       const result = begin.apply(this, args);
-      if (result) events.push([+(ctx.currentTime - start).toFixed(3), args[0]]);
+      // Third and fourth fields: the voice's final synth gain and the voice count (busy and dense) it met.
+      if (result) events.push([+(ctx.currentTime - start).toFixed(3), args[0], +(sfx.route?.gain.value ?? 0).toFixed(3), samples.budget.count, samples.budget.dense ?? -1]);
       return result;
     } finally { shot = false; }
   };
@@ -180,7 +186,7 @@ async function record({ name, seconds, meterCode }) {
       const fx = samples.budget.count;
       const score = music.synth?.voices.filter(v => v.until > ctx.currentTime).length ?? 0;
       frames.push({ t: +(ctx.currentTime - start).toFixed(3), mode: game.mode, screen: game.screens.current, kills: game.kills,
-        intro: game.bossIntro.active, phase: game.boss?.phase, track: music.cur?.id, musicPhase: music.cur?.phase,
+        intro: game.bossIntro.active || !!document.querySelector('#bosssplash.in'), phase: game.boss?.phase, track: music.cur?.id, musicPhase: music.cur?.phase,
         fx, score, glue: +glue.reduction.toFixed(2), buses: meters.map(read => read()) });
     }
     const wait = ticks / 60 + slipped - (ctx.currentTime - start);
@@ -210,6 +216,7 @@ function validate({ name, frames, damage, buys, seconds, ticks }) {
   const seen = test => frames.some(test);
   if (name === 'title' && !seen(f => f.mode === 'title' && f.track === 'titleRemix')) throw Error('Wrong title music');
   if (name !== 'title' && !Object.values(damage).some(d => d > 0)) throw Error('No player damage');
+  // The sky-drop entrance (v3r6-boss) shows the #bosssplash card instead of the old intro close-up.
   if (name === 'boss-king' && !(seen(f => f.intro) && seen(f => f.phase >= 2) && seen(f => f.musicPhase >= 2)))
     throw Error('Missing boss intro or phase change');
   if (name === 'weapons-fx' && !(damage.missiles > 0 && damage.lightning > 0)) throw Error('Missing weapon hits');

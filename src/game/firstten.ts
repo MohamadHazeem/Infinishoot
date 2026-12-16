@@ -23,12 +23,8 @@ export const firstTenTuning = {
   stageQuiet: 3,
 };
 
-/**
- * XP cost multiplier for the first levels (every run): level 2 comes after a
- * handful of kills, so the first level-up lands inside ~15 s instead of ~23 s.
- * Bot runs (notes/lanes/firstten.md): level 2 at 22.7 s -> ~14 s, level 5 a little earlier, same level by the boss.
- */
-export const EARLY_XP = [0.55, 0.75, 0.9];
+/** Keep the first few choices close together while the kit is empty. */
+export const EARLY_XP = [0.65, 0.85, 1];
 
 export function earlyXpMul(level: number): number {
   return EARLY_XP[level - 1] ?? 1;

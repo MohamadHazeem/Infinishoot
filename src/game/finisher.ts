@@ -4,7 +4,7 @@ import { compactScene, Cutscene, cutsceneGame, shotFrame } from './cutscene';
 
 export const finisherTuning = {
   /** Total length (s), and the calm (reduced motion) version. */
-  length: 2.1,
+  length: 1.55, // leave room for the 0.3 s hit stop and 1.08 s boss cascade
   calmLength: 1.5,
   /** Freeze-frame before the panels. */
   freeze: 0.14,

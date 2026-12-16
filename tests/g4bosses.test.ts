@@ -229,15 +229,18 @@ if (!process.env.G4_BOSS) {
   m.teleport(crown.targetX, crown.targetZ);
   const hp = crown.hp;
   sys.step(crown, ctx, 1, 0);
-  assert.equal(crown.hp, hp - Math.round(hp * actTuning.recoil));
-  assert.equal(mate.damageBy.arena, hp - crown.hp);
-  assert.equal(crown.state, 'recover');
-  assert(crown.exposeT > 2);
+  // gp-bosses / v3r6-boss (review change 5): a solved counter opens a damage window, no fixed damage.
+  assert.equal(crown.hp, hp, 'a counter deals no fixed damage');
+  assert(!mate.damageBy.arena, 'no arena credit for the puzzle itself');
+  assert.equal(crown.state, 'recover'); assert.equal(crown.move, 'open');
+  assert(crown.exposeT >= actTuning.stagger);
   crown.hp = Math.round(crown.maxHp * 0.7);
   sys.begin(crown, 'crown', ctx, 1, 0);
   m.teleport(crown.targetX, crown.targetZ);
   sys.step(crown, ctx, 1, 0);
-  assert.equal(crown.phase, 2); assert(crown.roarT > 0 && crown.move === '', 'counter recoil respects phase gate');
+  assert.equal(crown.phase, 1, 'the counter alone never crosses a phase gate');
+  g.damage(crown, crown.maxHp, { source: 'buster' }, g.hero);
+  assert.equal(crown.phase, 2); assert(crown.roarT > 0 && crown.move === '', 'a real hit in the window still respects the phase gate');
 
   const rex = setup('rex');
   sys.begin(rex, 'brake', ctx, 1, 0);
@@ -250,7 +253,7 @@ if (!process.env.G4_BOSS) {
   assert.equal(rex.hp, before); assert.equal(rex.vx, 0);
   rex.x = rex.targetX; rex.z = rex.targetZ; rex.t = 0;
   sys.step(rex, ctx, -1, 0);
-  assert.equal(rex.state, 'recover'); assert(rex.hp < before);
+  assert.equal(rex.state, 'recover'); assert.equal(rex.hp, before); assert.equal(rex.move, 'open');
 
   const queen = setup('queen');
   sys.begin(queen, 'brood', ctx, 1, 0);
@@ -259,7 +262,7 @@ if (!process.env.G4_BOSS) {
   const hive = g.enemies.spawn(ENEMIES.hive, queen.targetX, queen.targetZ, { instant: true });
   m.teleport(hive.x * 0.55, hive.z * 0.55);
   sys.step(queen, ctx, 1, 0);
-  assert(!hive.active && queen.hp < queen.maxHp, 'teammate severs brood link without a weapon');
+  assert(!hive.active && queen.move === 'open', 'teammate severs brood link without a weapon');
 
   const omega = setup('omega');
   sys.begin(omega, 'scan', ctx, 1, 0);
@@ -273,7 +276,7 @@ if (!process.env.G4_BOSS) {
   sys.begin(omega, 'scan', ctx, 1, 0);
   p.vel.x = 4; omega.t = 0;
   sys.step(omega, ctx, 1, 0);
-  assert(omega.hp < omega.maxHp && mate.damageBy.arena > 0, 'one stationary teammate can disrupt the scan');
+  assert(omega.move === 'open' && omega.hp === omega.maxHp, 'one stationary teammate can disrupt the scan');
 
   for (const [id, first] of [['prince', 'skipFork'], ['rexling', 'switchback'], ['princess', 'petals']]) {
     const e = setup(id);

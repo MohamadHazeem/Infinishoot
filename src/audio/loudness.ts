@@ -153,7 +153,15 @@ export function limiterCurve(): Float32Array<ArrayBuffer> {
   return curve;
 }
 export function sampleMasterGain(id: string): number { return SAMPLE_GAINS[id] ?? 1; }
-export function synthMasterGain(id: string): number { return SYNTH_GAINS[id.startsWith('voice:') ? 'voice' : id] ?? 1; }
+// The offline pass masters cues in isolation. Cap the overlapping suit layers
+// in the live mix without changing the loudness AI hears or the generated table.
+const mechCeilings: Readonly<Record<string, number>> = {
+  'w:mechCannon': 0.82, 's2:mechStep': 0.9, 's2:mechStomp': 0.84, 's2:mechBoot': 1,
+};
+export function synthMasterGain(id: string): number {
+  const gain = SYNTH_GAINS[id.startsWith('voice:') ? 'voice' : id] ?? 1;
+  return Math.min(gain, mechCeilings[id] ?? Infinity);
+}
 // BEGIN GENERATED MASTERING
 export const SAMPLE_GAINS: Readonly<Record<string, number>> = {
   "achievement": 0.29174,

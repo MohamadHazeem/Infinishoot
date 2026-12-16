@@ -8,6 +8,7 @@ const { Game } = await import('../src/game/game');
 const { Input } = await import('../src/core/input');
 const { inCombatWindow, beatCombatTuning } = await import('../src/game/beatCombat');
 const { maestroRoute } = await import('../src/game/bossesMaestro');
+const { skyDropStep, skyDropTuning } = await import('../src/game/bossSkyDrop');
 const { ENEMIES } = await import('../src/data/enemies');
 const { settings } = await import('../src/game/settings');
 const { music } = await import('../src/audio/music');
@@ -76,6 +77,17 @@ b.refund(g, h, 0.45);
 assert.equal(h.player.dashCd, cd - 0.22);
 settings.beatCombat = true;
 
+// v3r6-boss queues a separate landing strike and warning before Maestro's count-in.
+const landing = skyDropTuning.shortLead + skyDropTuning.fall;
+assert.equal(g.strikes.length, 1);
+assert.equal(g.strikes[0].t, landing);
+assert.equal(g.enemies.zones.length, 1);
+assert.equal(g.enemies.zones[0].t, landing);
+skyDropStep(g, landing);
+g.updateStrikes(landing);
+g.render(1, landing);
+assert.equal(g.strikes.length, 0);
+assert.equal(g.enemies.zones.length, 0);
 maestro.state = 'move';
 maestro.roarT = 0;
 for (const phase of [1, 2, 3]) {

@@ -143,10 +143,25 @@ export function installBot(game: Game, input: Input): void {
     let maxAlive = 0;
     let ran = 0;
     const log: string[] = [];
+    const pace: { second: number; stage: number; alive: number; damage: number; kills: number; low: number; level: number }[] = [];
+    const pauses: number[] = [];
+    let kills = g.kills, low = 0;
+    let taken = g.mvp.rows.get(g.hero)?.taken ?? 0;
     for (let i = 0; i < n && g.mode !== 'dead' && g.mode !== 'title'; i++) {
       const t = performance.now();
+      const choosing = g.mode === 'levelup';
       step();
       trackStep();
+      if (!choosing && g.mode === 'levelup') pauses.push(g.runTime);
+      if (!g.player.dead && g.player.hp <= g.player.maxHp * 0.25) low++;
+      if ((i + 1) % 60 === 0 || i + 1 === n || game.mode === 'dead') {
+        const totalTaken = g.mvp.rows.get(g.hero)?.taken ?? 0;
+        pace.push({ second: (i + 1) / 60, stage: g.stage, alive: g.enemies.activeCount,
+          damage: totalTaken - taken, kills: g.kills - kills, low: low / 60, level: g.level });
+        kills = g.kills;
+        taken = totalTaken;
+        low = 0;
+      }
       ran++;
       const d = performance.now() - t;
       total += d;
@@ -157,7 +172,7 @@ export function installBot(game: Game, input: Input): void {
     }
     cheats.god = godBefore;
     return {
-      log,
+      log, pace, pauses,
       mode: g.mode,
       stage: g.stage,
       t: Math.round(g.director.time),

@@ -1,11 +1,12 @@
-import { islandThemes, rhythmBass } from './themes';
+import { refrains, playsRefrain } from './refrains';
+import { islandThemes, rhythmBass, shopTheme } from './themes';
 import { maestroTempos, maestroTheme } from '../../game/bossesMaestroTheme';
 import { Rng } from '../../core/rng';
 import { biomeForStage } from '../../data/biomes';
 import { BIOME_BOSSES, DJ_BPM } from '../../data/bosses3';
 
 export type TrackId = 'maestro' | 'architect' | 'candy' | 'ruins' | 'cake' | 'kraken' | 'raid' | 'pvp' | 'gauntlet' | 'titleRemix' | 'pumpking' | 'halloween' | 'title' | 'meadow' | 'dunes' | 'frost' | 'magma' | 'neon' | 'factory' | 'sky' | 'boss' | 'rex' | 'queen' | 'omega' | 'shop' | 'victory' | 'gameover' | 'glitch' | 'boxer' | 'gale';
-export type Patch = OscillatorType | 'pluck' | 'bell' | 'wide' | 'organ' | 'mallet' | 'reed' | 'brass' | 'growl' | 'finger';
+export type Patch = OscillatorType | 'pluck' | 'bell' | 'wide' | 'organ' | 'mallet' | 'reed' | 'brass' | 'flute' | 'tine' | 'pulse' | 'growl' | 'finger';
 export type Section = 'intro' | 'verse' | 'chorus' | 'bridge' | 'final' | 'turnaround';
 
 export interface Style {
@@ -99,7 +100,7 @@ export const AUDIO3_THEMES: Readonly<Record<string, Theme>> = {
   gale: { chords: [0, 6, 3, 0], notes: [[0, 0, 3], [3, 2, 1], [4, 4, 4], [8, 4, 3], [11, 5, 1], [12, 4, 4], [16, 6, 3], [19, 8, 1], [20, 6, 4], [24, 3, 4], [28, 2, 4], [32, 3, 3], [35, 4, 1], [36, 5, 4], [40, 7, 4], [44, 5, 4], [48, 4, 3], [51, 2, 1], [52, 0, 4], [56, 0, 8]] },
   pumpking: { chords: [0, 5, 3, 4], notes: [[0, 7, 6], [6, 6, 2], [8, 7, 4], [12, 4, 4], [16, 5, 6], [22, 7, 2], [24, 9, 4], [28, 8, 4], [32, 7, 4], [36, 5, 2], [38, 3, 2], [40, 5, 8], [48, 8, 4], [52, 6, 4], [56, 4, 6], [62, 6, 2]] },
   halloween: { chords: [0, 5, 1, 4], notes: [[0, 7, 3], [3, 6, 1], [4, 7, 4], [10, 4, 2], [12, 2, 4], [16, 5, 3], [19, 7, 1], [20, 9, 4], [26, 7, 2], [28, 5, 4], [32, 8, 3], [35, 7, 1], [36, 8, 4], [42, 5, 2], [44, 3, 4], [48, 6, 3], [51, 4, 1], [52, 1, 4], [56, 0, 8]] },
-  titleRemix: { chords: [0, 6, 3, 4], notes: HERO_THEME.notes.map(([step, degree, len]) => [step, degree + (step >= 32 ? 7 : 0), len] as const) },
+  titleRemix: { chords: [0, 6, 3, 4], notes: HERO_THEME.notes },
 };
 
 export const TRACKS: { id: TrackId; name: string; stage: number; boss?: boolean; bars?: number; theme?: Theme; style: Style }[] = [
@@ -115,7 +116,7 @@ export const TRACKS: { id: TrackId; name: string; stage: number; boss?: boolean;
   { id: 'boss', theme: islandThemes.boss, stage: 1, boss: true, name: 'King Bopper · Crown Bounce', style: { name: 'boss', bpm: 152, root: 35, scale: MIXO, lead: 'square', arp: 'pluck', bass: 'sawtooth', padCut: 1000, swing: 0, drums: 'gallop', density: 8 } },
   { id: 'rex', theme: islandThemes.rex, stage: 2, boss: true, name: 'Rampage Rex · Redline', style: { name: 'rex', bpm: 160, root: 34, scale: MINOR, lead: 'wide', arp: 'square', bass: 'sawtooth', padCut: 850, swing: 0, drums: 'gallop', density: 7 } },
   { id: 'queen', theme: islandThemes.queen, stage: 3, boss: true, name: 'Hive Queen · Royal Flight', style: { name: 'queen', bpm: 146, root: 41, scale: HARM_MINOR, lead: 'bell', arp: 'pluck', bass: 'square', padCut: 2200, swing: 0.08, drums: 'break', density: 6 } },
-  { id: 'architect', stage: 12, boss: true, name: 'The Architect · Unwritten Future', theme: OMEGA_THEME, style: { name: 'architect', bpm: 180, root: 36, scale: PHRYG_DOM, lead: 'wide', arp: 'bell', bass: 'sawtooth', padCut: 1800, swing: 0, drums: 'gallop', density: 9 } },
+  { id: 'architect', stage: 12, boss: true, name: 'The Architect · Unwritten Future', theme: islandThemes.architect, style: { name: 'architect', bpm: 180, root: 36, scale: PHRYG_DOM, lead: 'wide', arp: 'bell', bass: 'sawtooth', padCut: 1800, swing: 0, drums: 'gallop', density: 9 } },
   { id: 'omega', stage: 4, boss: true, name: 'Omega · Last Light', theme: OMEGA_THEME, style: { name: 'omega', bpm: 168, root: 36, scale: PHRYG_DOM, lead: 'wide', arp: 'bell', bass: 'sawtooth', padCut: 1200, swing: 0, drums: 'gallop', density: 8 } },
   // Biome bosses (src/data/bosses3.ts): Glitch DJ plays at DJ_BPM, the tempo its attacks keep.
   { id: 'glitch', theme: AUDIO3_THEMES.glitch, stage: 5, boss: true, name: 'Glitch DJ · Bass Drop', style: { name: 'glitch', bpm: DJ_BPM, root: 37, scale: MINOR, lead: 'square', arp: 'pluck', bass: 'sawtooth', padCut: 1100, swing: 0, drums: 'four', density: 8 } },
@@ -124,9 +125,9 @@ export const TRACKS: { id: TrackId; name: string; stage: number; boss?: boolean;
   { id: 'raid', stage: 1, boss: true, name: 'Raid · All Hands', theme: AUDIO3_THEMES.raid, style: { name: 'raid', bpm: 138, root: 33, scale: HARM_MINOR, lead: 'wide', arp: 'bell', bass: 'sawtooth', padCut: 1300, swing: 0, drums: 'half', density: 6 } },
   { id: 'pvp', stage: 0, name: 'Arena · Face Off', theme: AUDIO3_THEMES.pvp, style: { name: 'pvp', bpm: 156, root: 38, scale: DORIAN, lead: 'square', arp: 'pluck', bass: 'sawtooth', padCut: 1600, swing: 0.06, drums: 'break', density: 8 } },
   { id: 'gauntlet', stage: 0, name: 'Gauntlet · Never Yield', theme: AUDIO3_THEMES.gauntlet, style: { name: 'gauntlet', bpm: 148, root: 40, scale: MINOR, lead: 'pluck', arp: 'square', bass: 'sawtooth', padCut: 1500, swing: 0, drums: 'four', density: 7 } },
-  { id: 'titleRemix', stage: 0, name: 'Insert Coin · After Hours', theme: AUDIO3_THEMES.titleRemix, style: { name: 'titleRemix', bpm: 112, root: 43, scale: MIXO, lead: 'bell', arp: 'pluck', bass: 'triangle', padCut: 1500, swing: 0.18, drums: 'break', density: 5 } },
+  { id: 'titleRemix', stage: 0, name: 'Insert Coin · After Hours', theme: AUDIO3_THEMES.titleRemix, style: { name: 'titleRemix', bpm: 112, root: 43, scale: MIXO, lead: 'bell', arp: 'pluck', bass: 'triangle', padCut: 2400, swing: 0.18, drums: 'break', density: 5 } },
   { id: 'pumpking', stage: 2, boss: true, name: 'Pumpking · Pipe Fright', theme: AUDIO3_THEMES.pumpking, style: { name: 'pumpking', bpm: 124, root: 38, scale: HARM_MINOR, lead: 'organ', arp: 'bell', bass: 'triangle', padCut: 950, swing: 0, drums: 'half', density: 5 } },
-  { id: 'shop', stage: 0, name: 'Pocket Change', style: { name: 'shop', bpm: 96, root: 43, scale: MAJOR, lead: 'bell', arp: 'pluck', bass: 'triangle', padCut: 1000, swing: 0.2, drums: 'half', density: 4 } },
+  { id: 'shop', theme: shopTheme, stage: 0, name: 'Pocket Change', style: { name: 'shop', bpm: 104, root: 43, scale: MAJOR, lead: 'tine', arp: 'pluck', bass: 'triangle', padCut: 2200, swing: 0.2, drums: 'half', density: 4 } },
   { id: 'victory', stage: 1, bars: 2, name: 'Stage Clear!', theme: VICTORY_THEME, style: { name: 'victory', bpm: 132, root: 48, scale: MAJOR, lead: 'square', arp: 'bell', bass: 'triangle', padCut: 2400, swing: 0, drums: 'four', density: 6 } },
   { id: 'gameover', stage: 0, bars: 2, name: 'One More Coin', style: { name: 'gameover', bpm: 88, root: 48, scale: MINOR, lead: 'bell', arp: 'triangle', bass: 'triangle', padCut: 900, swing: 0, drums: 'half', density: 4 } },
   { id: 'halloween', theme: AUDIO3_THEMES.halloween, stage: 2, name: 'Midnight Candy Parade', style: { name: 'halloween', bpm: 116, root: 38, scale: HARM_MINOR, lead: 'sine', arp: 'square', bass: 'triangle', padCut: 750, swing: 0.12, drums: 'half', density: 4 } },
@@ -163,6 +164,8 @@ export interface Song {
   theme?: Theme;
   /** Its notes per step (64). */
   themeAt?: (ThemeNote | null)[];
+  refrain?: Theme;
+  refrainAt?: (ThemeNote | null)[];
 }
 
 const PROGRESSIONS = [
@@ -203,6 +206,13 @@ export function makeSong(style: Style, seed: number, theme?: Theme): Song {
   const chords = theme ? [...theme.chords] : picked;
   const bass = theme ? rhythmBass(style) : rng.pick(BASS_PATTERNS);
   const drums = drumPattern(style.drums, rng);
+  if (style.name === 'shop') {
+    // Leave the upbeats to the brushed hat, with one light kick per bar.
+    for (let i = 0; i < 16; i++) {
+      drums.kick[i] = i === 0;
+      drums.hat[i] = i % 4 === 2 || i === 7 || i === 15;
+    }
+  }
   // Melody: a 2-bar motif, repeated with a varied ending (A A' / A B).
   const motif: ({ deg: number; len: number } | null)[] = new Array(32).fill(null);
   let deg = rng.int(2, 6);
@@ -233,7 +243,8 @@ export function makeSong(style: Style, seed: number, theme?: Theme): Song {
   ];
   const shape = rng.pick(arpShapes);
   const arp = Array.from({ length: 16 }, (_, i) => shape[i % shape.length]);
-  return { style, chords, bass, ...drums, melody, arp, ...(theme ? { theme, themeAt: themeSteps(theme) } : {}) };
+  const refrain = theme && refrains[style.name];
+  return { style, chords, bass, ...drums, refrain, refrainAt: refrain && themeSteps(refrain), melody, arp, ...(theme ? { theme, themeAt: themeSteps(theme) } : {}) };
 }
 
 
@@ -265,6 +276,7 @@ const BRIDGE = [5, 1, 3, 4];
 const TURNAROUND = [1, 3, 4, 4];
 const CHORUS = [0, 4, 5, 3];
 export function chordAt(song: Song, section: Section, bar: number): number {
+  if (song.refrain && playsRefrain(section, bar)) return song.refrain.chords[bar % 4];
   const chords = section === 'bridge' ? BRIDGE : section === 'turnaround' ? TURNAROUND : song.theme ? song.theme.chords : section === 'chorus' || section === 'final' ? CHORUS : song.chords;
   return chords[bar % 4];
 }

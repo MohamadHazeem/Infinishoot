@@ -281,18 +281,23 @@ export class Pickups {
       const bob = Math.sin(time * 4 + i) * 0.08;
       let y = 0.45 + bob;
       let sc = Math.min(1, this.age[i] * 6) * beat;
-      let yaw: number;
+      let yaw: number, drift = 0;
       if (t === PickupType.Gem) {
         const tier = gemTier(this.value[i]);
         // Recede as gems fly through the hero. Keep their true ground
         // position and value tier, without a transparent sorting pass.
         if (renderQuality.worldEffects) {
           const clear = this.noise.alpha(this.x[i], this.z[i]);
-          sc *= (0.36 + 0.48 * clear) * (1 + tier * 0.19);
-          y *= 0.5 + 0.5 * clear;
-          m.setColorAt(k, this.c.copy(this.gemColors[tier]).multiplyScalar(0.48 + 0.52 * clear));
+          // A small inward bob, bounded to less than one gem width.
+          // Use world time, since guest snapshots reset local pickup ages.
+          const dx = this.noise.x - this.x[i], dz = this.noise.z - this.z[i];
+          if (this.noise.arena && !this.noise.calm)
+            drift = (.14 + .13 * Math.sin(time * 3 + this.x[i] + this.z[i])) / Math.max(2, Math.sqrt(dx*dx + dz*dz));
+          sc *= (.46 + .21 * clear) * (1 + tier * .36);
+          y *= .48 + .30 * clear;
+          m.setColorAt(k, this.c.copy(this.gemColors[tier]).multiplyScalar(.62 + .38 * clear));
         } else {
-          sc *= 0.72 + tier * 0.14;
+          sc *= 0.65 + tier * 0.23;
           m.setColorAt(k, this.gemColors[tier]);
         }
         yaw = time * 2 + i;
@@ -312,9 +317,9 @@ export class Pickups {
       m4[2] = -sin;
       m4[8] = sin;
       m4[5] = sc;
-      m4[12] = this.x[i];
+      m4[12] = this.x[i] + drift * (this.noise.x - this.x[i]);
       m4[13] = y;
-      m4[14] = this.z[i];
+      m4[14] = this.z[i] + drift * (this.noise.z - this.z[i]);
       instanceMatrix(m, k, this.m4);
       if (t === PickupType.Chest) {
         instanceMatrix(this.chestTrim, k, this.m4);

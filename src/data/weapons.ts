@@ -76,8 +76,10 @@ export interface WeaponFeel {
   recoil: number;
   /** Muzzle flash size multiplier. */
   flash: number;
-  /** Hit-stop (s) when one of its loud hits lands. */
+  /** Contact stop (s) against sturdy targets. */
   hitStop: number;
+  /** Stop on a heavy kill (s). Elites get twice this. */
+  killStop: number;
   /** Knockback multiplier on its hits. */
   knock: number;
   /** Crit spark size multiplier. */
@@ -111,9 +113,9 @@ export const WEAPONS: Record<string, WeaponDef> = {
         name: 'Heavy Rounds',
         ranks: [
           { text: '+3 damage, bigger shots.', p: { dmg: 3, size: 0.1 } },
+          { text: '+3 damage. Lead rounds shove targets back.', fx: 'slug', p: { dmg: 3, size: 0.1 } },
           { text: '+3 damage, bigger shots.', p: { dmg: 3, size: 0.1 } },
-          { text: '+3 damage, bigger shots.', p: { dmg: 3, size: 0.1 } },
-          { text: '+3 damage, bigger shots.', p: { dmg: 3, size: 0.1 } },
+          { text: '+3 damage. Stagger small foes on impact.', fx: 'stagger', p: { dmg: 3, size: 0.1 } },
         ],
       },
       {
@@ -121,9 +123,9 @@ export const WEAPONS: Record<string, WeaponDef> = {
         name: 'Rapid Fire',
         ranks: [
           { text: 'Fires faster.', p: { rate: 1.2 } },
-          { text: 'Fires faster.', p: { rate: 1.2 } },
+          { text: 'Faster fire. Open each burst with a straight shot.', fx: 'snap', p: { rate: 1.2 } },
           { text: 'Fires faster.', p: { rate: 1.4 } },
-          { text: 'Fires much faster.', p: { rate: 1.6, speed: 4 } },
+          { text: 'Faster fire. Every sixth volley fires piercing tracers.', fx: 'tracer', p: { rate: 1.6, speed: 4 } },
         ],
       },
       {
@@ -131,9 +133,9 @@ export const WEAPONS: Record<string, WeaponDef> = {
         name: 'Multi-Shot',
         ranks: [
           { text: 'Fires 2 shots.', p: { shots: 1, arc: 10 } },
-          { text: 'Shots pierce 1 enemy.', p: { pierce: 1 } },
+          { text: 'Pierce once. Outer shots cross at close range.', fx: 'crossfire', p: { pierce: 1 } },
           { text: 'Fires 3 shots.', p: { shots: 1, arc: 6 } },
-          { text: 'Shots pierce 1 more enemy.', p: { pierce: 1 } },
+          { text: 'Pierce again. One wing shot bends toward a nearby foe.', fx: 'bank', p: { pierce: 1 } },
         ],
       },
     ],
@@ -160,9 +162,9 @@ export const WEAPONS: Record<string, WeaponDef> = {
         name: 'Heavy Charge',
         ranks: [
           { text: '+2 charged damage.', p: { dmg: 2 } },
-          { text: '+2 charged damage.', p: { dmg: 2 } },
+          { text: '+2 damage. Full charges punch crowds back.', fx: 'ram', p: { dmg: 2 } },
           { text: '+3 charged damage.', p: { dmg: 3 } },
-          { text: '+3 charged damage.', p: { dmg: 3 } },
+          { text: '+3 damage. Full charges fire a wide star.', fx: 'hammer', p: { dmg: 3 } },
         ],
       },
       {
@@ -170,9 +172,9 @@ export const WEAPONS: Record<string, WeaponDef> = {
         name: 'Quick Charge',
         ranks: [
           { text: 'Charges 0.1s faster.', p: { time: -0.1 } },
+          { text: 'Charge faster. Fire from 10% charge.', fx: 'tap', p: { time: -0.1 } },
           { text: 'Charges 0.1s faster.', p: { time: -0.1 } },
-          { text: 'Charges 0.1s faster.', p: { time: -0.1 } },
-          { text: 'Charges 0.15s faster.', p: { time: -0.15 } },
+          { text: 'Charge faster. Partial shots fly as fast lances.', fx: 'quickBolt', p: { time: -0.15 } },
         ],
       },
       {
@@ -180,9 +182,9 @@ export const WEAPONS: Record<string, WeaponDef> = {
         name: 'Blast Core',
         ranks: [
           { text: 'Bigger full-charge blast.', p: { blast: 0.4 } },
-          { text: 'Bigger full-charge blast.', p: { blast: 0.4 } },
+          { text: 'Wider blasts. Half charges burst too.', fx: 'halfBlast', p: { blast: 0.4 } },
           { text: 'Charged shots pierce 2 more enemies.', p: { pierce: 2 } },
-          { text: 'Huge shots and blasts.', p: { blast: 0.5, size: 0.2 } },
+          { text: 'Full charges blast a path at the muzzle.', fx: 'shockFront', p: { blast: 0.5, size: 0.2 } },
         ],
       },
     ],
@@ -391,16 +393,16 @@ export const WEAPONS: Record<string, WeaponDef> = {
     levels: [{ text: 'Sweeps a 120-degree arc, alternating sides.', p: { dmg: 48, rate: 2.1, range: 4.8, arc: 120, width: 0.38, sweep: 0.28 } }],
     tracks: [
       { id: 'capacitors', name: 'Capacitors', ranks: [
-        { text: '+18 damage.', p: { dmg: 18 } }, { text: '+20 damage.', p: { dmg: 20 } },
-        { text: '+22 damage.', p: { dmg: 22 } }, { text: '+26 damage.', p: { dmg: 26 } },
+        { text: '+18 damage.', p: { dmg: 18 } }, { text: '+20 damage. The tip strikes harder.', fx: 'snapTip', p: { dmg: 20 } },
+        { text: '+22 damage.', p: { dmg: 22 } }, { text: '+26 damage. Fling foes out with the tip.', fx: 'whipKick', p: { dmg: 26 } },
       ] },
       { id: 'tempo', name: 'Swing Tempo', ranks: [
-        { text: '+0.25 swings per second.', p: { rate: 0.25 } }, { text: '+0.25 swings per second.', p: { rate: 0.25 } },
-        { text: '+0.3 swings per second.', p: { rate: 0.3 } }, { text: '+0.3 swings per second.', p: { rate: 0.3 } },
+        { text: '+0.25 swings per second.', p: { rate: 0.25 } }, { text: 'Faster swings. Backhands snap twice as fast.', fx: 'backswing', p: { rate: 0.25 } },
+        { text: '+0.3 swings per second.', p: { rate: 0.3 } }, { text: 'Faster swings. Backhands finish in a full circle.', fx: 'sweepFinish', p: { rate: 0.3 } },
       ] },
       { id: 'reach', name: 'Light Links', ranks: [
-        { text: '+0.5 reach, wider beam.', p: { range: 0.5, width: 0.06 } }, { text: '+20-degree sweep.', p: { arc: 20 } },
-        { text: '+0.6 reach, wider beam.', p: { range: 0.6, width: 0.06 } }, { text: '+0.8 reach, +20-degree sweep.', p: { range: 0.8, arc: 20 } },
+        { text: '+0.5 reach, wider beam.', p: { range: 0.5, width: 0.06 } }, { text: 'Wider sweep. Forehands draw enemies in.', fx: 'hook', p: { arc: 20 } },
+        { text: '+0.6 reach, wider beam.', p: { range: 0.6, width: 0.06 } }, { text: 'Longer sweep. The tip arcs to one more foe.', fx: 'whipArc', p: { range: 0.8, arc: 20 } },
       ] },
     ], evoAt: 8,
     evos: [
@@ -414,16 +416,16 @@ export const WEAPONS: Record<string, WeaponDef> = {
     levels: [{ text: 'Places a sentry for 6 seconds; 2 deployed at once.', p: { dmg: 22, cd: 3, rate: 3, life: 6, range: 11, deploy: 7, max: 2, pierce: 0 } }],
     tracks: [
       { id: 'payload', name: 'Payload', ranks: [
-        { text: '+8 shot damage.', p: { dmg: 8 } }, { text: '+9 shot damage.', p: { dmg: 9 } },
-        { text: '+10 shot damage.', p: { dmg: 10 } }, { text: '+12 shot damage.', p: { dmg: 12 } },
+        { text: '+8 shot damage.', p: { dmg: 8 } }, { text: '+9 damage. Pierce the first target.', fx: 'needle', p: { dmg: 9, pierce: 1 } },
+        { text: '+10 shot damage.', p: { dmg: 10 } }, { text: '+12 damage. Every fourth round slams foes back.', fx: 'cannon', p: { dmg: 12 } },
       ] },
       { id: 'servos', name: 'Quick Servos', ranks: [
-        { text: '+0.5 shots per second.', p: { rate: 0.5 } }, { text: 'Deploy 0.3s faster.', p: { cd: -0.3 } },
-        { text: '+0.6 shots per second.', p: { rate: 0.6 } }, { text: 'Deploy 0.4s faster; +0.6 shots per second.', p: { cd: -0.4, rate: 0.6 } },
+        { text: '+0.5 shots per second.', p: { rate: 0.5 } }, { text: 'Deploy faster. Open with a quick double tap.', fx: 'opener', p: { cd: -0.3 } },
+        { text: '+0.6 shots per second.', p: { rate: 0.6 } }, { text: 'Faster fire. Shoot in paired bursts.', fx: 'salvo', p: { cd: -0.4, rate: 0.6 } },
       ] },
       { id: 'battery', name: 'Field Battery', ranks: [
-        { text: '+1s lifetime; +1 targeting range.', p: { life: 1, range: 1 } }, { text: '+1s lifetime; +1 deployment range.', p: { life: 1, deploy: 1 } },
-        { text: '3 sentries deployed at once.', p: { max: 1 } }, { text: '+2s lifetime; +2 targeting range.', p: { life: 2, range: 2 } },
+        { text: '+1s lifetime; +1 targeting range.', p: { life: 1, range: 1 } }, { text: 'Longer deployment. Blast the landing spot.', fx: 'landing', p: { life: 1, deploy: 1 } },
+        { text: '3 sentries deployed at once.', p: { max: 1 } }, { text: 'Longer range. Sentries explode on expiry.', fx: 'farewell', p: { life: 2, range: 2 } },
       ] },
     ], evoAt: 8,
     evos: [
@@ -450,9 +452,9 @@ export const WEAPONS: Record<string, WeaponDef> = {
         name: 'Buckshot',
         ranks: [
           { text: '+1 pellet, +3 damage.', p: { pellets: 1, dmg: 3 } },
-          { text: '+1 pellet, +3 damage.', p: { pellets: 1, dmg: 3 } },
+          { text: '+1 pellet, +3 damage. Fire a heavy centre slug.', fx: 'slug', p: { pellets: 1, dmg: 3 } },
           { text: '+1 pellet, +3 damage, wider blast.', p: { pellets: 1, dmg: 3, spread: 4 } },
-          { text: '+1 pellet, +3 damage.', p: { pellets: 1, dmg: 3 } },
+          { text: '+1 pellet, +3 damage. Outer pellets pin foes back.', fx: 'wings', p: { pellets: 1, dmg: 3 } },
         ],
       },
       {
@@ -460,9 +462,9 @@ export const WEAPONS: Record<string, WeaponDef> = {
         name: 'Pump Action',
         ranks: [
           { text: 'Fires 15% faster.', p: { rate: 0.33 } },
-          { text: 'Fires faster, +2 damage.', p: { rate: 0.3, dmg: 2 } },
+          { text: 'Fire faster. Alternate tight and wide fans.', fx: 'alternate', p: { rate: 0.3, dmg: 2 } },
           { text: 'Fires 15% faster.', p: { rate: 0.33 } },
-          { text: 'Fires faster, +3 damage.', p: { rate: 0.3, dmg: 3 } },
+          { text: 'Fire faster. Every third fan fires star slugs.', fx: 'pumpBlast', p: { rate: 0.3, dmg: 3 } },
         ],
       },
       {
@@ -470,9 +472,9 @@ export const WEAPONS: Record<string, WeaponDef> = {
         name: 'Choke',
         ranks: [
           { text: 'Tighter blast that reaches further.', p: { spread: -6, life: 0.06 } },
-          { text: 'Pellets pierce 1 more enemy.', p: { pierce: 1, life: 0.04 } },
+          { text: 'Pierce once. Outer pellets cross in front of you.', fx: 'crossfire', p: { pierce: 1, life: 0.04 } },
           { text: 'Tighter, harder-hitting blast.', p: { spread: -6, life: 0.05, knock: 2, dmg: 2 } },
-          { text: 'Pellets pierce 1 more enemy.', p: { pierce: 1, life: 0.05 } },
+          { text: 'Pierce again. Fire a long-range centre dart.', fx: 'needle', p: { pierce: 1, life: 0.05 } },
         ],
       },
     ],
@@ -499,9 +501,9 @@ export const WEAPONS: Record<string, WeaponDef> = {
         name: 'Focus',
         ranks: [
           { text: '+60 beam damage per second.', p: { dps: 60 } },
-          { text: '+70 beam damage per second.', p: { dps: 70 } },
+          { text: '+70 DPS. Every fourth pulse flares wide.', fx: 'pulse', p: { dps: 70 } },
           { text: '+80 beam damage per second.', p: { dps: 80 } },
-          { text: '+100 beam damage per second.', p: { dps: 100 } },
+          { text: '+100 DPS. Pulses push back the line.', fx: 'pin', p: { dps: 100 } },
         ],
       },
       {
@@ -509,9 +511,9 @@ export const WEAPONS: Record<string, WeaponDef> = {
         name: 'Lens',
         ranks: [
           { text: 'Longer, wider beam.', p: { range: 1, width: 0.05 } },
-          { text: 'Longer, wider beam.', p: { range: 1, width: 0.05 } },
+          { text: 'Longer beam. The far end flashes for bonus damage.', fx: 'tip', p: { range: 1, width: 0.05 } },
           { text: 'Much longer beam.', p: { range: 1.5, width: 0.05 } },
-          { text: 'Much longer, wider beam.', p: { range: 1.5, width: 0.1 } },
+          { text: 'Wider beam. The far end jumps to a nearby foe.', fx: 'arcTip', p: { range: 1.5, width: 0.1 } },
         ],
       },
       {
@@ -519,9 +521,9 @@ export const WEAPONS: Record<string, WeaponDef> = {
         name: 'Splitter',
         ranks: [
           { text: 'A second beam fans out beside the first.', p: { beams: 1 } },
-          { text: '+40 beam damage per second.', p: { dps: 40 } },
+          { text: '+40 DPS. Side beams sweep in and out.', fx: 'sweep', p: { dps: 40 } },
           { text: 'A third beam on the other side.', p: { beams: 1 } },
-          { text: '+60 beam damage per second.', p: { dps: 60 } },
+          { text: '+60 DPS. Side beams converge on each flare.', fx: 'fanPulse', p: { dps: 60 } },
         ],
       },
     ],
@@ -548,9 +550,9 @@ export const WEAPONS: Record<string, WeaponDef> = {
         name: 'Plasma Charge',
         ranks: [
           { text: '+6 zap damage.', p: { dmg: 6 } },
-          { text: '+6 zap damage.', p: { dmg: 6 } },
+          { text: '+6 damage. Zaps pull enemies toward the orb.', fx: 'drag', p: { dmg: 6 } },
           { text: '+7 zap damage.', p: { dmg: 7 } },
-          { text: '+8 zap damage.', p: { dmg: 8 } },
+          { text: '+8 damage. Orbs burst as they fade.', fx: 'pop', p: { dmg: 8, burst: 0.6 } },
         ],
       },
       {
@@ -558,9 +560,9 @@ export const WEAPONS: Record<string, WeaponDef> = {
         name: 'Rapid Orbs',
         ranks: [
           { text: 'Fires orbs faster.', p: { rate: 0.25 } },
-          { text: 'Fires orbs faster.', p: { rate: 0.25 } },
+          { text: 'Faster fire. Orbs zap at launch.', fx: 'fastStart', p: { rate: 0.25 } },
           { text: 'Fires orbs faster.', p: { rate: 0.3 } },
-          { text: 'Fires orbs much faster.', p: { rate: 0.3 } },
+          { text: 'Faster fire. Alternate fast and slow orbs.', fx: 'skip', p: { rate: 0.3 } },
         ],
       },
       {
@@ -568,9 +570,9 @@ export const WEAPONS: Record<string, WeaponDef> = {
         name: 'Arc Field',
         ranks: [
           { text: 'Bigger field, zaps 1 more enemy.', p: { radius: 0.3, zaps: 1 } },
-          { text: 'Bigger field, orbs last longer.', p: { radius: 0.3, life: 0.3 } },
+          { text: 'Wider field. Slow the nearest target.', fx: 'snare', p: { radius: 0.3, life: 0.3 } },
           { text: 'Zaps 1 more enemy, faster.', p: { zaps: 1, tick: -0.03 } },
-          { text: 'Huge field, zaps 1 more enemy.', p: { radius: 0.4, zaps: 1, tick: -0.02 } },
+          { text: 'Wider field. Jump from the nearest foe to another.', fx: 'chain', p: { radius: 0.4, zaps: 1, tick: -0.02 } },
         ],
       },
     ],
@@ -597,9 +599,9 @@ export const WEAPONS: Record<string, WeaponDef> = {
         name: 'Payload',
         ranks: [
           { text: '+25 damage.', p: { dmg: 25 } },
-          { text: '+25 damage.', p: { dmg: 25 } },
+          { text: '+25 damage. Scatter a bomblet on impact.', fx: 'fragment', p: { dmg: 25, bomblets: 1 } },
           { text: '+30 damage.', p: { dmg: 30 } },
-          { text: '+35 damage.', p: { dmg: 35 } },
+          { text: '+35 damage. A second shockwave follows.', fx: 'echo', p: { dmg: 35, after: 0.12 } },
         ],
       },
       {
@@ -607,9 +609,9 @@ export const WEAPONS: Record<string, WeaponDef> = {
         name: 'Quick Reload',
         ranks: [
           { text: 'Reloads 0.1s faster.', p: { cd: -0.1 } },
+          { text: 'Reload faster. Grenades fall faster.', fx: 'fuse', p: { cd: -0.1 } },
           { text: 'Reloads 0.1s faster.', p: { cd: -0.1 } },
-          { text: 'Reloads 0.1s faster.', p: { cd: -0.1 } },
-          { text: 'Lobs 2 grenades at once.', p: { cd: -0.05, count: 1 } },
+          { text: 'Reload faster. Lob a pair of grenades.', fx: 'pair', p: { cd: -0.05, count: 1 } },
         ],
       },
       {
@@ -617,9 +619,9 @@ export const WEAPONS: Record<string, WeaponDef> = {
         name: 'Wide Blast',
         ranks: [
           { text: 'Bigger blasts.', p: { radius: 0.3 } },
-          { text: 'Bigger blasts, longer throws.', p: { radius: 0.3, range: 1 } },
+          { text: 'Wider blast. Drop a bomblet short of the target.', fx: 'heel', p: { radius: 0.3, range: 1 } },
           { text: 'Bigger blasts.', p: { radius: 0.3 } },
-          { text: 'Huge blasts, longer throws.', p: { radius: 0.4, range: 1 } },
+          { text: 'Wider blast. Drop another beyond the target.', fx: 'toe', p: { radius: 0.4, range: 1 } },
         ],
       },
     ],
@@ -646,9 +648,9 @@ export const WEAPONS: Record<string, WeaponDef> = {
         name: 'Crush',
         ranks: [
           { text: '+25 damage per second.', p: { dps: 25 } },
-          { text: '+30 damage per second.', p: { dps: 30 } },
+          { text: '+30 DPS. Crush harder in the centre.', fx: 'squeeze', p: { dps: 30 } },
           { text: '+35 damage per second.', p: { dps: 35 } },
-          { text: '+40 damage per second.', p: { dps: 40 } },
+          { text: '+40 DPS. Wells burst as they close.', fx: 'collapse', p: { dps: 40, implode: 55 } },
         ],
       },
       {
@@ -656,9 +658,9 @@ export const WEAPONS: Record<string, WeaponDef> = {
         name: 'Wide Pull',
         ranks: [
           { text: 'Bigger vortex, stronger pull.', p: { radius: 0.4, pull: 1 } },
+          { text: 'Wider pull. Sweep enemies around the rim.', fx: 'swirl', p: { radius: 0.4, pull: 1 } },
           { text: 'Bigger vortex, stronger pull.', p: { radius: 0.4, pull: 1 } },
-          { text: 'Bigger vortex, stronger pull.', p: { radius: 0.4, pull: 1 } },
-          { text: 'Huge vortex, much stronger pull.', p: { radius: 0.5, pull: 1.5 } },
+          { text: 'Wider pull. The opening pulse yanks enemies in.', fx: 'surge', p: { radius: 0.5, pull: 1.5 } },
         ],
       },
       {
@@ -666,9 +668,9 @@ export const WEAPONS: Record<string, WeaponDef> = {
         name: 'Stability',
         ranks: [
           { text: 'Vortexes last longer.', p: { life: 0.4 } },
-          { text: 'Recharges 0.25s faster.', p: { cd: -0.25 } },
+          { text: 'Faster recharge. Blast the landing spot.', fx: 'arrival', p: { cd: -0.25 } },
           { text: 'Vortexes last longer.', p: { life: 0.4 } },
-          { text: 'Recharges 0.35s faster.', p: { cd: -0.35 } },
+          { text: 'Faster recharge. Freeze foes as the well closes.', fx: 'coldSnap', p: { cd: -0.35, freeze: 0.35 } },
         ],
       },
     ],
@@ -695,9 +697,9 @@ export const WEAPONS: Record<string, WeaponDef> = {
         name: 'Shield Bash',
         ranks: [
           { text: '+15 damage, harder shoves.', p: { dmg: 15, knock: 2 } },
-          { text: '+18 damage, harder shoves.', p: { dmg: 18, knock: 2 } },
+          { text: '+18 damage. Bash harder on deployment.', fx: 'ram', p: { dmg: 18, knock: 2 } },
           { text: '+22 damage, harder shoves.', p: { dmg: 22, knock: 2 } },
-          { text: '+26 damage, harder shoves.', p: { dmg: 26, knock: 2 } },
+          { text: '+26 damage. Briefly stagger bashed enemies.', fx: 'bashPin', p: { dmg: 26, knock: 2 } },
         ],
       },
       {
@@ -705,9 +707,9 @@ export const WEAPONS: Record<string, WeaponDef> = {
         name: 'Bulwark',
         ranks: [
           { text: 'Tougher, wider shield.', p: { hp: 30, arc: 15 } },
-          { text: 'Tougher, wider shield.', p: { hp: 35, arc: 15 } },
+          { text: 'Wider arc. Reflections pierce extra targets.', fx: 'needle', p: { hp: 35, arc: 15 } },
           { text: 'Tougher, bigger shield.', p: { hp: 40, arc: 15, radius: 0.2 } },
-          { text: 'Much tougher, bigger shield.', p: { hp: 50, arc: 20, radius: 0.2 } },
+          { text: 'Wider arc. Fire reflections along your aim.', fx: 'returnFire', p: { hp: 50, arc: 20, radius: 0.2 } },
         ],
       },
       {
@@ -715,9 +717,9 @@ export const WEAPONS: Record<string, WeaponDef> = {
         name: 'Quick Deploy',
         ranks: [
           { text: 'Recharges faster, lasts longer.', p: { cd: -0.3, dur: 0.5 } },
+          { text: 'Faster recharge. Open with full circle protection.', fx: 'flare', p: { cd: -0.3, dur: 0.5 } },
           { text: 'Recharges faster, lasts longer.', p: { cd: -0.3, dur: 0.5 } },
-          { text: 'Recharges faster, lasts longer.', p: { cd: -0.3, dur: 0.5 } },
-          { text: 'Recharges much faster, lasts longer.', p: { cd: -0.4, dur: 0.8 } },
+          { text: 'Faster recharge. Cover all sides at low shield.', fx: 'lastStand', p: { cd: -0.4, dur: 0.8 } },
         ],
       },
     ],
@@ -744,9 +746,9 @@ export const WEAPONS: Record<string, WeaponDef> = {
         name: 'Coil Power',
         ranks: [
           { text: '+35 damage.', p: { dmg: 35 } },
-          { text: '+40 damage.', p: { dmg: 40 } },
+          { text: '+40 damage. Slam the first foe back.', fx: 'punch', p: { dmg: 40 } },
           { text: '+45 damage.', p: { dmg: 45 } },
-          { text: '+50 damage.', p: { dmg: 50 } },
+          { text: '+50 damage. Arc from the last survivor.', fx: 'arcTip', p: { dmg: 50 } },
         ],
       },
       {
@@ -754,9 +756,9 @@ export const WEAPONS: Record<string, WeaponDef> = {
         name: 'Cycle Rate',
         ranks: [
           { text: 'Fires faster.', p: { rate: 0.15 } },
-          { text: 'Fires faster.', p: { rate: 0.15 } },
+          { text: 'Faster fire. Alternate normal and broad rails.', fx: 'alternate', p: { rate: 0.15 } },
           { text: 'Fires faster.', p: { rate: 0.2 } },
-          { text: 'Fires much faster.', p: { rate: 0.2 } },
+          { text: 'Faster fire. Every third rail fires a wide pulse.', fx: 'pulse', p: { rate: 0.2 } },
         ],
       },
       {
@@ -764,9 +766,9 @@ export const WEAPONS: Record<string, WeaponDef> = {
         name: 'Wide Bore',
         ranks: [
           { text: 'Wider rails.', p: { width: 0.1 } },
-          { text: 'Longer, wider rails.', p: { range: 2, width: 0.05 } },
+          { text: 'Longer rail. Blast the muzzle area.', fx: 'muzzle', p: { range: 2, width: 0.05 } },
           { text: 'Wider rails.', p: { width: 0.1 } },
-          { text: 'Longer, much wider rails.', p: { range: 2, width: 0.1 } },
+          { text: 'Longer rail. Detonate the far end.', fx: 'tip', p: { range: 2, width: 0.1 } },
         ],
       },
     ],
@@ -793,9 +795,9 @@ export const WEAPONS: Record<string, WeaponDef> = {
         name: 'Uplink Power',
         ranks: [
           { text: '+70 damage.', p: { dmg: 70 } },
-          { text: '+90 damage.', p: { dmg: 90 } },
+          { text: '+90 damage. Leave a short burning column.', fx: 'scorch', p: { dmg: 90, linger: 0.35, dps: 45 } },
           { text: '+100 damage.', p: { dmg: 100 } },
-          { text: '+120 damage.', p: { dmg: 120 } },
+          { text: '+120 damage. The centre erupts again.', fx: 'echo', p: { dmg: 120 } },
         ],
       },
       {
@@ -803,9 +805,9 @@ export const WEAPONS: Record<string, WeaponDef> = {
         name: 'Targeting',
         ranks: [
           { text: 'Recharges faster.', p: { cd: -0.15 } },
-          { text: 'Lands faster, recharges faster.', p: { delay: -0.1, cd: -0.1 } },
+          { text: 'Faster call. Snap to enemies near your cursor.', fx: 'lock', p: { delay: -0.1, cd: -0.1 } },
           { text: 'Recharges faster.', p: { cd: -0.15 } },
-          { text: 'Lands faster, recharges much faster.', p: { delay: -0.05, cd: -0.2 } },
+          { text: 'Faster call. Slow targets during lock-on.', fx: 'snare', p: { delay: -0.05, cd: -0.2 } },
         ],
       },
       {
@@ -813,9 +815,9 @@ export const WEAPONS: Record<string, WeaponDef> = {
         name: 'Wide Beam',
         ranks: [
           { text: 'Wider beam.', p: { radius: 0.25 } },
-          { text: 'Wider beam, longer reach.', p: { radius: 0.25, range: 0.5 } },
+          { text: 'Wider beam. Draw enemies toward the marker.', fx: 'suction', p: { radius: 0.25, range: 0.5 } },
           { text: 'Wider beam.', p: { radius: 0.3 } },
-          { text: 'Much wider beam, longer reach.', p: { radius: 0.4, range: 0.5 } },
+          { text: 'Wider beam. Send out a shockwave on landing.', fx: 'halo', p: { radius: 0.4, range: 0.5 } },
         ],
       },
     ],
@@ -899,28 +901,28 @@ export const WEAPONS: Record<string, WeaponDef> = {
   },
 };
 
-export const DEFAULT_FEEL: WeaponFeel = { kick: 0, recoil: 0, flash: 1, hitStop: 0, knock: 1, critFlash: 1, critPitch: 1.5, critStop: 0 };
+export const DEFAULT_FEEL: WeaponFeel = { kick: 0, recoil: 0, flash: 1, hitStop: 0, killStop: 0, knock: 1, critFlash: 1, critPitch: 1.5, critStop: 0 };
 
 /** Feel per weapon id (missing fields use DEFAULT_FEEL). Heavy, slow weapons kick and stop; fast ones stay light. */
 export const WEAPON_FEEL: Record<string, Partial<WeaponFeel>> = {
   // Left click
-  buster: { kick: 2.8, recoil: 1.3, flash: 1.22, knock: 1, critFlash: 1.15, critPitch: 1.7, critStop: 0.016 },
-  scatter: { kick: 6, recoil: 2.4, flash: 1.7, knock: 1.4, critFlash: 1.25, critPitch: 1.35, critStop: 0.012 },
-  laser: { kick: 0.6, recoil: 0.5, flash: 0.75, knock: 0.6, critFlash: 1, critPitch: 2.3 },
-  orb: { kick: 3, recoil: 1.3, flash: 1.3, knock: 1, critFlash: 1.3, critPitch: 1.9 },
-  rail: { kick: 10, recoil: 3, flash: 2.2, hitStop: 0.05, knock: 1.6, critFlash: 1.8, critPitch: 1.1, critStop: 0.05 },
+  buster: { hitStop: 0.01, killStop: 0.03, kick: 2.8, recoil: 1.3, flash: 1.22, knock: 1, critFlash: 1.15, critPitch: 1.7, critStop: 0.016 },
+  scatter: { hitStop: 0.011, killStop: 0.03, kick: 6, recoil: 2.4, flash: 1.7, knock: 1.4, critFlash: 1.25, critPitch: 1.35, critStop: 0.012 },
+  laser: { hitStop: 0.008, killStop: 0.028, kick: 0.6, recoil: 0.5, flash: 0.75, knock: 0.6, critFlash: 1, critPitch: 2.3 },
+  orb: { hitStop: 0.01, killStop: 0.03, kick: 3, recoil: 1.3, flash: 1.3, knock: 1, critFlash: 1.3, critPitch: 1.9 },
+  rail: { hitStop: 0.012, killStop: 0.032, kick: 10, recoil: 3, flash: 2.2, knock: 1.6, critFlash: 1.8, critPitch: 1.1, critStop: 0.05 },
   // Right click
-  charge: { kick: 10, recoil: 3, flash: 2.15, hitStop: 0.05, knock: 1.35, critFlash: 1.7, critPitch: 1.2, critStop: 0.075 },
-  grenade: { kick: 5, recoil: 2, flash: 1.4, hitStop: 0.03, knock: 1.3, critFlash: 1.5, critPitch: 1.25, critStop: 0.025 },
-  well: { kick: 3, recoil: 1.5, flash: 1.2, knock: 0.5, critFlash: 1.3, critPitch: 1.5 },
-  shield: { kick: 4, recoil: 1.8, flash: 1.3, hitStop: 0.02, knock: 1.25, critFlash: 1.3, critPitch: 1.3, critStop: 0.02 },
-  orbital: { kick: 4, recoil: 1.8, flash: 1.4, hitStop: 0.05, knock: 1.2, critFlash: 1.7, critPitch: 1.15, critStop: 0.04 },
+  charge: { killStop: 0.032, kick: 10, recoil: 3, flash: 2.15, knock: 1.35, critFlash: 1.7, critPitch: 1.2, critStop: 0.075 },
+  grenade: { killStop: 0.031, kick: 5, recoil: 2, flash: 1.4, knock: 1.3, critFlash: 1.5, critPitch: 1.25, critStop: 0.025 },
+  well: { killStop: 0.028, kick: 3, recoil: 1.5, flash: 1.2, knock: 0.5, critFlash: 1.3, critPitch: 1.5 },
+  shield: { killStop: 0.03, kick: 4, recoil: 1.8, flash: 1.3, knock: 1.25, critFlash: 1.3, critPitch: 1.3, critStop: 0.02 },
+  orbital: { killStop: 0.032, kick: 4, recoil: 1.8, flash: 1.4, knock: 1.2, critFlash: 1.7, critPitch: 1.15, critStop: 0.04 },
   crosswind: { knock: 1.1, critPitch: 1.8 },
   tesla: { knock: 0.5, critPitch: 2.5 },
   swarm: { knock: 1.1, critPitch: 1.4 },
   prism: { knock: 0.8, critFlash: 1.3, critPitch: 2.4 },
-  whip: { kick: 2, recoil: 1.5, flash: 1.1, knock: 1.3, critStop: 0.012 },
-  sentry: { kick: 3, recoil: 1.4, flash: 1.3, knock: 0.9, critPitch: 1.7 },
+  whip: { hitStop: 0.01, killStop: 0.03, kick: 2, recoil: 1.5, flash: 1.1, knock: 1.3, critStop: 0.012 },
+  sentry: { killStop: 0.028, kick: 3, recoil: 1.4, flash: 1.3, knock: 0.9, critPitch: 1.7 },
   // Auto weapons
   drones: { knock: 0.8, critPitch: 2.1 },
   aura: { knock: 0.7, critPitch: 2.2 },
@@ -946,7 +948,14 @@ Object.assign(WEAPON_FEEL, HERO_WEAPON_FEEL);
 Object.assign(WEAPONS, HERO_WEAPONS4);
 Object.assign(WEAPON_FEEL, HERO_WEAPON_FEEL4);
 
-for (const [id, f] of Object.entries(WEAPON_FEEL)) if (WEAPONS[id]) WEAPONS[id].feel = { ...DEFAULT_FEEL, ...f };
+for (const [id, f] of Object.entries(WEAPON_FEEL)) {
+  const def = WEAPONS[id];
+  if (!def) continue;
+  // Hero and fusion tables share the same contact and kill rules.
+  f.killStop ??= def.slot ? 0.030 : 0.026;
+  f.hitStop = def.slot === 'primary' ? Math.min(0.012, f.hitStop ?? 0.010) : 0;
+  def.feel = { ...DEFAULT_FEEL, ...f };
+}
 
 /** Feel for a damage source: its weapon's, else the defaults (specials, Mods, statuses). */
 export function feelOf(source: string): WeaponFeel {

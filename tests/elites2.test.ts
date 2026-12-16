@@ -59,7 +59,7 @@ function clear() { g.enemies.clear(); g.bullets.clear(); g.pickups.clear(); E2.r
 function step(seconds: number) { for (let i = 0; i < Math.round(seconds * 60); i++) E2.updateElites2.call(g, 1 / 60); }
 
 ok(ELITE_MOD_IDS.length === 12 && ELITE_MOD_IDS.length <= 15, '12 modifiers fit both four-bit slots');
-ok(!championRoll(2, 0) && championRoll(3, 0.119) && !championRoll(3, 0.12), 'champions begin at stage 3 with 12% chance');
+ok([1, 2, 3, 4].every(stage => !championRoll(stage, 0)) && championRoll(5, 0.119) && !championRoll(5, 0.12), 'champions begin at stage 5 with 12% chance');
 const counts = Object.fromEntries(ELITE_MOD_IDS.map(id => [id, 0]));
 for (let i = 0; i < 10000; i++) counts[pickEliteMod((i + 0.5) / 10000, false, false)]++;
 const total = ELITE_MOD_IDS.reduce((n, id) => n + ELITE_MODS[id].weight, 0);

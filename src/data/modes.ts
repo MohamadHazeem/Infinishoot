@@ -27,6 +27,8 @@ export interface DifficultyDef {
   enemyDmg: number;
   enemyCount: number;
   score: number;
+  /** Enemy damage growth per stage when it differs from directorTuning.dmgPerStage (src/game/director.ts). */
+  dmgGrowth?: number;
   /** Achievement that unlocks it. */
   unlock?: string;
   /** Co-op only (2+ players in an online co-op run; trading lane: LEGEND). Hidden on the solo MODE screen. */
@@ -37,10 +39,10 @@ export const DIFFICULTIES: DifficultyDef[] = [
   { id: 'easy', name: 'Easy', desc: 'Softer enemies, fewer of them. Score x0.6.', enemyHp: 0.7, enemyDmg: 0.6, enemyCount: 0.8, score: 0.6 },
   { id: 'assist', name: 'Assist', desc: 'Level-ups heal. Rewind and last stand recharge each stage. Score x1.', enemyHp: 1, enemyDmg: 1, enemyCount: 1, score: 1 },
   { id: 'normal', name: 'Normal', desc: 'One team rewind per run. Phoenix items can save each hero once per run. No last stand, comeback or level-up heal. Score x1.5.', enemyHp: 1.25, enemyDmg: 1.3, enemyCount: 1.1, score: 1.5 },
-  { id: 'hard', name: 'Hard', desc: 'Stronger enemies, larger hordes. Score x2.2.', enemyHp: 2, enemyDmg: 1.6, enemyCount: 1.3, score: 2.2 },
-  { id: 'nightmare', name: 'Nightmare', desc: 'Relentless hordes. Score x3.23.', enemyHp: 2.86, enemyDmg: 1.97, enemyCount: 1.47, score: 3.23, unlock: 'hard_stage3' },
+  { id: 'hard', name: 'Hard', desc: 'Stronger enemies, larger hordes. Score x2.2.', enemyHp: 2, enemyDmg: 1.6, enemyCount: 1.3, score: 2.2, dmgGrowth: 0.4 },
+  { id: 'nightmare', name: 'Nightmare', desc: 'Relentless hordes. Score x3.23.', enemyHp: 2.86, enemyDmg: 1.97, enemyCount: 1.47, score: 3.23, dmgGrowth: 0.4, unlock: 'hard_stage3' },
   // Trading lane (src/game/trading.ts `legendTuning`): co-op only; these base numbers are rescaled for 2/3/4+ players at run start.
-  { id: 'legend', name: 'Legend', desc: 'Co-op only, above Nightmare. Bonus relic per boss, a gear per clear. Score x4.4.', enemyHp: 3.71, enemyDmg: 2.34, enemyCount: 1.64, score: 4.4, unlock: 'hard_stage3', coopOnly: true },
+  { id: 'legend', name: 'Legend', desc: 'Co-op only, above Nightmare. Bonus relic per boss, a gear per clear. Score x4.4.', enemyHp: 3.71, enemyDmg: 2.34, enemyCount: 1.64, score: 4.4, dmgGrowth: 0.4, unlock: 'hard_stage3', coopOnly: true },
 ];
 
 export const DIFF_BY_ID = Object.fromEntries(DIFFICULTIES.map((d) => [d.id, d])) as Record<DifficultyId, DifficultyDef>;

@@ -1,5 +1,6 @@
 import { binds, keyLabel, type Action } from '../core/keybinds';
 import { TIPS2, TIP2_PRIORITY, type Tip2Id } from '../data/tips2';
+import { CHEM_TIPS, type ChemTipId } from '../data/tipsChem';
 
 /**
  * First-time tips: a small pixel panel the first time something happens in a
@@ -26,7 +27,8 @@ export type TipId =
   | 'portal'
   | 'down'
   | 'matedown'
-  | Tip2Id;
+  | Tip2Id
+  | ChemTipId;
 
 /** "Q / E" for an action's bound keys. */
 export function keysOf(a: Action): string {
@@ -64,6 +66,7 @@ export const TIPS: Record<TipId, TipDef> = {
   matedown: { title: 'TEAMMATE DOWN', text: () => 'Stand next to them for 3 s to revive them. You both get a moment of invincibility.' },
   // tips2 lane: the newer mechanics (src/data/tips2.ts, detection in src/game/systems/tips2.ts)
   ...TIPS2,
+  ...CHEM_TIPS,
 };
 
 /** In-fight tips that jump the queue (lower first): telegraphs beat trivia. Menu tips always go first. */

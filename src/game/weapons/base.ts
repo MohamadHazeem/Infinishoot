@@ -17,6 +17,8 @@ export interface DamageOpts {
   dirX?: number;
   dirZ?: number;
   knockback?: number;
+  /** Half-width of an actual beam for shoulder socket intersection. */
+  beamRadius?: number;
   /** Hit point for sparks (defaults to the enemy). */
   hx?: number;
   hz?: number;

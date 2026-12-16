@@ -142,7 +142,7 @@ export class Missiles extends Weapon {
       const m = this.list[i];
       const rx = m.px + (m.x - m.px) * alpha;
       const rz = m.pz + (m.z - m.pz) * alpha;
-      streaks.add(m.lx ?? rx, m.lz ?? rz, rx, rz, 1.0, 0.16, this.look('#ffd23f'), 0.22);
+      streaks.missile(m.lx ?? m.px, m.lz ?? m.pz, rx, rz, this.look('#ffd23f')); // v3r6-fx: explicit trail, first segment from the snapshot
       m.lx = rx;
       m.lz = rz;
       this.q.setFromAxisAngle(this.up, Math.PI / 2 - m.a);

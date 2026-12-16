@@ -10,8 +10,9 @@
  */
 import { samples, type SampleOptions } from './samples';
 import { sfx } from './sfx';
-import { impactGain, swarmGap } from './mix';
+import { hushGain, impactGain, swarmGap } from './mix';
 import { voiceGate } from './announcer';
+import { clearRatio, liveHarmony } from './harmony';
 import { a11yAudio, caption, captionDuration } from './captions';
 import { VOICE_TEXT } from './voiceText';
 import type { EnemyDef, Material } from '../data/enemies';
@@ -34,6 +35,8 @@ export const voiceTuning = {
   /** Delay from the roar to the boss's intro / phase line (s). */
   introDelay: 0.9,
   phaseDelay: 0.55,
+  /** Two fast phase gates share one spoken line, including its queue delay. */
+  phaseRepeatGap: 6,
   /** Hero barks. */
   barkGain: 0.8,
   barkDuck: 0.8,
@@ -229,6 +232,9 @@ export function bossVoiceCue(def: Pick<EnemyDef, 'model' | 'boss' | 'miniboss'>,
   return id ? `v:${def.boss ? 'b' : 'm'}:${id}:${line}` : '';
 }
 
+let lastPhaseBoss = '';
+let lastPhaseAt = -Infinity;
+
 function bossMoment(mini: boolean, boss: string, line: BossLine, pitch: number, pan: number, gain: number): void {
   const p = VOICE_PRIORITY.boss[line];
   if (line !== 'defeat') {
@@ -237,7 +243,14 @@ function bossMoment(mini: boolean, boss: string, line: BossLine, pitch: number, 
     if (!roar) sfx.bossRoar();
   }
   if (mini) return;
-  if (line === 'phase') samples.play('choir_stab', { bus: 'ui', priority: 13, gain: 0.7, variation: 0, limit: 1, cooldown: 1 });
+  if (line === 'phase') {
+    samples.play('choir_stab', { bus: 'ui', priority: 13, gain: 0.7, variation: 0, limit: 1, cooldown: 1 });
+    // Keep both transition cues, but don't queue the same speech behind itself.
+    const now = clock();
+    if (boss === lastPhaseBoss && now - lastPhaseAt < voiceTuning.phaseRepeatGap) return;
+    lastPhaseBoss = boss;
+    lastPhaseAt = now;
+  } else lastPhaseBoss = '';
   // New areas reuse the synth roar; no missing recorded lines should reserve the voice channel.
   if (boss === 'cake' || boss === 'kraken') return;
   const delay = line === 'intro' ? voiceTuning.introDelay : line === 'phase' ? voiceTuning.phaseDelay : 0;
@@ -468,12 +481,15 @@ function playImpact(material: Material, crit: boolean, pitch: number, pan: numbe
   }
   const p = Math.max(0.8, Math.min(1.4, pitch || 1));
   const id = MATERIAL_SAMPLES[material];
-  const level = voiceTuning.impactGain * impactGain('hit', samples.budget.count);
+  const level = voiceTuning.impactGain * impactGain('hit', samples.budget.dense) * hushGain('hit', performance.now() / 1000);
   if (crit) {
-    const bright = samples.play('crit', { pan, distance: gain, priority: 4, cooldown: 0.04 });
+    // The recorded crit rings on C7, inside the band the telegraphs own: lift it onto the first tone of the
+    // bar's chord above that band. Its tuned body is the sweetener below.
+    const bright = samples.play('crit', { pan, distance: gain, priority: 4, cooldown: 0.04, pitch: clearRatio(liveHarmony(), 96) });
     samples.play(id, { pan, distance: gain, priority: 3, gain: level * voiceTuning.critLayer, pitch: voiceTuning.critPitch, cooldown: 0.03, limit: 2 });
     if (!bright) sfx.crit();
     sfx.material(material, voiceTuning.critPitch, bright ? 0.49 : 0.87);
+    sfx.sweeten('crit');
     return;
   }
   const v = samples.play(id, { pan, distance: gain, priority: 0, gain: level, pitch: p, cooldown: 0.03, limit: 2 });
@@ -516,5 +532,6 @@ export function updateVoices(): void {
 
 /** Run start / quit to title: stop anyone talking. */
 export function resetVoices(): void {
+  lastPhaseBoss = '';
   voiceChannel.reset();
 }
